@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Testing
+coverage/
+
+# Local environment
+.env
+.env.local
+.env.*.local
+
+# Database
+prisma/*.db
+prisma/*.db-journal
+
+# Tooling
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Editor
+.idea/
+.vscode/

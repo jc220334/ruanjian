@@ -2,6 +2,20 @@
 
 > 从一句想法到一次安心出发：会理解、能协调、可应变的系统级 AI 旅行助手。
 
+## 快速开始
+
+当前仓库包含可运行的 Next.js + TypeScript 基础骨架。首次运行：
+
+```bash
+pnpm install
+cp .env.example .env
+pnpm db:generate
+pnpm db:push
+pnpm dev
+```
+
+Windows PowerShell 使用 `Copy-Item .env.example .env`。完整的本地运行、测试和数据库命令见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+
 ## 1. 项目概述
 
 一次周末活动或短途旅行，通常包含目的地选择、成员时间协调、交通与住宿查询、行程编排、费用分担和订单管理等环节。出发后还可能遇到天气变化、交通延误、预约取消等情况。
