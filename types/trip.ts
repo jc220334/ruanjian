@@ -113,6 +113,11 @@ export type MemberSummary = {
   updatedAt: string;
 };
 
+export type PublicMemberSummary = Pick<
+  MemberSummary,
+  "id" | "name" | "role" | "budgetStatus"
+>;
+
 export type SignalSource = {
   type: SignalSourceType;
   label: string;
@@ -133,6 +138,7 @@ export type MemberSignal = {
   status: SignalStatus;
   content: string;
   source: SignalSource;
+  updatedAt: string;
 };
 
 export type ConsensusConflict = {
@@ -143,6 +149,7 @@ export type ConsensusConflict = {
   memberIds: string[];
   resolutionStatus: ConflictResolutionStatus;
   confirmedByMemberIds: string[];
+  declinedByMemberIds: string[];
 };
 
 export type UnknownItem = {
@@ -157,6 +164,30 @@ export type ConsensusCard = {
   unknowns: UnknownItem[];
 };
 
+export type TripWorkspace = {
+  trip: {
+    id: string;
+    title: string;
+    origin: string;
+    destinationPreference: string | null;
+    expectedMemberCount: number;
+    startAt: string;
+    endAt: string;
+    status: TripStatus;
+    isDemo: boolean;
+  };
+  members: PublicMemberSummary[];
+  signals: MemberSignal[];
+  consensus: ConsensusCard;
+  nextPage: string;
+};
+
+export type MemberCostEstimate = {
+  memberId: string;
+  estimatedCostCents: number;
+  budgetStatus: BudgetStatus;
+};
+
 export type PlanSummary = {
   id: string;
   type: PlanType;
@@ -168,6 +199,7 @@ export type PlanSummary = {
     min: number;
     max: number;
   };
+  memberCosts: MemberCostEstimate[];
   durationText: string;
   hardConstraintStatus: HardConstraintStatus;
   blockingConflictIds: string[];
@@ -225,6 +257,7 @@ export type FinalTripPlan = {
   title: string;
   status: "confirmed";
   version: number;
+  isDemo: boolean;
   sharedSegments: TravelSegment[];
   branches: TravelBranch[];
   costItems: CostItem[];
@@ -245,6 +278,30 @@ export type FinalTripPlan = {
     dueAt: string;
     status: "todo" | "in_progress" | "done" | "canceled";
   }>;
+};
+
+export type PlanList = {
+  tripId: string;
+  isDemo: boolean;
+  plans: PlanSummary[];
+  nextPageAfterSelection: string;
+};
+
+export type SignalAction = "confirm" | "edit" | "reject";
+
+export type UpdateSignalInput = {
+  action: SignalAction;
+  content?: string;
+  hardness?: ConstraintHardness;
+  reason?: string;
+};
+
+export type ConflictDecision = "accept" | "decline";
+
+export type ConfirmConflictInput = {
+  memberId: string;
+  decision: ConflictDecision;
+  comment?: string;
 };
 
 export type ApiSuccess<T> = {

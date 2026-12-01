@@ -59,8 +59,31 @@ DATABASE_URL=file:./dev.db
 - Tailwind CSS
 - Prisma + SQLite 基础配置
 - 健康检查接口
+- 固定五人旅行Mock数据
+- 四个页面所需的七个业务Mock接口
+- 基于`X-Demo-Member-Id`的演示成员权限
 - Vitest 单元测试
 - ESLint 和 CI
+
+## Mock业务接口
+
+```text
+POST  /api/trips
+GET   /api/trips/demo-five-person/workspace
+PATCH /api/trips/demo-five-person/signals/{signalId}
+POST  /api/trips/demo-five-person/conflicts/{conflictId}/confirm
+GET   /api/trips/demo-five-person/plans
+POST  /api/trips/demo-five-person/plans/{planId}/select
+GET   /api/trips/demo-five-person/final
+```
+
+发起人演示身份：
+
+```text
+X-Demo-Member-Id: member-a
+```
+
+普通成员可以传入`member-b`至`member-e`。Mock状态保存在服务进程内存中，重启服务后恢复初始数据。
 
 ## 环境变量
 

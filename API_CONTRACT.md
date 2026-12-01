@@ -1,6 +1,6 @@
-# API 契约 v0.2
+# API 契约 v0.3
 
-> 状态：A 已确认业务规则，等待 C 联调反馈
+> 状态：C 第一阶段Mock接口已可实现
 >
 > 维护人：B
 >
@@ -100,11 +100,14 @@ plan-budget
 | `INVALID_BUDGET` | 预算不合法 |
 | `TRIP_NOT_FOUND` | 旅行不存在 |
 | `SIGNAL_NOT_FOUND` | 信号不存在 |
+| `CONFLICT_NOT_FOUND` | 冲突不存在 |
 | `PLAN_NOT_FOUND` | 方案不存在 |
 | `PLAN_NOT_SELECTABLE` | 方案存在未解决冲突，不能选择 |
 | `UNRESOLVED_HARD_CONSTRAINT` | 硬约束未解决 |
+| `PLAN_NOT_SELECTED` | 尚未选择最终方案 |
 | `USER_CONFIRMATION_REQUIRED` | 缺少用户确认 |
 | `FORBIDDEN` | 当前成员无权执行该操作 |
+| `INTERNAL_ERROR` | 未处理的服务端错误 |
 
 ## 3. 枚举
 
@@ -652,6 +655,7 @@ GET /api/trips/{tripId}/plans
 {
   "data": {
     "tripId": "demo-five-person",
+    "isDemo": true,
     "plans": [
       {
         "id": "plan-safe",
@@ -661,9 +665,36 @@ GET /api/trips/{tripId}/plans
         "summary": "交通简单，返程时间宽裕，适合优先降低变化风险。",
         "estimatedTotalCostCents": 178000,
         "estimatedPerPersonRangeCents": {
-          "min": 32000,
-          "max": 38000
+          "min": 28000,
+          "max": 48000
         },
+        "memberCosts": [
+          {
+            "memberId": "member-a",
+            "estimatedCostCents": 28000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-b",
+            "estimatedCostCents": 46000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-c",
+            "estimatedCostCents": 48000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-d",
+            "estimatedCostCents": 28000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-e",
+            "estimatedCostCents": 28000,
+            "budgetStatus": "within"
+          }
+        ],
         "durationText": "高铁往返约3小时",
         "hardConstraintStatus": "passed",
         "blockingConflictIds": [],
@@ -689,8 +720,35 @@ GET /api/trips/{tripId}/plans
         "estimatedTotalCostCents": 198000,
         "estimatedPerPersonRangeCents": {
           "min": 33000,
-          "max": 52000
+          "max": 51000
         },
+        "memberCosts": [
+          {
+            "memberId": "member-a",
+            "estimatedCostCents": 33000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-b",
+            "estimatedCostCents": 48000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-c",
+            "estimatedCostCents": 51000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-d",
+            "estimatedCostCents": 33000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-e",
+            "estimatedCostCents": 33000,
+            "budgetStatus": "within"
+          }
+        ],
         "durationText": "高铁往返约4小时",
         "hardConstraintStatus": "needs_confirmation",
         "blockingConflictIds": [
@@ -719,9 +777,36 @@ GET /api/trips/{tripId}/plans
         "summary": "总费用较低，但需要更早出发并缩短部分活动。",
         "estimatedTotalCostCents": 156000,
         "estimatedPerPersonRangeCents": {
-          "min": 28000,
-          "max": 34000
+          "min": 26000,
+          "max": 39000
         },
+        "memberCosts": [
+          {
+            "memberId": "member-a",
+            "estimatedCostCents": 26000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-b",
+            "estimatedCostCents": 39000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-c",
+            "estimatedCostCents": 39000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-d",
+            "estimatedCostCents": 26000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-e",
+            "estimatedCostCents": 26000,
+            "budgetStatus": "within"
+          }
+        ],
         "durationText": "高铁往返约5小时",
         "hardConstraintStatus": "passed",
         "blockingConflictIds": [],
@@ -750,7 +835,7 @@ GET /api/trips/{tripId}/plans
 
 ### 9.3 方案字段稳定性
 
-以下字段为v0.1稳定字段：
+以下字段为v0.3稳定字段：
 
 - `id`
 - `type`
@@ -759,6 +844,7 @@ GET /api/trips/{tripId}/plans
 - `summary`
 - `estimatedTotalCostCents`
 - `estimatedPerPersonRangeCents`
+- `memberCosts`
 - `durationText`
 - `hardConstraintStatus`
 - `blockingConflictIds`
@@ -800,6 +886,7 @@ POST /api/trips/{tripId}/plans/{planId}/select
     "tripId": "demo-five-person",
     "selectedPlanId": "plan-experience",
     "status": "confirmed",
+    "isDemo": true,
     "nextPage": "/trips/demo-five-person/plan"
   },
   "meta": {
@@ -831,6 +918,16 @@ POST /api/trips/{tripId}/plans/{planId}/select
 GET /api/trips/{tripId}/final
 ```
 
+最终行程必须取自当前已选定并发布的方案。第一阶段支持：
+
+```text
+plan-safe          → 近郊古镇最终行程
+plan-experience    → 青岛最终行程
+plan-budget        → 秦皇岛最终行程
+```
+
+未选择方案时返回`409 PLAN_NOT_SELECTED`，不能默认返回体验型或任何其他方案。
+
 ### 11.2 响应
 
 ```json
@@ -841,6 +938,7 @@ GET /api/trips/{tripId}/final
     "title": "青岛海边周末",
     "status": "confirmed",
     "version": 1,
+    "isDemo": true,
     "sharedSegments": [
       {
         "id": "shared-saturday-arrival",
@@ -1094,6 +1192,20 @@ lib/mock-services/plan-service.ts
 - 创建真实打车订单；
 - 把Mock数据标记为实时。
 
+### 13.4 演示成员身份
+
+通过请求头模拟当前成员：
+
+```text
+X-Demo-Member-Id: member-a
+```
+
+未提供时默认使用发起人`member-a`。普通成员演示时必须在请求头中传入自己的成员ID，服务端会校验：
+
+- 只有发起人可以发布方案；
+- 成员只能修改自己的信号；
+- 只有`conflict.memberIds`中的成员可以确认冲突。
+
 ## 14. C的联调顺序
 
 1. 创建旅行表单；
@@ -1108,7 +1220,7 @@ lib/mock-services/plan-service.ts
 
 ## 15. A确认结果与剩余缺口
 
-以下内容已由A确认并合并进v0.2：
+以下内容已由A确认并合并进v0.3：
 
 - 五人演示场景、成员角色、预算上限和返程分支；
 - `endAt`是团队常规返程上限，个人晚班分支可以晚于该时间；
@@ -1122,27 +1234,27 @@ lib/mock-services/plan-service.ts
 - 第一版所有价格使用`mock`；
 - 时间使用带时区ISO 8601，金额使用整数“分”。
 
-### 15.1 仍需确认的业务缺口
+### 15.1 v0.3已补齐
 
-| 缺口 | 负责人 | 当前影响 | 建议决定 |
-|---|---|---|---|
-| 实际个人总费用是否对全员可见 | A、C | A要求预算金额私密，但最终页要求每位成员总费用 | 默认只向本人展示个人费用，团队视图只展示团队总额和预算风险 |
-| 分支方案被拒绝后的流程 | A、C | 当前只定义`declined`，未定义如何继续 | 回到方案页并提示发起人选择其他方案或重新协商 |
-| 提示级`warning`冲突的演示样例 | A、C | 当前只有一条`blocking`冲突 | 补充一条雨天或时间偏紧的`warning`样例 |
-| 方案比较页是否需要每人预计费用 | A、C | 当前只有人均范围，无法完整展示消费差异 | 若C需要，增加`memberCosts`字段 |
-| 截图/OCR证据的字段结构 | A、B | 当前只预留了来源类型 | OCR接入前先规定可选图片ID或区域字段 |
+- 冲突确认接口和相关状态更新；
+- 方案卡`memberCosts`，包含每人预计费用和预算状态；
+- 最终行程根据`selectedPlanId`返回对应方案；
+- 方案、选择和最终响应中的`isDemo`标识；
+- `warning-rain`提示级冲突样例；
+- `budgetStatus`共享预算状态；
+- `X-Demo-Member-Id`成员身份模拟；
+- 发起人发布方案和普通成员确认冲突的权限测试；
+- 团队总费用与个人费用汇总一致性测试。
 
-### 15.2 仍需补齐的契约能力
+### 15.2 后续仍需确认
 
-- 增加当前成员私有视图，例如`GET /api/trips/{tripId}/me`，用于返回本人预算和本人费用；
-- 在`workspace`中定义`budgetStatus`枚举：`within`、`at_risk`、`over`、`not_shared`；
-- 为`warning`冲突补充示例和测试；
-- 为冲突确认接口补充“分支方案被拒绝”测试；
-- 为方案比较页确认是否增加`memberCosts`；
-- 为最终页确认个人实际费用的可见范围；
-- 明确Mock阶段谁可以模拟“发起人”和普通成员身份。
-
-这些缺口不阻塞只读Mock接口开发，但必须在接入真实权限和个人预算之前解决。
+| 缺口 | 负责人 | 建议处理 |
+|---|---|---|
+| 个人实际费用在真实产品中的可见范围 | A、C | Mock先展示个人预计费用；正式版默认只向本人展示，团队仅展示风险 |
+| 分支方案被拒绝后的完整流程 | A、C | 返回方案页并提示重新协商或选择其他方案 |
+| 截图/OCR证据结构 | A、B | 接入OCR前增加图片ID和截图区域 |
+| 本人预算私有接口 | B | 增加`GET /api/trips/{tripId}/me`，第一版可由前端演示身份替代 |
+| Mock身份切换的页面入口 | C | 页面提供演示成员选择器，不进入正式权限系统 |
 
 ## 16. 测试清单
 
@@ -1170,6 +1282,8 @@ lib/mock-services/plan-service.ts
 
 - 固定返回三个方案；
 - 每个方案字段结构一致；
+- 每个方案包含5名成员的`memberCosts`；
+- 三个方案的个人费用之和分别等于方案总预算；
 - 所有价格标记为`mock`。
 
 ### 16.5 选择方案
@@ -1195,12 +1309,16 @@ lib/mock-services/plan-service.ts
 - 团队总费用等于个人费用之和；
 - 共同费用余数分摊后总额仍与明细一致；
 - 返回方案版本和风险。
+- 未选择方案时返回`409`；
+- 选择不同方案后返回对应的最终行程；
+- 方案、选择和最终响应均包含`isDemo`。
 
 ## 17. 版本管理
 
-- 当前版本：`v0.2`
+- 当前版本：`v0.3`
 - 稳定业务规则：A确认内容及本文标注的稳定字段
-- 待补齐能力：见第15.1和15.2节
+- 已实现Mock能力：固定五人数据、七个业务接口、权限和冲突确认
+- 待确认能力：见第15.2节
 - 破坏性修改：必须通知A和C并更新版本号
 - C开始联调后，不在原字段上改变含义
 
@@ -1215,6 +1333,7 @@ curl http://localhost:3000/api/trips/demo-five-person/plans
 ```
 
 ```bash
+# 需要先成功选择方案
 curl http://localhost:3000/api/trips/demo-five-person/final
 ```
 
