@@ -22,6 +22,7 @@ import {
   RideQuoteSchema,
   TripPlanSchema,
 } from "./trip-plan";
+import { VisionModelRawResponseSchema } from "./vision";
 
 export const CORE_DOMAIN_SCHEMAS = {
   TripBrief: TripBriefSchema,
@@ -39,6 +40,7 @@ export const CORE_DOMAIN_SCHEMAS = {
   RideOrder: RideOrderSchema,
   ChangeEvent: ChangeEventSchema,
   LiveChangeProposal: LiveChangeProposalSchema,
+  VisionModelRawResponse: VisionModelRawResponseSchema,
   AiRun: AiRunSchema,
 } as const;
 

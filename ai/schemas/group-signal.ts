@@ -22,12 +22,26 @@ export const ImageRegionSchema = z.object({
 });
 export type ImageRegion = z.infer<typeof ImageRegionSchema>;
 
+export const imageRegionScopes = [
+  "exact_bbox",
+  "estimated_bbox",
+  "full_image",
+] as const;
+export const ImageRegionScopeSchema = z.enum(imageRegionScopes);
+export type ImageRegionScope = z.infer<typeof ImageRegionScopeSchema>;
+
+export const bubbleSides = ["left", "right", "header", "unknown"] as const;
+export const BubbleSideSchema = z.enum(bubbleSides);
+export type BubbleSide = z.infer<typeof BubbleSideSchema>;
+
 export const SignalEvidenceSchema = z.object({
   sourceId: NonEmptyStringSchema,
   messageId: NonEmptyStringSchema.optional(),
   quote: NonEmptyStringSchema,
   sentAt: IsoDateTimeWithTzSchema.optional(),
   imageRegion: ImageRegionSchema.optional(),
+  imageRegionScope: ImageRegionScopeSchema.optional(),
+  bubbleSide: BubbleSideSchema.optional(),
 });
 export type SignalEvidence = z.infer<typeof SignalEvidenceSchema>;
 
@@ -37,6 +51,7 @@ export const SignalSourceSchema = z.object({
   quote: NonEmptyStringSchema,
   sourceId: NonEmptyStringSchema.optional(),
   imageRegion: ImageRegionSchema.optional(),
+  imageRegionScope: ImageRegionScopeSchema.optional(),
 });
 export type SignalSource = z.infer<typeof SignalSourceSchema>;
 
@@ -58,15 +73,30 @@ export const ExtractedGroupSignalSchema = z
     evidence: z.array(SignalEvidenceSchema).min(1),
   })
   .superRefine((signal, ctx) => {
-    if (
-      (signal.sourceType === "screenshot" || signal.sourceType === "ocr") &&
-      !signal.evidence.some((e) => e.imageRegion !== undefined)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["evidence"],
-        message: "截图或 OCR 来源信号必须在至少一条 evidence 中提供 imageRegion",
-      });
+    if (signal.sourceType === "ocr") {
+      if (!signal.evidence.some((e) => e.imageRegion !== undefined)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["evidence"],
+          message: "OCR 来源信号必须在至少一条 evidence 中提供 imageRegion",
+        });
+      }
+      return;
+    }
+
+    if (signal.sourceType === "screenshot") {
+      const hasValidScreenshotProvenance = signal.evidence.some(
+        (e) =>
+          e.imageRegion !== undefined || e.imageRegionScope === "full_image",
+      );
+      if (!hasValidScreenshotProvenance) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["evidence"],
+          message:
+            '截图来源信号必须在 evidence 中提供 imageRegion 坐标或显式标注 imageRegionScope="full_image"',
+        });
+      }
     }
   });
 export type ExtractedGroupSignal = z.infer<typeof ExtractedGroupSignalSchema>;

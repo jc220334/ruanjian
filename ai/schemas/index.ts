@@ -5,4 +5,5 @@ export * from "./trip-plan";
 export * from "./change-event";
 export * from "./tools";
 export * from "./ai-run";
+export * from "./vision";
 export * from "./json-schema";

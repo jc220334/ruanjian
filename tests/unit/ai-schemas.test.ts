@@ -57,7 +57,7 @@ describe("Role A Zod Schemas & JSON Schema Generation (A-001 / A-002)", () => {
     }
   });
 
-  it("requires imageRegion provenance on screenshot and ocr signals", () => {
+  it("supports imageRegion bbox or full_image provenance on screenshots, and requires imageRegion on ocr signals", () => {
     const missingRegion = ExtractedGroupSignalSchema.safeParse({
       type: "hard_constraint",
       memberId: "member-b",
@@ -77,7 +77,7 @@ describe("Role A Zod Schemas & JSON Schema Generation (A-001 / A-002)", () => {
     });
     expect(missingRegion.success).toBe(false);
 
-    const withRegion = ExtractedGroupSignalSchema.safeParse({
+    const fullImageScreenshot = ExtractedGroupSignalSchema.safeParse({
       type: "hard_constraint",
       memberId: "member-b",
       memberName: "小王",
@@ -87,6 +87,46 @@ describe("Role A Zod Schemas & JSON Schema Generation (A-001 / A-002)", () => {
       status: "pending",
       confidence: 0.94,
       sourceType: "screenshot",
+      evidence: [
+        {
+          sourceId: "src-img-001",
+          quote: "晚8点前到家",
+          imageRegionScope: "full_image",
+        },
+      ],
+    });
+    expect(fullImageScreenshot.success).toBe(true);
+
+    const ocrWithoutBbox = ExtractedGroupSignalSchema.safeParse({
+      type: "hard_constraint",
+      memberId: "member-b",
+      memberName: "小王",
+      content: "周日20:00前到家",
+      polarity: "negative",
+      hardness: "hard",
+      status: "pending",
+      confidence: 0.94,
+      sourceType: "ocr",
+      evidence: [
+        {
+          sourceId: "src-img-001",
+          quote: "晚8点前到家",
+          imageRegionScope: "full_image",
+        },
+      ],
+    });
+    expect(ocrWithoutBbox.success).toBe(false);
+
+    const withRegion = ExtractedGroupSignalSchema.safeParse({
+      type: "hard_constraint",
+      memberId: "member-b",
+      memberName: "小王",
+      content: "周日20:00前到家",
+      polarity: "negative",
+      hardness: "hard",
+      status: "pending",
+      confidence: 0.94,
+      sourceType: "ocr",
       evidence: [
         {
           sourceId: "src-img-001",

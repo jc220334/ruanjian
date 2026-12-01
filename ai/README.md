@@ -20,9 +20,20 @@
 | `ai/rules/plan-evaluation.ts` | `A-005` | 三方案完整性校验、`hardConstraintStatus` 推导与报价可信度防伪造守卫 |
 | `ai/rules/tool-guardrails.ts` | `A-006` | 模型工具调用白名单/参数强校验、五座车核载 4 人硬上限检查 |
 | `ai/rules/live-change.ts` | `A-008` | 事件紧急度策略、局部修复影响范围校验与不可变版本递增 |
-| `ai/prompts/*.ts` | `A-003`/`A-004`/`A-005`/`A-008` | `extract`、`plan`、`conflict`、`live-change` 四阶段系统与用户提示词构建器 |
+| `ai/prompts/*.ts` | `A-003`/`A-004`/`A-005`/`A-008` | `extract`、`plan`、`conflict`、`live-change` 及方案一多模态 `vision-extract` 提示词构建器 |
+| `ai/schemas/vision.ts` | `A-003` | 方案一（云端多模态视觉大模型 API）输入校验、图片 URI/SSRF 守卫与输出契约 |
+| `ai/vision/multimodal-extractor.ts` | `A-003` | OpenAI 兼容多模态视觉适配器（兼容通义千问 VL / GLM-4V / 豆包视觉 / GPT-4o），支持 `mock`/`live`、整图坐标兜底、PII 脱敏与注入隔离 |
 | `ai/examples/demo-five-person.ts` | `A-001` | 五人演示场景 `demo-five-person` 完整基线、三方案与雨天局部打车对比样例 |
 | `ai/examples/chat-extraction-evals.ts` | `A-003`/`A-007` | 24 条覆盖可用时间、预算、偏好、截图 OCR、冲突、PII 脱敏与注入防御的评测样例集 |
+| `ai/examples/vision-evals.ts` | `A-003`/`A-007` | 多模态截图识图 Mock 响应与异常/注入对照样例 |
+
+## 方案一多模态视觉环境变量（供 B 后端代理读取）
+
+- `VISION_PROVIDER_MODE`：`mock`（默认）或 `live`
+- `VISION_PROVIDER_NAME`：提供方标识，如 `qwen-vl` / `glm-4v` / `doubao-vision` / `openai-compatible-vision`
+- `VISION_API_BASE_URL`：OpenAI 兼容 `/chat/completions` 基础地址
+- `VISION_API_KEY`：后端服务密钥（禁止暴露给前端）
+- `VISION_MODEL`：具体视觉模型名称（如 `qwen-vl-plus`、`glm-4v-flash`）
 
 ## 下游集成边界
 
