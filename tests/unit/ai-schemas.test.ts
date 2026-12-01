@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildAiToolJsonSchemas,
+  buildCoreJsonSchemas,
+  CreateTripInputSchema,
+  DEMO_CREATE_TRIP_INPUT,
+  DEMO_FINAL_PLAN_CONTRACT,
+  DEMO_PLANS_RESPONSE_DATA,
+  DEMO_RAIN_CHANGE_EVENT,
+  DEMO_RAIN_CHANGE_PROPOSAL,
+  DEMO_WORKSPACE_DATA,
+  ExtractedGroupSignalSchema,
+  LiveChangeProposalSchema,
+  PlansResponseDataSchema,
+  RideOrderSchema,
+  SignalPatchInputSchema,
+  TripPlanSchema,
+  WorkspaceResponseDataSchema,
+} from "../../ai";
+
+describe("Role A Zod Schemas & JSON Schema Generation (A-001 / A-002)", () => {
+  it("validates canonical demo-five-person API contract payloads", () => {
+    expect(CreateTripInputSchema.safeParse(DEMO_CREATE_TRIP_INPUT).success).toBe(
+      true,
+    );
+    expect(
+      WorkspaceResponseDataSchema.safeParse(DEMO_WORKSPACE_DATA).success,
+    ).toBe(true);
+    expect(
+      PlansResponseDataSchema.safeParse(DEMO_PLANS_RESPONSE_DATA).success,
+    ).toBe(true);
+    expect(TripPlanSchema.safeParse(DEMO_FINAL_PLAN_CONTRACT).success).toBe(
+      true,
+    );
+    expect(
+      LiveChangeProposalSchema.safeParse(DEMO_RAIN_CHANGE_PROPOSAL).success,
+    ).toBe(true);
+    expect(DEMO_RAIN_CHANGE_EVENT.tripId).toBe("demo-five-person");
+  });
+
+  it("enforces ISO 8601 timezone offsets and valid date ordering", () => {
+    const naiveTimestamp = CreateTripInputSchema.safeParse({
+      ...DEMO_CREATE_TRIP_INPUT,
+      startAt: "2026-12-05T14:00:00",
+    });
+    expect(naiveTimestamp.success).toBe(false);
+
+    const reversedDates = CreateTripInputSchema.safeParse({
+      ...DEMO_CREATE_TRIP_INPUT,
+      startAt: "2026-12-06T20:00:00+08:00",
+      endAt: "2026-12-05T14:00:00+08:00",
+    });
+    expect(reversedDates.success).toBe(false);
+    if (!reversedDates.success) {
+      expect(reversedDates.error.issues[0]?.path).toContain("endAt");
+    }
+  });
+
+  it("requires imageRegion provenance on screenshot and ocr signals", () => {
+    const missingRegion = ExtractedGroupSignalSchema.safeParse({
+      type: "hard_constraint",
+      memberId: "member-b",
+      memberName: "小王",
+      content: "周日20:00前到家",
+      polarity: "negative",
+      hardness: "hard",
+      status: "pending",
+      confidence: 0.94,
+      sourceType: "screenshot",
+      evidence: [
+        {
+          sourceId: "src-img-001",
+          quote: "晚8点前到家",
+        },
+      ],
+    });
+    expect(missingRegion.success).toBe(false);
+
+    const withRegion = ExtractedGroupSignalSchema.safeParse({
+      type: "hard_constraint",
+      memberId: "member-b",
+      memberName: "小王",
+      content: "周日20:00前到家",
+      polarity: "negative",
+      hardness: "hard",
+      status: "pending",
+      confidence: 0.94,
+      sourceType: "screenshot",
+      evidence: [
+        {
+          sourceId: "src-img-001",
+          quote: "晚8点前到家",
+          imageRegion: { x: 10, y: 20, width: 300, height: 80 },
+        },
+      ],
+    });
+    expect(withRegion.success).toBe(true);
+  });
+
+  it("rejects mismatched team total vs cost items or member totals", () => {
+    const badTotals = TripPlanSchema.safeParse({
+      ...DEMO_FINAL_PLAN_CONTRACT,
+      totals: {
+        ...DEMO_FINAL_PLAN_CONTRACT.totals,
+        teamTotalCents: 199000,
+      },
+    });
+    expect(badTotals.success).toBe(false);
+  });
+
+  it("validates signal patch discriminated union and ride order confirmation invariants", () => {
+    expect(SignalPatchInputSchema.safeParse({ action: "confirm" }).success).toBe(
+      true,
+    );
+    expect(
+      SignalPatchInputSchema.safeParse({
+        action: "edit",
+        content: "周日20:30前到家",
+        hardness: "hard",
+      }).success,
+    ).toBe(true);
+    expect(
+      SignalPatchInputSchema.safeParse({
+        action: "reject",
+        reason: "误提取",
+      }).success,
+    ).toBe(true);
+
+    const overloadedRide = RideOrderSchema.safeParse({
+      orderId: "ride-001",
+      quoteId: "quote-001",
+      provider: "mock-ride",
+      vehicleType: "普通五座车",
+      maxPassengers: 4,
+      passengerIds: ["m1", "m2", "m3", "m4", "m5"],
+      estimatedPriceCents: 3200,
+      status: "draft",
+      confidence: "mock",
+    });
+    expect(overloadedRide.success).toBe(false);
+
+    const unconfirmedMatchingRide = RideOrderSchema.safeParse({
+      orderId: "ride-002",
+      quoteId: "quote-002",
+      provider: "mock-ride",
+      vehicleType: "七座商务车",
+      maxPassengers: 6,
+      passengerIds: ["m1", "m2", "m3", "m4", "m5"],
+      estimatedPriceCents: 6000,
+      status: "matching",
+      confidence: "mock",
+    });
+    expect(unconfirmedMatchingRide.success).toBe(false);
+  });
+
+  it("exports valid JSON Schemas for core domain models and callable AI tools", () => {
+    const coreSchemas = buildCoreJsonSchemas();
+    expect(Object.keys(coreSchemas)).toEqual(
+      expect.arrayContaining([
+        "TripBrief",
+        "ConstraintCard",
+        "ExtractedGroupSignal",
+        "TripPlan",
+        "CostItem",
+        "ChangeEvent",
+        "AiRun",
+      ]),
+    );
+    for (const schema of Object.values(coreSchemas)) {
+      expect(schema).toBeTypeOf("object");
+    }
+
+    const toolSchemas = buildAiToolJsonSchemas();
+    expect(Object.keys(toolSchemas)).toHaveLength(8);
+  });
+});

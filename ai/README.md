@@ -1,0 +1,30 @@
+# AI 编排与业务契约模块（角色 A）
+
+本目录沉淀角色 A 在工作分支 `feature/ai-contracts` 中交付的产品规则、结构化契约、提示词模板、安全护栏与评测样例，供角色 B（后端与 Tool Calling 运行时）及角色 C（前端交互与展示）直接引用。
+
+## 目录结构与职责映射
+
+| 路径 | 对应任务 | 内容说明 |
+|---|---|---|
+| `ai/schemas/common.ts` | `A-002` | 领域枚举、整数分（`Cents`）、带时区 ISO 8601、错误码与契约基础校验 |
+| `ai/schemas/trip-brief.ts` | `A-002` | `CreateTripInput`、`TripBrief`、`ConstraintCard`、`Member` |
+| `ai/schemas/group-signal.ts` | `A-002` | `ExtractedGroupSignal`、`WorkspaceSignal`、`ConsensusBoard`、`ConflictItem`、`SignalPatchInput` |
+| `ai/schemas/trip-plan.ts` | `A-002` | `DestinationCandidate`、`TransportOffer`、`TransportSelection`、`RideQuote`、`RideOrder`、`DraftPlan`、`TripPlan`、`CostItem`、`ParticipantBudget` |
+| `ai/schemas/change-event.ts` | `A-002` / `A-008` | `ChangeEvent`、`UrgencyLevel`、`RideOptionComparison`、`LiveChangeProposal`、`LivePlan` |
+| `ai/schemas/tools.ts` | `A-006` | 只读与草稿工具输入校验，及人工确认专属操作隔离列表 |
+| `ai/schemas/ai-run.ts` | `A-002` / `A-007` | 脱敏审计日志 `AiRun` Schema |
+| `ai/schemas/json-schema.ts` | `A-002` | 基于 Zod 4 `z.toJSONSchema` 导出全部核心对象与工具的 JSON Schema |
+| `ai/rules/signal-extraction.ts` | `A-003` | 手机号/身份证/银行卡/邮箱入模脱敏、提示词注入检测与信号证据归并去重 |
+| `ai/rules/consensus.ts` | `A-004` | 硬约束并集、可用时间交集、少数意见保留、受影响成员分支确认及发起人发布校验 |
+| `ai/rules/cost-ledger.ts` | `A-004` | `shared`/`branch`/`personal` 整数分均摊及余数分配、双层预算校验、个人预算隐私脱敏视图 |
+| `ai/rules/plan-evaluation.ts` | `A-005` | 三方案完整性校验、`hardConstraintStatus` 推导与报价可信度防伪造守卫 |
+| `ai/rules/tool-guardrails.ts` | `A-006` | 模型工具调用白名单/参数强校验、五座车核载 4 人硬上限检查 |
+| `ai/rules/live-change.ts` | `A-008` | 事件紧急度策略、局部修复影响范围校验与不可变版本递增 |
+| `ai/prompts/*.ts` | `A-003`/`A-004`/`A-005`/`A-008` | `extract`、`plan`、`conflict`、`live-change` 四阶段系统与用户提示词构建器 |
+| `ai/examples/demo-five-person.ts` | `A-001` | 五人演示场景 `demo-five-person` 完整基线、三方案与雨天局部打车对比样例 |
+| `ai/examples/chat-extraction-evals.ts` | `A-003`/`A-007` | 24 条覆盖可用时间、预算、偏好、截图 OCR、冲突、PII 脱敏与注入防御的评测样例集 |
+
+## 下游集成边界
+
+- **依赖 B 完成的联调项**：实际 Mock/SQLite API 服务（`B-002`~`B-007`）与 DeepSeek 后端 Tool Calling 循环及环境变量配置（`B-004`）；待 `B-004` 就绪后接入 `ai/prompts` 与 `ai/rules` 进行在线回归评测。
+- **契约保持只读**：本模块全部校验严格兼容根目录 [API_CONTRACT.md](../API_CONTRACT.md) `v0.1` 稳定字段，并补充了 [ROLE_A_CONFIRMATION.md](../ROLE_A_CONFIRMATION.md) 确认的业务约束规则。

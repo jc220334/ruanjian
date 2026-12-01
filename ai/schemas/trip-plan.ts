@@ -1,0 +1,367 @@
+import { z } from "zod";
+
+import {
+  AvailabilityLevelSchema,
+  BranchKindSchema,
+  CentsSchema,
+  CostScopeSchema,
+  DataConfidenceSchema,
+  HardConstraintStatusSchema,
+  IsoDateTimeWithTzSchema,
+  NonEmptyStringSchema,
+  PlanTypeSchema,
+  PositiveIntSchema,
+  RideOrderStatusSchema,
+  RiskSeveritySchema,
+  SegmentStatusSchema,
+  TaskStatusSchema,
+  TransportModeSchema,
+  TripStatusSchema,
+} from "./common";
+
+export const DestinationCandidateSchema = z.object({
+  name: NonEmptyStringSchema,
+  region: NonEmptyStringSchema,
+  themes: z.array(NonEmptyStringSchema).min(1),
+  suitableMonths: z.array(z.number().int().min(1).max(12)).min(1),
+  recommendedDuration: NonEmptyStringSchema,
+  targetTravelers: z.array(NonEmptyStringSchema),
+  highlights: z.array(NonEmptyStringSchema),
+  risks: z.array(NonEmptyStringSchema),
+  sources: z
+    .array(
+      z.object({
+        title: NonEmptyStringSchema,
+        url: z.string().url().optional(),
+        checkedAt: IsoDateTimeWithTzSchema,
+      }),
+    )
+    .min(1),
+});
+export type DestinationCandidate = z.infer<typeof DestinationCandidateSchema>;
+
+export const TransportOfferSchema = z
+  .object({
+    provider: NonEmptyStringSchema,
+    offerId: NonEmptyStringSchema,
+    mode: z.enum(["rail", "flight", "drive"]),
+    carrier: NonEmptyStringSchema,
+    serviceNumber: NonEmptyStringSchema,
+    originName: NonEmptyStringSchema,
+    destinationName: NonEmptyStringSchema,
+    departAt: IsoDateTimeWithTzSchema,
+    arriveAt: IsoDateTimeWithTzSchema,
+    durationMinutes: PositiveIntSchema,
+    transfers: z.number().int().nonnegative(),
+    price: z.object({
+      currency: z.literal("CNY"),
+      baseFareCents: CentsSchema,
+      taxesAndFeesCents: CentsSchema,
+      mandatoryTotalCents: CentsSchema,
+      optionalBaggageCents: CentsSchema.optional(),
+      partyTotalCents: CentsSchema,
+    }),
+    baggage: NonEmptyStringSchema,
+    refundPolicy: NonEmptyStringSchema,
+    availability: z.enum(["available", "few", "sold_out", "unknown"]),
+    bookingUrl: z.string().url().optional(),
+    quoteExpiresAt: IsoDateTimeWithTzSchema.optional(),
+    updatedAt: IsoDateTimeWithTzSchema,
+    confidence: DataConfidenceSchema,
+  })
+  .superRefine((offer, ctx) => {
+    if (Date.parse(offer.arriveAt) <= Date.parse(offer.departAt)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["arriveAt"],
+        message: "arriveAt 必须晚于 departAt",
+      });
+    }
+  });
+export type TransportOffer = z.infer<typeof TransportOfferSchema>;
+
+export const TransportSelectionSchema = z
+  .object({
+    selectionId: NonEmptyStringSchema,
+    participantIds: z.array(NonEmptyStringSchema).min(1),
+    mode: z.enum(["rail", "flight", "drive", "ride_hailing"]),
+    offerId: NonEmptyStringSchema,
+    seatClass: NonEmptyStringSchema.optional(),
+    routeDescription: NonEmptyStringSchema,
+    unitPriceCents: CentsSchema,
+    quantity: PositiveIntSchema,
+    totalPriceCents: CentsSchema,
+    payerId: NonEmptyStringSchema.optional(),
+    splitRule: z.enum(["self", "participants", "group_agreed"]),
+    quoteSource: DataConfidenceSchema,
+    quotedAt: IsoDateTimeWithTzSchema.optional(),
+  })
+  .superRefine((selection, ctx) => {
+    if (selection.totalPriceCents !== selection.unitPriceCents * selection.quantity) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["totalPriceCents"],
+        message: "totalPriceCents 必须等于 unitPriceCents * quantity",
+      });
+    }
+  });
+export type TransportSelection = z.infer<typeof TransportSelectionSchema>;
+
+export const RideQuoteSchema = z.object({
+  quoteId: NonEmptyStringSchema.optional(),
+  provider: NonEmptyStringSchema,
+  vehicleType: NonEmptyStringSchema,
+  maxPassengers: PositiveIntSchema,
+  estimatedPriceCents: CentsSchema,
+  currency: z.literal("CNY"),
+  estimatedDurationMinutes: PositiveIntSchema,
+  pickupEtaMinutes: z.number().int().nonnegative().optional(),
+  availability: AvailabilityLevelSchema,
+  quoteExpiresAt: IsoDateTimeWithTzSchema.optional(),
+  cancellationPolicy: NonEmptyStringSchema.optional(),
+  confidence: DataConfidenceSchema.default("mock"),
+});
+export type RideQuote = z.infer<typeof RideQuoteSchema>;
+
+export const RideOrderSchema = z
+  .object({
+    orderId: NonEmptyStringSchema,
+    quoteId: NonEmptyStringSchema,
+    provider: NonEmptyStringSchema,
+    vehicleType: NonEmptyStringSchema,
+    maxPassengers: PositiveIntSchema,
+    passengerIds: z.array(NonEmptyStringSchema).min(1),
+    estimatedPriceCents: CentsSchema,
+    userConfirmedPriceCents: CentsSchema.nullable().default(null),
+    finalSettledPriceCents: CentsSchema.nullable().default(null),
+    status: RideOrderStatusSchema,
+    userConfirmationToken: NonEmptyStringSchema.optional(),
+    confirmedAt: IsoDateTimeWithTzSchema.optional(),
+    confidence: DataConfidenceSchema,
+  })
+  .superRefine((order, ctx) => {
+    if (order.passengerIds.length > order.maxPassengers) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["passengerIds"],
+        message: `乘客人数 (${order.passengerIds.length}) 不允许超过车辆核载 (${order.maxPassengers})`,
+      });
+    }
+    const requiresUserConfirm =
+      order.status !== "draft" &&
+      order.status !== "waiting_for_user_confirmation" &&
+      order.status !== "failed";
+    if (requiresUserConfirm && !order.userConfirmationToken) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["userConfirmationToken"],
+        message: "非草稿状态的网约车订单必须携带 userConfirmationToken",
+      });
+    }
+  });
+export type RideOrder = z.infer<typeof RideOrderSchema>;
+
+export const SharedSegmentSchema = z
+  .object({
+    id: NonEmptyStringSchema,
+    startAt: IsoDateTimeWithTzSchema,
+    endAt: IsoDateTimeWithTzSchema,
+    title: NonEmptyStringSchema,
+    location: NonEmptyStringSchema,
+    participantIds: z.array(NonEmptyStringSchema).min(1),
+    status: SegmentStatusSchema,
+  })
+  .superRefine((seg, ctx) => {
+    if (Date.parse(seg.endAt) <= Date.parse(seg.startAt)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endAt"],
+        message: "行程段 endAt 必须晚于 startAt",
+      });
+    }
+  });
+export type SharedSegment = z.infer<typeof SharedSegmentSchema>;
+
+export const TravelBranchSchema = z
+  .object({
+    id: NonEmptyStringSchema,
+    kind: BranchKindSchema,
+    title: NonEmptyStringSchema,
+    participantIds: z.array(NonEmptyStringSchema).min(1),
+    startAt: IsoDateTimeWithTzSchema,
+    endAt: IsoDateTimeWithTzSchema,
+    detail: NonEmptyStringSchema,
+    status: SegmentStatusSchema,
+  })
+  .superRefine((branch, ctx) => {
+    if (Date.parse(branch.endAt) <= Date.parse(branch.startAt)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endAt"],
+        message: "分支 endAt 必须晚于 startAt",
+      });
+    }
+  });
+export type TravelBranch = z.infer<typeof TravelBranchSchema>;
+
+export const CostItemSchema = z.object({
+  id: NonEmptyStringSchema,
+  title: NonEmptyStringSchema,
+  amountCents: CentsSchema,
+  scope: CostScopeSchema,
+  participantIds: z.array(NonEmptyStringSchema).min(1),
+  payerId: NonEmptyStringSchema.optional(),
+  source: DataConfidenceSchema,
+});
+export type CostItem = z.infer<typeof CostItemSchema>;
+
+export const MemberTotalSchema = z.object({
+  memberId: NonEmptyStringSchema,
+  costCents: CentsSchema,
+});
+export type MemberTotal = z.infer<typeof MemberTotalSchema>;
+
+export const CostTotalsSchema = z
+  .object({
+    teamTotalCents: CentsSchema,
+    memberTotals: z.array(MemberTotalSchema).min(1),
+  })
+  .superRefine((totals, ctx) => {
+    const memberSum = totals.memberTotals.reduce(
+      (sum, item) => sum + item.costCents,
+      0,
+    );
+    if (memberSum !== totals.teamTotalCents) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["teamTotalCents"],
+        message: `团队总费用 (${totals.teamTotalCents}) 必须等于个人费用之和 (${memberSum})`,
+      });
+    }
+    const seenIds = new Set<string>();
+    for (const item of totals.memberTotals) {
+      if (seenIds.has(item.memberId)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["memberTotals"],
+          message: `memberTotals 存在重复成员 ID: ${item.memberId}`,
+        });
+      }
+      seenIds.add(item.memberId);
+    }
+  });
+export type CostTotals = z.infer<typeof CostTotalsSchema>;
+
+export const ParticipantBudgetSchema = z.object({
+  memberId: NonEmptyStringSchema,
+  maxBudgetCents: CentsSchema.nullable(),
+  sharedCents: CentsSchema,
+  branchCents: CentsSchema,
+  personalCents: CentsSchema,
+  totalCents: CentsSchema,
+  withinBudget: z.boolean(),
+});
+export type ParticipantBudget = z.infer<typeof ParticipantBudgetSchema>;
+
+export const RiskItemSchema = z.object({
+  id: NonEmptyStringSchema,
+  severity: RiskSeveritySchema,
+  title: NonEmptyStringSchema,
+  description: NonEmptyStringSchema,
+});
+export type RiskItem = z.infer<typeof RiskItemSchema>;
+
+export const TaskItemSchema = z.object({
+  id: NonEmptyStringSchema,
+  title: NonEmptyStringSchema,
+  ownerMemberId: NonEmptyStringSchema,
+  dueAt: IsoDateTimeWithTzSchema,
+  status: TaskStatusSchema,
+});
+export type TaskItem = z.infer<typeof TaskItemSchema>;
+
+/**
+ * Candidate plan summary matching API_CONTRACT.md Sec 9.3 stable fields.
+ */
+export const DraftPlanSchema = z
+  .object({
+    id: NonEmptyStringSchema,
+    type: PlanTypeSchema,
+    title: NonEmptyStringSchema,
+    destination: NonEmptyStringSchema,
+    summary: NonEmptyStringSchema,
+    estimatedTotalCostCents: CentsSchema,
+    estimatedPerPersonRangeCents: z.object({
+      min: CentsSchema,
+      max: CentsSchema,
+    }),
+    durationText: NonEmptyStringSchema,
+    hardConstraintStatus: HardConstraintStatusSchema,
+    dataConfidence: DataConfidenceSchema,
+    highlights: z.array(NonEmptyStringSchema),
+    tradeoffs: z.array(NonEmptyStringSchema),
+    risks: z.array(NonEmptyStringSchema),
+    unknowns: z.array(NonEmptyStringSchema),
+    acceptedModes: z.array(TransportModeSchema).optional(),
+  })
+  .superRefine((plan, ctx) => {
+    if (
+      plan.estimatedPerPersonRangeCents.min >
+      plan.estimatedPerPersonRangeCents.max
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["estimatedPerPersonRangeCents"],
+        message: "estimatedPerPersonRangeCents.min 不能大于 max",
+      });
+    }
+  });
+export type DraftPlan = z.infer<typeof DraftPlanSchema>;
+
+export const PlansResponseDataSchema = z.object({
+  tripId: NonEmptyStringSchema,
+  plans: z.array(DraftPlanSchema).length(3),
+  nextPageAfterSelection: NonEmptyStringSchema,
+});
+export type PlansResponseData = z.infer<typeof PlansResponseDataSchema>;
+
+export const SelectPlanInputSchema = z.object({
+  selectedByMemberId: NonEmptyStringSchema,
+  userConfirmed: z.boolean(),
+});
+export type SelectPlanInput = z.infer<typeof SelectPlanInputSchema>;
+
+/**
+ * Full executable TripPlan / FinalTripPlan aligned with API_CONTRACT.md Sec 11.2
+ * and ROLE_A_CONFIRMATION.md Sec 7.
+ */
+export const TripPlanSchema = z
+  .object({
+    tripId: NonEmptyStringSchema,
+    planId: NonEmptyStringSchema,
+    title: NonEmptyStringSchema,
+    status: TripStatusSchema,
+    version: PositiveIntSchema,
+    isDemo: z.boolean().default(true),
+    dataConfidence: DataConfidenceSchema.default("mock"),
+    sharedSegments: z.array(SharedSegmentSchema).min(1),
+    branches: z.array(TravelBranchSchema),
+    costItems: z.array(CostItemSchema),
+    totals: CostTotalsSchema,
+    risks: z.array(RiskItemSchema),
+    tasks: z.array(TaskItemSchema),
+  })
+  .superRefine((plan, ctx) => {
+    const itemsSum = plan.costItems.reduce(
+      (sum, item) => sum + item.amountCents,
+      0,
+    );
+    if (itemsSum !== plan.totals.teamTotalCents) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["totals", "teamTotalCents"],
+        message: `费用明细总额 (${itemsSum}) 必须等于 teamTotalCents (${plan.totals.teamTotalCents})`,
+      });
+    }
+  });
+export type TripPlan = z.infer<typeof TripPlanSchema>;
