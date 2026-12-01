@@ -145,3 +145,17 @@ export const WorkspaceTripInfoSchema = z.object({
   isDemo: z.boolean(),
 });
 export type WorkspaceTripInfo = z.infer<typeof WorkspaceTripInfoSchema>;
+
+/**
+ * First-version share invite contract:
+ * generated only by organizer, reusable, and no expiration time.
+ */
+export const ShareInviteLinkSchema = z.object({
+  tripId: NonEmptyStringSchema,
+  shareToken: NonEmptyStringSchema,
+  invitePath: NonEmptyStringSchema,
+  createdByMemberId: NonEmptyStringSchema,
+  reusable: z.literal(true),
+  expiresAt: z.null(),
+});
+export type ShareInviteLink = z.infer<typeof ShareInviteLinkSchema>;

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   AvailabilityLevelSchema,
   BranchKindSchema,
+  BudgetRiskStatusSchema,
   CentsSchema,
   CostScopeSchema,
   DataConfidenceSchema,
@@ -260,8 +261,29 @@ export const ParticipantBudgetSchema = z.object({
   personalCents: CentsSchema,
   totalCents: CentsSchema,
   withinBudget: z.boolean(),
+  budgetRiskStatus: BudgetRiskStatusSchema,
 });
 export type ParticipantBudget = z.infer<typeof ParticipantBudgetSchema>;
+
+/**
+ * Budget view item visible to a viewer (including organizer).
+ * Concrete amounts are strictly redacted when viewerMemberId !== memberId,
+ * leaving only the 3-level risk status (`within` | `at_risk` | `over`).
+ */
+export const MemberBudgetVisibilityItemSchema = z.object({
+  memberId: NonEmptyStringSchema,
+  maxBudgetCents: CentsSchema.nullable(),
+  sharedCents: CentsSchema.nullable(),
+  branchCents: CentsSchema.nullable(),
+  personalCents: CentsSchema.nullable(),
+  totalCents: CentsSchema.nullable(),
+  withinBudget: z.boolean(),
+  budgetRiskStatus: BudgetRiskStatusSchema,
+  isRedactedForViewer: z.boolean(),
+});
+export type MemberBudgetVisibilityItem = z.infer<
+  typeof MemberBudgetVisibilityItemSchema
+>;
 
 export const RiskItemSchema = z.object({
   id: NonEmptyStringSchema,
@@ -365,3 +387,40 @@ export const TripPlanSchema = z
     }
   });
 export type TripPlan = z.infer<typeof TripPlanSchema>;
+
+export const PlanVersionRecordSchema = z
+  .object({
+    version: PositiveIntSchema,
+    isCurrent: z.boolean(),
+    readOnly: z.boolean(),
+    publishedByMemberId: NonEmptyStringSchema,
+    publishedAt: IsoDateTimeWithTzSchema,
+    changeSummary: NonEmptyStringSchema,
+    plan: TripPlanSchema,
+  })
+  .superRefine((record, ctx) => {
+    if (record.plan.version !== record.version) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["plan", "version"],
+        message: `版本记录号 (${record.version}) 与 plan.version (${record.plan.version}) 不一致`,
+      });
+    }
+    if (!record.isCurrent && !record.readOnly) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["readOnly"],
+        message: "已被新版本替代的历史方案必须保留为只读（readOnly=true）",
+      });
+    }
+  });
+export type PlanVersionRecord = z.infer<typeof PlanVersionRecordSchema>;
+
+export const PlanVersionStoreSchema = z.object({
+  tripId: NonEmptyStringSchema,
+  tripStatus: TripStatusSchema,
+  currentVersion: PositiveIntSchema,
+  isTripLocked: z.boolean(),
+  versions: z.array(PlanVersionRecordSchema).min(1),
+});
+export type PlanVersionStore = z.infer<typeof PlanVersionStoreSchema>;

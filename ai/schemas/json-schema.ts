@@ -13,11 +13,14 @@ import { AI_TOOL_INPUT_SCHEMAS } from "./tools";
 import {
   ConstraintCardSchema,
   CreateTripInputSchema,
+  ShareInviteLinkSchema,
   TripBriefSchema,
 } from "./trip-brief";
 import {
   CostItemSchema,
   DraftPlanSchema,
+  MemberBudgetVisibilityItemSchema,
+  PlanVersionRecordSchema,
   RideOrderSchema,
   RideQuoteSchema,
   TripPlanSchema,
@@ -27,6 +30,7 @@ import { VisionModelRawResponseSchema } from "./vision";
 export const CORE_DOMAIN_SCHEMAS = {
   TripBrief: TripBriefSchema,
   CreateTripInput: CreateTripInputSchema,
+  ShareInviteLink: ShareInviteLinkSchema,
   ConstraintCard: ConstraintCardSchema,
   ExtractedGroupSignal: ExtractedGroupSignalSchema,
   WorkspaceSignal: WorkspaceSignalSchema,
@@ -35,7 +39,9 @@ export const CORE_DOMAIN_SCHEMAS = {
   ConsensusBoard: ConsensusBoardSchema,
   DraftPlan: DraftPlanSchema,
   TripPlan: TripPlanSchema,
+  PlanVersionRecord: PlanVersionRecordSchema,
   CostItem: CostItemSchema,
+  MemberBudgetVisibilityItem: MemberBudgetVisibilityItemSchema,
   RideQuote: RideQuoteSchema,
   RideOrder: RideOrderSchema,
   ChangeEvent: ChangeEventSchema,

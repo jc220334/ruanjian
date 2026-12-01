@@ -123,6 +123,10 @@ export const taskStatuses = ["todo", "doing", "done"] as const;
 export const TaskStatusSchema = z.enum(taskStatuses);
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 
+export const budgetRiskStatuses = ["within", "at_risk", "over"] as const;
+export const BudgetRiskStatusSchema = z.enum(budgetRiskStatuses);
+export type BudgetRiskStatus = z.infer<typeof BudgetRiskStatusSchema>;
+
 export const branchKinds = [
   "return_transport",
   "outbound_transport",

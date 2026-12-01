@@ -1,9 +1,37 @@
 import type {
+  BudgetRiskStatus,
   CostItem,
   CostTotals,
   Member,
+  MemberBudgetVisibilityItem,
   ParticipantBudget,
 } from "../schemas";
+
+const DEFAULT_AT_RISK_UTILIZATION_RATIO = 0.85;
+
+/**
+ * Classifies a member's budget risk into `within`, `at_risk`, or `over`
+ * without exposing raw ceiling cents to peers or organizers.
+ */
+export function classifyBudgetRiskStatus(
+  totalCents: number,
+  maxBudgetCents: number | null,
+  atRiskRatio: number = DEFAULT_AT_RISK_UTILIZATION_RATIO,
+): BudgetRiskStatus {
+  if (maxBudgetCents === null) {
+    return "within";
+  }
+  if (totalCents > maxBudgetCents) {
+    return "over";
+  }
+  if (maxBudgetCents === 0) {
+    return "at_risk";
+  }
+  if (totalCents >= Math.ceil(maxBudgetCents * atRiskRatio)) {
+    return "at_risk";
+  }
+  return "within";
+}
 
 export type AllocatedMemberShare = {
   memberId: string;
@@ -86,6 +114,10 @@ export function computeCostLedger(params: {
     const totalCents = bucket.shared + bucket.branch + bucket.personal;
     const withinBudget =
       member.maxBudgetCents === null ? true : totalCents <= member.maxBudgetCents;
+    const budgetRiskStatus = classifyBudgetRiskStatus(
+      totalCents,
+      member.maxBudgetCents,
+    );
 
     return {
       memberId: member.id,
@@ -95,6 +127,7 @@ export function computeCostLedger(params: {
       personalCents: bucket.personal,
       totalCents,
       withinBudget,
+      budgetRiskStatus,
     };
   });
 
@@ -126,29 +159,27 @@ export function computeCostLedger(params: {
   };
 }
 
-export type PublicBudgetStatusItem = {
-  memberId: string;
-  maxBudgetCents: number | null;
-  totalCents: number | null;
-  withinBudget: boolean;
-  isRedactedForViewer: boolean;
-};
-
 /**
- * Redacts private budget limits and individual spending details when rendered
- * in shared peer views per ROLE_A_CONFIRMATION Sec 6.
+ * Rule 5 (Budget Privacy v1):
+ * Concrete personal budget & spending amounts are visible ONLY to the owning member (`self`).
+ * Even the trip `organizer` cannot inspect other members' raw budget amounts and
+ * sees only the 3-level risk status (`within` | `at_risk` | `over`).
  */
 export function buildBudgetVisibilityView(
   breakdowns: ParticipantBudget[],
-  viewerMemberId: string,
-): PublicBudgetStatusItem[] {
+  viewerMember: Pick<Member, "id" | "role">,
+): MemberBudgetVisibilityItem[] {
   return breakdowns.map((item) => {
-    const isSelf = item.memberId === viewerMemberId;
+    const isSelf = item.memberId === viewerMember.id;
     return {
       memberId: item.memberId,
       maxBudgetCents: isSelf ? item.maxBudgetCents : null,
+      sharedCents: isSelf ? item.sharedCents : null,
+      branchCents: isSelf ? item.branchCents : null,
+      personalCents: isSelf ? item.personalCents : null,
       totalCents: isSelf ? item.totalCents : null,
       withinBudget: item.withinBudget,
+      budgetRiskStatus: item.budgetRiskStatus,
       isRedactedForViewer: !isSelf,
     };
   });

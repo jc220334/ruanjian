@@ -3,6 +3,7 @@ import type {
   ConflictItem,
   DraftPlan,
   Member,
+  TripStatus,
   WorkspaceSignal,
 } from "../schemas";
 
@@ -147,14 +148,24 @@ export type PlanSelectionCheckResult =
 
 /**
  * Enforces organizer-only final selection/publishing, explicit user confirmation,
- * and blocking hard-constraint conflict checks per ROLE_A_CONFIRMATION Sec 4 & 5.
+ * non-completed lock state, and blocking hard-constraint conflict checks.
  */
 export function canSelectAndPublishPlan(params: {
   actorMember: Member;
   plan: DraftPlan;
   conflicts: ConflictItem[];
   userConfirmed: boolean;
+  tripStatus?: TripStatus;
 }): PlanSelectionCheckResult {
+  if (params.tripStatus === "completed") {
+    return {
+      allowed: false,
+      code: "INVALID_REQUEST",
+      message: "旅行已完成锁定，禁止再次选择或发布新方案版本",
+      unresolvedBlockingConflicts: [],
+    };
+  }
+
   if (!params.userConfirmed) {
     return {
       allowed: false,

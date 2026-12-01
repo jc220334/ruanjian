@@ -172,16 +172,30 @@ describe("Role A Deterministic Rules: Consensus, Ledger, Plans & Live Change", (
 
     const peerView = buildBudgetVisibilityView(
       ledger.memberBreakdowns,
-      "member-b",
+      DEMO_FIVE_MEMBERS[1],
     );
     const selfRow = peerView.find((r) => r.memberId === "member-b");
     const peerRow = peerView.find((r) => r.memberId === "member-a");
     expect(selfRow?.isRedactedForViewer).toBe(false);
     expect(selfRow?.maxBudgetCents).toBe(60000);
+    expect(selfRow?.budgetRiskStatus).toBe("within");
     expect(peerRow?.isRedactedForViewer).toBe(true);
     expect(peerRow?.maxBudgetCents).toBeNull();
     expect(peerRow?.totalCents).toBeNull();
     expect(peerRow?.withinBudget).toBe(true);
+    expect(peerRow?.budgetRiskStatus).toBe("within");
+
+    const organizerView = buildBudgetVisibilityView(
+      ledger.memberBreakdowns,
+      DEMO_FIVE_MEMBERS[0],
+    );
+    const peerForOrganizer = organizerView.find(
+      (r) => r.memberId === "member-b",
+    );
+    expect(peerForOrganizer?.isRedactedForViewer).toBe(true);
+    expect(peerForOrganizer?.maxBudgetCents).toBeNull();
+    expect(peerForOrganizer?.totalCents).toBeNull();
+    expect(peerForOrganizer?.budgetRiskStatus).toBe("within");
   });
 
   it("validates 3-plan lineup and forbids non-live sources from claiming live confidence", () => {

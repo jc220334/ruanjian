@@ -3,6 +3,7 @@ import {
   type LiveChangeOption,
   type Member,
   type TripPlan,
+  type TripStatus,
   type UrgencyLevel,
 } from "../schemas";
 import { computeCostLedger } from "./cost-ledger";
@@ -132,8 +133,15 @@ export function applyApprovedLiveChangeOption(params: {
   event: ChangeEvent;
   option: LiveChangeOption;
   userConfirmed: boolean;
+  tripStatus?: TripStatus;
   teamBudgetMaxCents?: number | null;
 }): TripPlan {
+  if (
+    params.tripStatus === "completed" ||
+    params.basePlan.status === "completed"
+  ) {
+    throw new Error("TRIP_COMPLETED_LOCKED: 旅行已完成锁定，禁止发布新版本");
+  }
   if (!params.userConfirmed) {
     throw new Error("USER_CONFIRMATION_REQUIRED: 未经用户确认禁止生成新版本");
   }

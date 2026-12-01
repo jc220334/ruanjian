@@ -15,8 +15,10 @@
 | `ai/schemas/ai-run.ts` | `A-002` / `A-007` | 脱敏审计日志 `AiRun` Schema |
 | `ai/schemas/json-schema.ts` | `A-002` | 基于 Zod 4 `z.toJSONSchema` 导出全部核心对象与工具的 JSON Schema |
 | `ai/rules/signal-extraction.ts` | `A-003` | 手机号/身份证/银行卡/邮箱入模脱敏、提示词注入检测与信号证据归并去重 |
-| `ai/rules/consensus.ts` | `A-004` | 硬约束并集、可用时间交集、少数意见保留、受影响成员分支确认及发起人发布校验 |
-| `ai/rules/cost-ledger.ts` | `A-004` | `shared`/`branch`/`personal` 整数分均摊及余数分配、双层预算校验、个人预算隐私脱敏视图 |
+| `ai/rules/consensus.ts` | `A-004` | 硬约束并集、可用时间交集、少数意见保留、受影响成员分支确认及发起人发布校验（含 `completed` 锁定检查） |
+| `ai/rules/permissions.ts` | `A-004` | 分享链接仅发起人生成/可复用/无过期、普通成员仅改本人及发起人保护他人硬约束权限规则 |
+| `ai/rules/plan-versions.ts` | `A-005` / `A-008` | 方案发布后立即激活当前版本、历史版本只读保留及 `completed` 锁定流转规则 |
+| `ai/rules/cost-ledger.ts` | `A-004` | `shared`/`branch`/`personal` 整数分均摊、双层预算校验、`within`/`at_risk`/`over` 风险分级及含发起人在内的预算金额隔离视图 |
 | `ai/rules/plan-evaluation.ts` | `A-005` | 三方案完整性校验、`hardConstraintStatus` 推导与报价可信度防伪造守卫 |
 | `ai/rules/tool-guardrails.ts` | `A-006` | 模型工具调用白名单/参数强校验、五座车核载 4 人硬上限检查 |
 | `ai/rules/live-change.ts` | `A-008` | 事件紧急度策略、局部修复影响范围校验与不可变版本递增 |
