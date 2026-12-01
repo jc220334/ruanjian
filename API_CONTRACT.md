@@ -1,14 +1,14 @@
-# API 契约 v0.1
+# API 契约 v0.3
 
-> 状态：C 第一阶段可联调版本
+> 状态：C 第一阶段Mock接口已可实现
 >
 > 维护人：B
 >
 > 消费方：C
 >
-> 业务字段确认：A
+> 业务字段确认：A（见 [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)）
 >
-> 更新时间：2026-11-30
+> 更新时间：2026-12-01
 
 ## 1. 目标
 
@@ -22,6 +22,8 @@
 ```
 
 第一阶段全部使用Mock数据，不连接真实AI、交通、住宿、地图或打车服务。
+
+本版本已合并 A 对硬约束、冲突、方案选择、费用归属和最终行程的最低要求。A 的完整确认记录见 [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)。
 
 固定演示旅行：
 
@@ -56,7 +58,7 @@ plan-budget
 {
   "data": {},
   "meta": {
-    "requestId": "req_001",
+    "requestId": "req_example",
     "updatedAt": "2026-11-30T10:00:00+08:00"
   }
 }
@@ -83,6 +85,7 @@ plan-budget
 | `200` | 查询或更新成功 |
 | `201` | 创建成功 |
 | `400` | 请求字段不合法 |
+| `403` | 当前成员无权执行该操作 |
 | `404` | 旅行、信号或方案不存在 |
 | `409` | 当前状态不允许该操作 |
 | `500` | 未处理的服务端错误 |
@@ -97,10 +100,14 @@ plan-budget
 | `INVALID_BUDGET` | 预算不合法 |
 | `TRIP_NOT_FOUND` | 旅行不存在 |
 | `SIGNAL_NOT_FOUND` | 信号不存在 |
+| `CONFLICT_NOT_FOUND` | 冲突不存在 |
 | `PLAN_NOT_FOUND` | 方案不存在 |
 | `PLAN_NOT_SELECTABLE` | 方案存在未解决冲突，不能选择 |
 | `UNRESOLVED_HARD_CONSTRAINT` | 硬约束未解决 |
+| `PLAN_NOT_SELECTED` | 尚未选择最终方案 |
 | `USER_CONFIRMATION_REQUIRED` | 缺少用户确认 |
+| `FORBIDDEN` | 当前成员无权执行该操作 |
+| `INTERNAL_ERROR` | 未处理的服务端错误 |
 
 ## 3. 枚举
 
@@ -134,6 +141,12 @@ confirmed  已确认
 rejected   已否定
 ```
 
+状态语义：
+
+- `pending`只提示用户核对，不直接否决方案；
+- `confirmed`参与硬约束、预算和冲突计算；
+- `rejected`立即移出计算，并解除关联冲突。
+
 ### 3.4 约束强度
 
 ```text
@@ -141,6 +154,8 @@ hard     不可违反
 soft     可以协商
 unknown  仍需确认
 ```
+
+个人预算上限按`hard`处理。已确认的硬约束取全员并集，不能用多数票覆盖。
 
 ### 3.5 方案类型
 
@@ -175,17 +190,60 @@ estimated   估算价格
 mock        演示数据
 ```
 
+第一阶段所有价格与费用必须标记为`mock`，页面不得显示为实时价格。
+
+### 3.9 信号来源
+
+```text
+chat             群聊或聊天文本
+member_input     成员主动补充
+screenshot       截图证据
+ocr              OCR识别结果
+user_correction  成员修改或确认
+```
+
+第一版未接入真实OCR时，`screenshot`和`ocr`作为预留来源类型，不阻塞Mock联调。
+
+### 3.10 冲突级别与解决状态
+
+冲突级别：
+
+```text
+blocking  阻塞级，未解决前禁止发布相关方案
+warning   提示级，不阻塞方案选择
+```
+
+解决状态：
+
+```text
+unresolved          尚未解决
+partially_resolved  部分受影响成员已确认
+resolved            所有受影响成员已确认或约束已撤回
+declined            受影响成员拒绝该分支方案
+```
+
+### 3.11 预算可见状态（临时）
+
+```text
+within       预计费用在个人预算内
+at_risk      接近个人预算上限
+over         预计费用超过个人预算
+not_shared   尚未填写或不公开
+```
+
+该枚举用于共享视图，不包含具体预算金额。字段名称和最终取值待A、C在联调中确认。
+
 ## 4. 固定演示场景
 
 ### 4.1 成员
 
-| 成员ID | 姓名 | 预算 | 关键条件 |
-|---|---|---:|---|
-| `member-a` | 小张 | 400元 | 预算控制 |
-| `member-b` | 小王 | 600元 | 周日20:00前必须到家 |
-| `member-c` | 小李 | 800元 | 希望住宿舒适；21:00后才能返程 |
-| `member-d` | 小陈 | 500元 | 接受骑行或打车 |
-| `member-e` | 小周 | 500元 | 希望与大家共同抵达景点 |
+| 成员ID | 姓名 | 角色 | 预算 | 关键条件 |
+|---|---|---|---:|---|
+| `member-a` | 小张 | `organizer` | 400元 | 预算敏感，接受短距骑行 |
+| `member-b` | 小王 | `member` | 600元 | 硬约束：周日20:00前必须到家 |
+| `member-c` | 小李 | `member` | 800元 | 硬约束：21:00后才能返程；住宿舒适差价自担 |
+| `member-d` | 小陈 | `member` | 500元 | 接受骑行或打车 |
+| `member-e` | 小周 | `member` | 500元 | 希望核心景点共同抵达 |
 
 ### 4.2 演示冲突
 
@@ -194,14 +252,19 @@ mock        演示数据
 小李周日21:00后才能返程
 ```
 
+冲突级别为`blocking`。只有受直接影响的小王和小李需要确认分批返程，不要求全体成员确认。
+
 ### 4.3 演示解决方案
 
 ```text
+周六去程及周日09:00—17:30为共同主干
 共同行程在周日17:30结束
 小王乘坐18:10车次返程
 小李乘坐21:20车次返程
-其他成员根据最终方案选择共同返程
+其余三人按常规返程分支共同返程
 ```
+
+`endAt=2026-12-06T20:00:00+08:00`表示团队常规返程上限。个人晚班分支可以晚于`endAt`，但必须满足该成员自身的硬约束。
 
 ## 5. 接口总览
 
@@ -210,6 +273,7 @@ mock        演示数据
 | 填写旅行需求 | `POST` | `/api/trips` | 创建旅行 |
 | 查看共识板 | `GET` | `/api/trips/{tripId}/workspace` | 返回旅行、成员、信号和共识 |
 | 纠正约束 | `PATCH` | `/api/trips/{tripId}/signals/{signalId}` | 确认、修改或否定一条信号 |
+| 确认冲突分支 | `POST` | `/api/trips/{tripId}/conflicts/{conflictId}/confirm` | 受影响成员接受或拒绝分支 |
 | 比较方案 | `GET` | `/api/trips/{tripId}/plans` | 返回三个候选方案 |
 | 选择方案 | `POST` | `/api/trips/{tripId}/plans/{planId}/select` | 选择最终方案 |
 | 查看最终行程 | `GET` | `/api/trips/{tripId}/final` | 返回共同行程、分支和费用 |
@@ -326,31 +390,31 @@ GET /api/trips/demo-five-person/workspace
         "id": "member-a",
         "name": "小张",
         "role": "organizer",
-        "maxBudgetCents": 40000
+        "budgetStatus": "within"
       },
       {
         "id": "member-b",
         "name": "小王",
         "role": "member",
-        "maxBudgetCents": 60000
+        "budgetStatus": "within"
       },
       {
         "id": "member-c",
         "name": "小李",
         "role": "member",
-        "maxBudgetCents": 80000
+        "budgetStatus": "within"
       },
       {
         "id": "member-d",
         "name": "小陈",
         "role": "member",
-        "maxBudgetCents": 50000
+        "budgetStatus": "within"
       },
       {
         "id": "member-e",
         "name": "小周",
         "role": "member",
-        "maxBudgetCents": 50000
+        "budgetStatus": "within"
       }
     ],
     "signals": [
@@ -423,7 +487,8 @@ GET /api/trips/demo-five-person/workspace
             "member-b",
             "member-c"
           ],
-          "resolutionStatus": "unresolved"
+          "resolutionStatus": "unresolved",
+          "confirmedByMemberIds": []
         }
       ],
       "unknowns": [
@@ -450,9 +515,13 @@ GET /api/trips/demo-five-person/workspace
 
 - 按`agreed`、`conflicts`、`unknowns`分区；
 - 每条信号显示状态与来源；
+- 共享视图只显示`budgetStatus`，不得展示其他成员的预算金额；
 - `blocking`冲突必须高亮；
 - `resolutionStatus=unresolved`时不能显示“方案已确认”；
+- `warning`冲突可以提示，但不阻止方案选择；
 - `nextPage`仅作为下一步入口，不强制自动跳转。
+
+个人预算金额仅由本人视图和服务端预算校验使用。第一版Mock可以为本人视图增加私有接口，但不得把所有人的`maxBudgetCents`放入共享`workspace`响应。
 
 ## 8. 纠正信号
 
@@ -516,6 +585,62 @@ PATCH /api/trips/{tripId}/signals/{signalId}
 
 Mock阶段允许使用服务端内存保存修改，重启后可恢复固定演示数据。
 
+### 8.5 确认冲突分支
+
+受影响成员需要确认接受或拒绝与自己相关的阻塞冲突。
+
+```text
+POST /api/trips/{tripId}/conflicts/{conflictId}/confirm
+```
+
+```json
+{
+  "memberId": "member-b",
+  "decision": "accept",
+  "comment": "可以接受18:10先返程"
+}
+```
+
+`decision`可选值：
+
+```text
+accept   接受该分支方案
+decline  拒绝该分支方案
+```
+
+响应：
+
+```json
+{
+  "data": {
+    "conflict": {
+      "id": "conflict-return-time",
+      "severity": "blocking",
+      "resolutionStatus": "partially_resolved",
+      "memberIds": [
+        "member-b",
+        "member-c"
+      ],
+      "confirmedByMemberIds": [
+        "member-b"
+      ]
+    }
+  },
+  "meta": {
+    "requestId": "req_004",
+    "updatedAt": "2026-12-01T10:05:00+08:00"
+  }
+}
+```
+
+状态规则：
+
+- 所有`memberIds`都接受后，`resolutionStatus=resolved`；
+- 任一受影响成员拒绝后，`resolutionStatus=declined`；
+- 只完成部分确认时为`partially_resolved`；
+- 约束提出方修改或撤回`confirmed`硬约束时，系统可解除关联冲突；
+- 不在`memberIds`中的成员无权确认该冲突。
+
 ## 9. 获取三种方案
 
 ### 9.1 请求
@@ -530,6 +655,7 @@ GET /api/trips/{tripId}/plans
 {
   "data": {
     "tripId": "demo-five-person",
+    "isDemo": true,
     "plans": [
       {
         "id": "plan-safe",
@@ -539,11 +665,39 @@ GET /api/trips/{tripId}/plans
         "summary": "交通简单，返程时间宽裕，适合优先降低变化风险。",
         "estimatedTotalCostCents": 178000,
         "estimatedPerPersonRangeCents": {
-          "min": 32000,
-          "max": 38000
+          "min": 28000,
+          "max": 48000
         },
+        "memberCosts": [
+          {
+            "memberId": "member-a",
+            "estimatedCostCents": 28000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-b",
+            "estimatedCostCents": 46000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-c",
+            "estimatedCostCents": 48000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-d",
+            "estimatedCostCents": 28000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-e",
+            "estimatedCostCents": 28000,
+            "budgetStatus": "within"
+          }
+        ],
         "durationText": "高铁往返约3小时",
         "hardConstraintStatus": "passed",
+        "blockingConflictIds": [],
         "dataConfidence": "mock",
         "highlights": [
           "换乘少",
@@ -566,10 +720,40 @@ GET /api/trips/{tripId}/plans
         "estimatedTotalCostCents": 198000,
         "estimatedPerPersonRangeCents": {
           "min": 33000,
-          "max": 52000
+          "max": 51000
         },
+        "memberCosts": [
+          {
+            "memberId": "member-a",
+            "estimatedCostCents": 33000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-b",
+            "estimatedCostCents": 48000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-c",
+            "estimatedCostCents": 51000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-d",
+            "estimatedCostCents": 33000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-e",
+            "estimatedCostCents": 33000,
+            "budgetStatus": "within"
+          }
+        ],
         "durationText": "高铁往返约4小时",
         "hardConstraintStatus": "needs_confirmation",
+        "blockingConflictIds": [
+          "conflict-return-time"
+        ],
         "dataConfidence": "mock",
         "highlights": [
           "海边拍照",
@@ -593,11 +777,39 @@ GET /api/trips/{tripId}/plans
         "summary": "总费用较低，但需要更早出发并缩短部分活动。",
         "estimatedTotalCostCents": 156000,
         "estimatedPerPersonRangeCents": {
-          "min": 28000,
-          "max": 34000
+          "min": 26000,
+          "max": 39000
         },
+        "memberCosts": [
+          {
+            "memberId": "member-a",
+            "estimatedCostCents": 26000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-b",
+            "estimatedCostCents": 39000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-c",
+            "estimatedCostCents": 39000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-d",
+            "estimatedCostCents": 26000,
+            "budgetStatus": "within"
+          },
+          {
+            "memberId": "member-e",
+            "estimatedCostCents": 26000,
+            "budgetStatus": "within"
+          }
+        ],
         "durationText": "高铁往返约5小时",
         "hardConstraintStatus": "passed",
+        "blockingConflictIds": [],
         "dataConfidence": "mock",
         "highlights": [
           "总费用最低",
@@ -615,7 +827,7 @@ GET /api/trips/{tripId}/plans
     "nextPageAfterSelection": "/trips/demo-five-person/plan"
   },
   "meta": {
-    "requestId": "req_004",
+    "requestId": "req_005",
     "updatedAt": "2026-11-30T10:07:00+08:00"
   }
 }
@@ -623,7 +835,7 @@ GET /api/trips/{tripId}/plans
 
 ### 9.3 方案字段稳定性
 
-以下字段为v0.1稳定字段：
+以下字段为v0.3稳定字段：
 
 - `id`
 - `type`
@@ -632,8 +844,10 @@ GET /api/trips/{tripId}/plans
 - `summary`
 - `estimatedTotalCostCents`
 - `estimatedPerPersonRangeCents`
+- `memberCosts`
 - `durationText`
 - `hardConstraintStatus`
+- `blockingConflictIds`
 - `dataConfidence`
 - `highlights`
 - `tradeoffs`
@@ -657,10 +871,12 @@ POST /api/trips/{tripId}/plans/{planId}/select
 
 必需条件：
 
-- `selectedByMemberId`必须是当前旅行成员；
+- `selectedByMemberId`必须是当前旅行的发起人`organizer`；
 - `userConfirmed`必须为`true`；
 - 方案必须存在；
-- 方案不能处于`failed`状态。
+- 方案不能处于`failed`状态；
+- 方案引用的所有`blockingConflictIds`必须已解决；
+- 普通成员无权直接选定或发布最终方案。
 
 ### 10.2 成功响应
 
@@ -670,10 +886,11 @@ POST /api/trips/{tripId}/plans/{planId}/select
     "tripId": "demo-five-person",
     "selectedPlanId": "plan-experience",
     "status": "confirmed",
+    "isDemo": true,
     "nextPage": "/trips/demo-five-person/plan"
   },
   "meta": {
-    "requestId": "req_005",
+    "requestId": "req_006",
     "updatedAt": "2026-11-30T10:08:00+08:00"
   }
 }
@@ -691,7 +908,7 @@ POST /api/trips/{tripId}/plans/{planId}/select
 }
 ```
 
-如果选择体验型方案但尚未确认分批返程，应返回`409`。
+如果选择体验型方案但尚未确认分批返程，应返回`409`。受影响成员通过冲突确认接口接受分支后，发起人才能发布方案。
 
 ## 11. 获取最终行程
 
@@ -700,6 +917,16 @@ POST /api/trips/{tripId}/plans/{planId}/select
 ```text
 GET /api/trips/{tripId}/final
 ```
+
+最终行程必须取自当前已选定并发布的方案。第一阶段支持：
+
+```text
+plan-safe          → 近郊古镇最终行程
+plan-experience    → 青岛最终行程
+plan-budget        → 秦皇岛最终行程
+```
+
+未选择方案时返回`409 PLAN_NOT_SELECTED`，不能默认返回体验型或任何其他方案。
 
 ### 11.2 响应
 
@@ -711,6 +938,7 @@ GET /api/trips/{tripId}/final
     "title": "青岛海边周末",
     "status": "confirmed",
     "version": 1,
+    "isDemo": true,
     "sharedSegments": [
       {
         "id": "shared-saturday-arrival",
@@ -877,7 +1105,7 @@ GET /api/trips/{tripId}/final
     ]
   },
   "meta": {
-    "requestId": "req_006",
+    "requestId": "req_007",
     "updatedAt": "2026-11-30T10:10:00+08:00"
   }
 }
@@ -888,6 +1116,9 @@ GET /api/trips/{tripId}/final
 - 共同费用使用`scope=shared`；
 - 独立打车、返程和房型升级使用`scope=branch`或`scope=personal`；
 - `participantIds`表示实际受益或承担人员；
+- 共同费用按实际参与成员均摊，整数分余数按`participantIds`顺序逐人分配；
+- 有返程分支时，按实际车次分组承担费用，不把所有成员重新平均；
+- 个人预算金额默认只对本人和服务端可见，团队视图只显示预算状态；
 - `teamTotalCents`必须等于所有`memberTotals.costCents`之和；
 - 个人预算校验不能只看团队人均。
 
@@ -901,6 +1132,7 @@ GET /api/trips/{tripId}/final
 /trips/demo-five-person/collaborate
   GET /workspace
   PATCH /signals/{signalId}
+  POST /conflicts/{conflictId}/confirm
   → /trips/demo-five-person/plans
 
 /trips/demo-five-person/plans
@@ -938,6 +1170,7 @@ export const demoFinalPlan;
 ```text
 lib/mock-services/trip-service.ts
 lib/mock-services/signal-service.ts
+lib/mock-services/conflict-service.ts
 lib/mock-services/plan-service.ts
 ```
 
@@ -959,30 +1192,69 @@ lib/mock-services/plan-service.ts
 - 创建真实打车订单；
 - 把Mock数据标记为实时。
 
+### 13.4 演示成员身份
+
+通过请求头模拟当前成员：
+
+```text
+X-Demo-Member-Id: member-a
+```
+
+未提供时默认使用发起人`member-a`。普通成员演示时必须在请求头中传入自己的成员ID，服务端会校验：
+
+- 只有发起人可以发布方案；
+- 成员只能修改自己的信号；
+- 只有`conflict.memberIds`中的成员可以确认冲突。
+
 ## 14. C的联调顺序
 
 1. 创建旅行表单；
 2. 调用`POST /api/trips`并跳转`nextPage`；
 3. 共识板调用`GET /workspace`；
 4. 为每条信号增加确认、修改和否定操作；
-5. 方案页调用`GET /plans`；
-6. 选择方案时调用`POST /select`；
-7. 最终页调用`GET /final`；
-8. 读取`isDemo`并显示“演示数据”标识。
+5. 受影响成员通过`POST /conflicts/{conflictId}/confirm`确认分支；
+6. 方案页调用`GET /plans`；
+7. 发起人选择方案时调用`POST /select`；
+8. 最终页调用`GET /final`；
+9. 读取`isDemo`并显示“演示数据”标识。
 
-## 15. A需要确认的字段
+## 15. A确认结果与剩余缺口
 
-以下字段在v0.1中可用，但仍需A确认业务含义：
+以下内容已由A确认并合并进v0.3：
 
-- `hardConstraintStatus=needs_confirmation`是否允许选择方案；
-- 冲突`severity=blocking`是否必须全成员确认；
-- 共同返程费用如何分摊；
-- 成员预算是否默认对其他成员可见；
-- `source.type`是否需要增加截图和OCR位置；
-- 方案选择是发起人决定还是所有成员确认；
-- 最终方案发布是否要求全体成员确认。
+- 五人演示场景、成员角色、预算上限和返程分支；
+- `endAt`是团队常规返程上限，个人晚班分支可以晚于该时间；
+- 硬约束取全员并集，个人预算按硬上限校验；
+- `pending`不阻塞，`confirmed`参与计算，`rejected`移出计算；
+- `blocking`必须由受直接影响成员确认，`warning`不阻塞；
+- 第一版由组织者选择和发布方案，普通成员只能确认自己相关分支；
+- 共同、分支和个人费用分别承担；
+- 个人预算金额默认只对本人可见；
+- 最终页必须包含共同主干、个人分支、费用、风险和待办；
+- 第一版所有价格使用`mock`；
+- 时间使用带时区ISO 8601，金额使用整数“分”。
 
-确认结果通过新版本更新本契约，不在页面联调期间直接改名。
+### 15.1 v0.3已补齐
+
+- 冲突确认接口和相关状态更新；
+- 方案卡`memberCosts`，包含每人预计费用和预算状态；
+- 最终行程根据`selectedPlanId`返回对应方案；
+- 方案、选择和最终响应中的`isDemo`标识；
+- `warning-rain`提示级冲突样例；
+- `budgetStatus`共享预算状态；
+- `X-Demo-Member-Id`成员身份模拟；
+- 发起人发布方案和普通成员确认冲突的权限测试；
+- 团队总费用与个人费用汇总一致性测试。
+
+### 15.2 后续仍需确认
+
+| 缺口 | 负责人 | 建议处理 |
+|---|---|---|
+| 个人实际费用在真实产品中的可见范围 | A、C | Mock先展示个人预计费用；正式版默认只向本人展示，团队仅展示风险 |
+| 分支方案被拒绝后的完整流程 | A、C | 返回方案页并提示重新协商或选择其他方案 |
+| 截图/OCR证据结构 | A、B | 接入OCR前增加图片ID和截图区域 |
+| 本人预算私有接口 | B | 增加`GET /api/trips/{tripId}/me`，第一版可由前端演示身份替代 |
+| Mock身份切换的页面入口 | C | 页面提供演示成员选择器，不进入正式权限系统 |
 
 ## 16. 测试清单
 
@@ -996,6 +1268,7 @@ lib/mock-services/plan-service.ts
 
 - 固定`tripId`返回5名成员；
 - 返回硬约束、偏好、冲突和未知项；
+- 共享响应不暴露其他成员的`maxBudgetCents`；
 - 未知`tripId`返回`404`。
 
 ### 16.3 修改信号
@@ -1009,28 +1282,43 @@ lib/mock-services/plan-service.ts
 
 - 固定返回三个方案；
 - 每个方案字段结构一致；
+- 每个方案包含5名成员的`memberCosts`；
+- 三个方案的个人费用之和分别等于方案总预算；
 - 所有价格标记为`mock`。
 
 ### 16.5 选择方案
 
 - `userConfirmed=false`返回`400`；
+- 普通成员选择方案返回`403`；
 - 不存在的方案返回`404`；
 - 未解决硬约束返回`409`；
 - 成功时返回最终页地址。
 
-### 16.6 最终行程
+### 16.6 冲突确认
+
+- 非受影响成员确认冲突返回`403`；
+- 部分成员确认后返回`partially_resolved`；
+- 所有成员接受后返回`resolved`；
+- 任一成员拒绝后返回`declined`。
+
+### 16.7 最终行程
 
 - 包含共同行程；
 - 包含两条个人返程分支；
 - 包含共同、分支和个人费用；
 - 团队总费用等于个人费用之和；
+- 共同费用余数分摊后总额仍与明细一致；
 - 返回方案版本和风险。
+- 未选择方案时返回`409`；
+- 选择不同方案后返回对应的最终行程；
+- 方案、选择和最终响应均包含`isDemo`。
 
 ## 17. 版本管理
 
-- 当前版本：`v0.1`
-- 稳定字段：本文标注为“稳定字段”的内容
-- 临时字段：需A确认的内容
+- 当前版本：`v0.3`
+- 稳定业务规则：A确认内容及本文标注的稳定字段
+- 已实现Mock能力：固定五人数据、七个业务接口、权限和冲突确认
+- 待确认能力：见第15.2节
 - 破坏性修改：必须通知A和C并更新版本号
 - C开始联调后，不在原字段上改变含义
 
@@ -1045,6 +1333,7 @@ curl http://localhost:3000/api/trips/demo-five-person/plans
 ```
 
 ```bash
+# 需要先成功选择方案
 curl http://localhost:3000/api/trips/demo-five-person/final
 ```
 

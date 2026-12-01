@@ -13,14 +13,90 @@ export const memberRoles = ["organizer", "member"] as const;
 
 export type MemberRole = (typeof memberRoles)[number];
 
+export const signalKinds = [
+  "hard_constraint",
+  "preference",
+  "budget",
+  "availability",
+  "inspiration",
+  "question",
+] as const;
+
+export type SignalKind = (typeof signalKinds)[number];
+
+export const signalStatuses = ["pending", "confirmed", "rejected"] as const;
+
+export type SignalStatus = (typeof signalStatuses)[number];
+
+export const constraintHardnesses = ["hard", "soft", "unknown"] as const;
+
+export type ConstraintHardness = (typeof constraintHardnesses)[number];
+
+export const signalSourceTypes = [
+  "chat",
+  "member_input",
+  "screenshot",
+  "ocr",
+  "user_correction",
+] as const;
+
+export type SignalSourceType = (typeof signalSourceTypes)[number];
+
+export const conflictSeverities = ["blocking", "warning"] as const;
+
+export type ConflictSeverity = (typeof conflictSeverities)[number];
+
+export const conflictResolutionStatuses = [
+  "unresolved",
+  "partially_resolved",
+  "resolved",
+  "declined",
+] as const;
+
+export type ConflictResolutionStatus =
+  (typeof conflictResolutionStatuses)[number];
+
+export const budgetStatuses = [
+  "within",
+  "at_risk",
+  "over",
+  "not_shared",
+] as const;
+
+export type BudgetStatus = (typeof budgetStatuses)[number];
+
+export const planTypes = ["safe", "experience", "budget"] as const;
+
+export type PlanType = (typeof planTypes)[number];
+
+export const hardConstraintStatuses = [
+  "passed",
+  "needs_confirmation",
+  "failed",
+] as const;
+
+export type HardConstraintStatus =
+  (typeof hardConstraintStatuses)[number];
+
+export const dataConfidences = ["live", "cached", "estimated", "mock"] as const;
+
+export type DataConfidence = (typeof dataConfidences)[number];
+
+export const costScopes = ["shared", "branch", "personal"] as const;
+
+export type CostScope = (typeof costScopes)[number];
+
 export type TripSummary = {
   id: string;
   title: string;
   origin: string;
   destination: string | null;
+  destinationPreference: string | null;
+  expectedMemberCount: number;
   startAt: string;
   endAt: string;
   status: TripStatus;
+  isDemo: boolean;
   shareToken: string;
   createdAt: string;
   updatedAt: string;
@@ -31,9 +107,201 @@ export type MemberSummary = {
   tripId: string;
   name: string;
   role: MemberRole;
-  maxBudgetCents: number | null;
+  budgetStatus: BudgetStatus;
+  maxBudgetCents?: number | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type PublicMemberSummary = Pick<
+  MemberSummary,
+  "id" | "name" | "role" | "budgetStatus"
+>;
+
+export type SignalSource = {
+  type: SignalSourceType;
+  label: string;
+  quote?: string;
+  imageRegion?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+};
+
+export type MemberSignal = {
+  id: string;
+  memberId: string;
+  kind: SignalKind;
+  hardness: ConstraintHardness;
+  status: SignalStatus;
+  content: string;
+  source: SignalSource;
+  updatedAt: string;
+};
+
+export type ConsensusConflict = {
+  id: string;
+  severity: ConflictSeverity;
+  title: string;
+  description: string;
+  memberIds: string[];
+  resolutionStatus: ConflictResolutionStatus;
+  confirmedByMemberIds: string[];
+  declinedByMemberIds: string[];
+};
+
+export type UnknownItem = {
+  id: string;
+  question: string;
+  affectedMemberIds: string[];
+};
+
+export type ConsensusCard = {
+  agreed: string[];
+  conflicts: ConsensusConflict[];
+  unknowns: UnknownItem[];
+};
+
+export type TripWorkspace = {
+  trip: {
+    id: string;
+    title: string;
+    origin: string;
+    destinationPreference: string | null;
+    expectedMemberCount: number;
+    startAt: string;
+    endAt: string;
+    status: TripStatus;
+    isDemo: boolean;
+  };
+  members: PublicMemberSummary[];
+  signals: MemberSignal[];
+  consensus: ConsensusCard;
+  nextPage: string;
+};
+
+export type MemberCostEstimate = {
+  memberId: string;
+  estimatedCostCents: number;
+  budgetStatus: BudgetStatus;
+};
+
+export type PlanSummary = {
+  id: string;
+  type: PlanType;
+  title: string;
+  destination: string;
+  summary: string;
+  estimatedTotalCostCents: number;
+  estimatedPerPersonRangeCents: {
+    min: number;
+    max: number;
+  };
+  memberCosts: MemberCostEstimate[];
+  durationText: string;
+  hardConstraintStatus: HardConstraintStatus;
+  blockingConflictIds: string[];
+  dataConfidence: DataConfidence;
+  highlights: string[];
+  tradeoffs: string[];
+  risks: string[];
+  unknowns: string[];
+};
+
+export type TravelSegment = {
+  id: string;
+  startAt: string;
+  endAt: string;
+  title: string;
+  location: string;
+  participantIds: string[];
+  status: "planned" | "confirmed" | "completed" | "canceled";
+};
+
+export type TravelBranch = {
+  id: string;
+  kind:
+    | "return_transport"
+    | "outbound_transport"
+    | "local_transport"
+    | "stay"
+    | "activity";
+  title: string;
+  participantIds: string[];
+  startAt: string;
+  endAt: string;
+  detail: string;
+  status: "planned" | "confirmed" | "completed" | "canceled";
+};
+
+export type CostItem = {
+  id: string;
+  title: string;
+  amountCents: number;
+  scope: CostScope;
+  participantIds: string[];
+  payerId?: string;
+  source: DataConfidence;
+};
+
+export type MemberCostTotal = {
+  memberId: string;
+  costCents: number;
+};
+
+export type FinalTripPlan = {
+  tripId: string;
+  planId: string;
+  title: string;
+  status: "confirmed";
+  version: number;
+  isDemo: boolean;
+  sharedSegments: TravelSegment[];
+  branches: TravelBranch[];
+  costItems: CostItem[];
+  totals: {
+    teamTotalCents: number;
+    memberTotals: MemberCostTotal[];
+  };
+  risks: Array<{
+    id: string;
+    severity: "low" | "medium" | "high";
+    title: string;
+    description: string;
+  }>;
+  tasks: Array<{
+    id: string;
+    title: string;
+    ownerMemberId: string;
+    dueAt: string;
+    status: "todo" | "in_progress" | "done" | "canceled";
+  }>;
+};
+
+export type PlanList = {
+  tripId: string;
+  isDemo: boolean;
+  plans: PlanSummary[];
+  nextPageAfterSelection: string;
+};
+
+export type SignalAction = "confirm" | "edit" | "reject";
+
+export type UpdateSignalInput = {
+  action: SignalAction;
+  content?: string;
+  hardness?: ConstraintHardness;
+  reason?: string;
+};
+
+export type ConflictDecision = "accept" | "decline";
+
+export type ConfirmConflictInput = {
+  memberId: string;
+  decision: ConflictDecision;
+  comment?: string;
 };
 
 export type ApiSuccess<T> = {
