@@ -321,6 +321,13 @@ export const MemberPlanImpactSchema = z.object({
 });
 export type MemberPlanImpact = z.infer<typeof MemberPlanImpactSchema>;
 
+export const MemberCostEstimateSchema = z.object({
+  memberId: NonEmptyStringSchema,
+  estimatedCostCents: CentsSchema,
+  budgetStatus: BudgetRiskStatusSchema,
+});
+export type MemberCostEstimate = z.infer<typeof MemberCostEstimateSchema>;
+
 /**
  * Candidate plan summary matching API_CONTRACT.md Sec 9.3 stable fields
  * with optional deterministic scoring extensions.
@@ -337,8 +344,10 @@ export const DraftPlanSchema = z
       min: CentsSchema,
       max: CentsSchema,
     }),
+    memberCosts: z.array(MemberCostEstimateSchema).optional(),
     durationText: NonEmptyStringSchema,
     hardConstraintStatus: HardConstraintStatusSchema,
+    blockingConflictIds: z.array(NonEmptyStringSchema).optional(),
     dataConfidence: DataConfidenceSchema,
     highlights: z.array(NonEmptyStringSchema),
     tradeoffs: z.array(NonEmptyStringSchema),
@@ -365,6 +374,7 @@ export type DraftPlan = z.infer<typeof DraftPlanSchema>;
 
 export const PlansResponseDataSchema = z.object({
   tripId: NonEmptyStringSchema,
+  isDemo: z.boolean().optional(),
   plans: z.array(DraftPlanSchema).length(3),
   nextPageAfterSelection: NonEmptyStringSchema,
 });

@@ -21,7 +21,7 @@
 | `ai/rules/conflict-detection.ts` | `A-004` | 确定性冲突检测（时间交集、到家截止缓冲、预算超支、同行vs分支互斥）及与模型冲突合并去重 |
 | `ai/rules/permissions.ts` | `A-004` | 分享链接仅发起人生成/可复用/无过期、普通成员仅改本人及发起人保护他人硬约束权限规则 |
 | `ai/rules/plan-versions.ts` | `A-005` / `A-008` | 方案发布后立即激活当前版本、历史版本只读保留及 `completed` 锁定流转规则 |
-| `ai/rules/cost-ledger.ts` | `A-004` | `shared`/`branch`/`personal` 整数分均摊、按车次分组费用拆账（`allocateByRideGroups`）、`within`/`at_risk`/`over` 隐私视图 |
+| `ai/rules/cost-ledger.ts` | `A-004` | `shared`/`branch`/`personal` 整数分均摊、按车次分组费用拆账（`allocateByRideGroups`）、`within`/`at_risk`/`over`/`not_shared` 隐私视图 |
 | `ai/rules/plan-evaluation.ts` | `A-005` | 确定性骨架组装（`assemblePlanSkeleton`）、三方案多维评分排序（`scoreDraftPlan`/`rankDraftPlans`）与可信度守卫 |
 | `ai/rules/confirmation-token.ts` | `A-006` | HMAC-SHA256 单次确认令牌签发/校验（防重放、防篡改、防价格过期变动） |
 | `ai/rules/persistence.ts` | `A-002` / `A-008` | `PlanVersionStore`/`WorkspaceSignal` JSON 序列化桥接与 Prisma `Member.maxBudget` 映射适配 |
@@ -49,5 +49,5 @@
 ## 已接入与待联调边界
 
 - **已接入的方案一后端提取接口**：`POST /api/trips/{tripId}/extract`（[route.ts](../app/api/trips/%5BtripId%5D/extract/route.ts) → [vision-service.ts](../lib/ai/vision-service.ts)），返回 `signals`、`unknowns`、`conflicts`、`sources`、`aiRunId` 等完整响应信封，环境变量模板见 [.env.example](../.env.example)。
-- **依赖后续完成的联调项**：其余 Mock/SQLite API 服务（`B-002`~`B-007`）、DeepSeek 文本 Tool Calling 循环（`B-004`）与真实视觉密钥联调。
-- **契约保持只读**：本模块全部校验严格兼容根目录 [API_CONTRACT.md](../API_CONTRACT.md) `v0.1` 稳定字段，并补充了 [ROLE_A_CONFIRMATION.md](../ROLE_A_CONFIRMATION.md) 确认的业务约束规则。
+- **依赖后续完成的联调项**：结合 [ROLE_A_B003_CONFIRMATION.md](../ROLE_A_B003_CONFIRMATION.md) 推进 `v0.4` 多版本与成员加入接口、DeepSeek 文本 Tool Calling 循环与真实视觉密钥联调。
+- **契约保持只读**：本模块枚举、脱敏成员结构、方案字段与错误码严格对齐根目录 [API_CONTRACT.md](../API_CONTRACT.md) `v0.3` 及 [ROLE_A_CONFIRMATION.md](../ROLE_A_CONFIRMATION.md) 确认的业务约束规则。

@@ -125,13 +125,24 @@ describe("Five Confirmed v1 Design Rules", () => {
 
     // Conflict branch confirmation must come from affected member themselves
     const conflict = DEMO_WORKSPACE_DATA.consensus.conflicts[0];
-    expect(
-      canConfirmAffectedConflictBranch({
-        actorMember: organizer,
-        conflict,
-        targetMemberId: memberB.id,
-      }).allowed,
-    ).toBe(false);
+    const forgedCheck = canConfirmAffectedConflictBranch({
+      actorMember: organizer,
+      conflict,
+      targetMemberId: memberB.id,
+    });
+    expect(forgedCheck.allowed).toBe(false);
+    if (!forgedCheck.allowed) {
+      expect(forgedCheck.code).toBe("FORBIDDEN");
+    }
+    const unaffectedCheck = canConfirmAffectedConflictBranch({
+      actorMember: organizer,
+      conflict,
+      targetMemberId: organizer.id,
+    });
+    expect(unaffectedCheck.allowed).toBe(false);
+    if (!unaffectedCheck.allowed) {
+      expect(unaffectedCheck.code).toBe("FORBIDDEN");
+    }
     expect(
       canConfirmAffectedConflictBranch({
         actorMember: memberB,
@@ -144,7 +155,7 @@ describe("Five Confirmed v1 Design Rules", () => {
   it("Rules 3 & 4: organizer publishes only after resolving blocking conflicts, new versions switch immediately, old remain read-only, completed trips lock", () => {
     const resolvedConflict: ConflictItem = {
       ...DEMO_WORKSPACE_DATA.consensus.conflicts[0],
-      resolutionStatus: "confirmed_branch",
+      resolutionStatus: "resolved",
       confirmedByMemberIds: ["member-b", "member-c"],
     };
     const passableDraftPlan = {
@@ -251,7 +262,7 @@ describe("Five Confirmed v1 Design Rules", () => {
     expect(classifyBudgetRiskStatus(33000, 40000)).toBe("within"); // 82.5%
     expect(classifyBudgetRiskStatus(34200, 40000)).toBe("at_risk"); // 85.5%
     expect(classifyBudgetRiskStatus(40001, 40000)).toBe("over");
-    expect(classifyBudgetRiskStatus(50000, null)).toBe("within");
+    expect(classifyBudgetRiskStatus(50000, null)).toBe("not_shared");
 
     // Scenario where member-a is at_risk (34200/40000), member-c is over (90000/80000), member-b is within (49200/60000)
     const ledger = computeCostLedger({

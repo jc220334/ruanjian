@@ -174,15 +174,15 @@ export function canConfirmAffectedConflictBranch(params: {
   if (params.actorMember.id !== params.targetMemberId) {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "FORBIDDEN",
       message: "成员仅可确认涉己冲突分支，不能代其他成员确认",
     };
   }
   if (!params.conflict.memberIds.includes(params.actorMember.id)) {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
-      message: "当前成员未受该冲突直接影响，无需代理确认",
+      code: "FORBIDDEN",
+      message: "当前成员未受该冲突直接影响，无权确认该冲突",
     };
   }
   return { allowed: true };

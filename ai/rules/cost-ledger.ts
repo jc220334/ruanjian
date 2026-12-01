@@ -10,7 +10,7 @@ import type {
 const DEFAULT_AT_RISK_UTILIZATION_RATIO = 0.85;
 
 /**
- * Classifies a member's budget risk into `within`, `at_risk`, or `over`
+ * Classifies a member's budget risk into `within`, `at_risk`, `over`, or `not_shared`
  * without exposing raw ceiling cents to peers or organizers.
  */
 export function classifyBudgetRiskStatus(
@@ -19,7 +19,7 @@ export function classifyBudgetRiskStatus(
   atRiskRatio: number = DEFAULT_AT_RISK_UTILIZATION_RATIO,
 ): BudgetRiskStatus {
   if (maxBudgetCents === null) {
-    return "within";
+    return "not_shared";
   }
   if (totalCents > maxBudgetCents) {
     return "over";
@@ -220,7 +220,7 @@ export function computeCostLedger(params: {
  * Rule 5 (Budget Privacy v1):
  * Concrete personal budget & spending amounts are visible ONLY to the owning member (`self`).
  * Even the trip `organizer` cannot inspect other members' raw budget amounts and
- * sees only the 3-level risk status (`within` | `at_risk` | `over`).
+ * sees only the budget risk status (`within` | `at_risk` | `over` | `not_shared`).
  */
 export function buildBudgetVisibilityView(
   breakdowns: ParticipantBudget[],

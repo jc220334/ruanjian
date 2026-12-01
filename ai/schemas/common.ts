@@ -103,9 +103,9 @@ export type ConflictSeverity = z.infer<typeof ConflictSeveritySchema>;
 
 export const conflictResolutionStatuses = [
   "unresolved",
-  "confirmed_branch",
-  "relaxed",
-  "dismissed",
+  "partially_resolved",
+  "resolved",
+  "declined",
 ] as const;
 
 export const ConflictResolutionStatusSchema = z.enum(
@@ -119,11 +119,16 @@ export const riskSeverities = ["low", "medium", "high"] as const;
 export const RiskSeveritySchema = z.enum(riskSeverities);
 export type RiskSeverity = z.infer<typeof RiskSeveritySchema>;
 
-export const taskStatuses = ["todo", "doing", "done"] as const;
+export const taskStatuses = ["todo", "in_progress", "done", "canceled"] as const;
 export const TaskStatusSchema = z.enum(taskStatuses);
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 
-export const budgetRiskStatuses = ["within", "at_risk", "over"] as const;
+export const budgetRiskStatuses = [
+  "within",
+  "at_risk",
+  "over",
+  "not_shared",
+] as const;
 export const BudgetRiskStatusSchema = z.enum(budgetRiskStatuses);
 export type BudgetRiskStatus = z.infer<typeof BudgetRiskStatusSchema>;
 
@@ -131,7 +136,7 @@ export const branchKinds = [
   "return_transport",
   "outbound_transport",
   "local_transport",
-  "room_upgrade",
+  "stay",
   "activity",
 ] as const;
 
@@ -200,13 +205,16 @@ export const apiErrorCodes = [
   "INVALID_BUDGET",
   "TRIP_NOT_FOUND",
   "SIGNAL_NOT_FOUND",
+  "CONFLICT_NOT_FOUND",
   "PLAN_NOT_FOUND",
   "PLAN_NOT_SELECTABLE",
   "UNRESOLVED_HARD_CONSTRAINT",
+  "PLAN_NOT_SELECTED",
   "USER_CONFIRMATION_REQUIRED",
   "FORBIDDEN",
   "TRIP_COMPLETED_LOCKED",
   "AI_PROVIDER_ERROR",
+  "INTERNAL_ERROR",
 ] as const;
 
 export const ApiErrorCodeSchema = z.enum(apiErrorCodes);

@@ -76,7 +76,7 @@ export function applySignalPatch(params: {
       updatedSignal = {
         ...target,
         content: params.patch.content,
-        hardness: params.patch.hardness,
+        hardness: params.patch.hardness ?? target.hardness,
         status: "confirmed",
         source: {
           ...target.source,

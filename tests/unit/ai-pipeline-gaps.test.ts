@@ -441,7 +441,7 @@ describe("Comprehensive Role A Engineering Improvements", () => {
     // Persistence roundtrip & Prisma Member adapter
     const resolvedConflict = {
       ...DEMO_WORKSPACE_DATA.consensus.conflicts[0],
-      resolutionStatus: "confirmed_branch" as const,
+      resolutionStatus: "resolved" as const,
       confirmedByMemberIds: ["member-b", "member-c"],
     };
     const store = createPublishedPlanStore({

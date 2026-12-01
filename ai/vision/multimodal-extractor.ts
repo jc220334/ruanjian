@@ -209,6 +209,7 @@ export function normalizeAndSanitizeVisionOutput(params: {
       memberIds: conflict.memberIds,
       resolutionStatus: "unresolved" as const,
       confirmedByMemberIds: [],
+      declinedByMemberIds: [],
     }),
   );
 

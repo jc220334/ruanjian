@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  BudgetRiskStatusSchema,
   CentsSchema,
   HardnessSchema,
   IsoDateTimeWithTzSchema,
@@ -18,6 +19,19 @@ export const MemberSchema = z.object({
   maxBudgetCents: CentsSchema.nullable(),
 });
 export type Member = z.infer<typeof MemberSchema>;
+
+/**
+ * Redacted public member summary for shared workspace responses (no maxBudgetCents).
+ */
+export const PublicMemberSchema = z
+  .object({
+    id: NonEmptyStringSchema,
+    name: NonEmptyStringSchema,
+    role: MemberRoleSchema,
+    budgetStatus: BudgetRiskStatusSchema,
+  })
+  .strict();
+export type PublicMember = z.infer<typeof PublicMemberSchema>;
 
 export const InitialConstraintInputSchema = z.object({
   memberName: NonEmptyStringSchema,

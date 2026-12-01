@@ -126,23 +126,27 @@ export function intersectAvailabilityWindows(
 }
 
 /**
- * Checks whether a conflict is resolved per ROLE_A_CONFIRMATION Sec 4:
- * - `relaxed` or `dismissed` clears the conflict;
- * - `confirmed_branch` requires confirmation from every affected member in `conflict.memberIds`,
- *   without blocking on unaffected members.
+ * Checks whether a conflict is resolved per API_CONTRACT v0.3 & ROLE_A_CONFIRMATION Sec 4:
+ * - `unresolved`, `partially_resolved`, and `declined` remain unresolved / blocking;
+ * - `resolved` clears the conflict once no affected member has declined and either
+ *   all affected members in `conflict.memberIds` accepted or the underlying hard
+ *   constraint was retracted/relaxed (`confirmedByMemberIds` empty).
  */
 export function isConflictResolved(conflict: ConflictItem): boolean {
-  if (
-    conflict.resolutionStatus === "relaxed" ||
-    conflict.resolutionStatus === "dismissed"
-  ) {
-    return true;
+  if (conflict.resolutionStatus !== "resolved") {
+    return false;
   }
-  if (conflict.resolutionStatus === "confirmed_branch") {
+  if (
+    conflict.declinedByMemberIds &&
+    conflict.declinedByMemberIds.length > 0
+  ) {
+    return false;
+  }
+  if (conflict.confirmedByMemberIds.length > 0) {
     const confirmed = new Set(conflict.confirmedByMemberIds);
     return conflict.memberIds.every((memberId) => confirmed.has(memberId));
   }
-  return false;
+  return true;
 }
 
 export type PlanSelectionCheckResult =

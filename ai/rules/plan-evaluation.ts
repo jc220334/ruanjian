@@ -172,7 +172,7 @@ export function scoreDraftPlan(
   let atRiskCount = 0;
   const memberImpacts: MemberPlanImpact[] = ctx.members.map((member) => {
     const costCents = estimateByMember.get(member.id) ?? fallbackPerMember;
-    let budgetRiskStatus: MemberPlanImpact["budgetRiskStatus"] = "within";
+    let budgetRiskStatus: MemberPlanImpact["budgetRiskStatus"] = "not_shared";
     if (member.maxBudgetCents !== null) {
       if (costCents > member.maxBudgetCents) {
         budgetRiskStatus = "over";
@@ -183,6 +183,8 @@ export function scoreDraftPlan(
       ) {
         budgetRiskStatus = "at_risk";
         atRiskCount += 1;
+      } else {
+        budgetRiskStatus = "within";
       }
     }
 

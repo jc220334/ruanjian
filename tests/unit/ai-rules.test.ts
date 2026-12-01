@@ -103,14 +103,21 @@ describe("Role A Deterministic Rules: Consensus, Ledger, Plans & Live Change", (
     // Only affected members (member-b, member-c) confirm branch, not member-d/e
     const partialResolved: ConflictItem = {
       ...blockingConflict,
-      resolutionStatus: "confirmed_branch",
+      resolutionStatus: "partially_resolved",
       confirmedByMemberIds: ["member-b"],
     };
     expect(isConflictResolved(partialResolved)).toBe(false);
 
+    const declinedConflict: ConflictItem = {
+      ...blockingConflict,
+      resolutionStatus: "declined",
+      declinedByMemberIds: ["member-c"],
+    };
+    expect(isConflictResolved(declinedConflict)).toBe(false);
+
     const affectedConfirmed: ConflictItem = {
       ...blockingConflict,
-      resolutionStatus: "confirmed_branch",
+      resolutionStatus: "resolved",
       confirmedByMemberIds: ["member-b", "member-c"],
     };
     expect(isConflictResolved(affectedConfirmed)).toBe(true);

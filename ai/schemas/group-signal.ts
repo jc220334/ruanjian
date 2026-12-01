@@ -12,7 +12,7 @@ import {
   SignalStatusSchema,
   SourceTypeSchema,
 } from "./common";
-import { MemberSchema, WorkspaceTripInfoSchema } from "./trip-brief";
+import { PublicMemberSchema, WorkspaceTripInfoSchema } from "./trip-brief";
 
 export const ImageRegionSchema = z.object({
   x: z.number().nonnegative(),
@@ -48,7 +48,7 @@ export type SignalEvidence = z.infer<typeof SignalEvidenceSchema>;
 export const SignalSourceSchema = z.object({
   type: SourceTypeSchema,
   label: NonEmptyStringSchema,
-  quote: NonEmptyStringSchema,
+  quote: NonEmptyStringSchema.optional(),
   sourceId: NonEmptyStringSchema.optional(),
   imageRegion: ImageRegionSchema.optional(),
   imageRegionScope: ImageRegionScopeSchema.optional(),
@@ -135,6 +135,7 @@ export const ConflictItemSchema = z.object({
   signalIds: z.array(NonEmptyStringSchema).optional(),
   resolutionStatus: ConflictResolutionStatusSchema,
   confirmedByMemberIds: z.array(NonEmptyStringSchema).default([]),
+  declinedByMemberIds: z.array(NonEmptyStringSchema).default([]),
 });
 export type ConflictItem = z.infer<typeof ConflictItemSchema>;
 
@@ -176,18 +177,18 @@ export const SignalPatchInputSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("edit"),
     content: NonEmptyStringSchema,
-    hardness: HardnessSchema,
+    hardness: HardnessSchema.optional(),
   }),
   z.object({
     action: z.literal("reject"),
-    reason: NonEmptyStringSchema,
+    reason: NonEmptyStringSchema.optional(),
   }),
 ]);
 export type SignalPatchInput = z.infer<typeof SignalPatchInputSchema>;
 
 export const WorkspaceResponseDataSchema = z.object({
   trip: WorkspaceTripInfoSchema,
-  members: z.array(MemberSchema).min(1),
+  members: z.array(PublicMemberSchema).min(1),
   signals: z.array(WorkspaceSignalSchema),
   consensus: ConsensusBoardSchema,
   nextPage: NonEmptyStringSchema,

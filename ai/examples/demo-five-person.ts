@@ -53,7 +53,12 @@ export const DEMO_WORKSPACE_DATA: WorkspaceResponseData = {
     status: "collecting",
     isDemo: true,
   },
-  members: [...DEMO_FIVE_MEMBERS],
+  members: DEMO_FIVE_MEMBERS.map(({ id, name, role }) => ({
+    id,
+    name,
+    role,
+    budgetStatus: "within" as const,
+  })),
   signals: [
     {
       id: "signal-hard-arrival",
@@ -120,6 +125,7 @@ export const DEMO_WORKSPACE_DATA: WorkspaceResponseData = {
         signalIds: ["signal-hard-arrival", "signal-late-return"],
         resolutionStatus: "unresolved",
         confirmedByMemberIds: [],
+        declinedByMemberIds: [],
       },
     ],
     unknowns: [

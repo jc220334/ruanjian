@@ -63,6 +63,7 @@ export function detectDeterministicConflicts(
         ),
         resolutionStatus: "unresolved",
         confirmedByMemberIds: [],
+        declinedByMemberIds: [],
       });
     }
   }
@@ -108,6 +109,7 @@ export function detectDeterministicConflicts(
           ),
           resolutionStatus: "unresolved",
           confirmedByMemberIds: [],
+          declinedByMemberIds: [],
         });
       }
     }
@@ -142,6 +144,7 @@ export function detectDeterministicConflicts(
         signalIds: spec.sourceSignalId ? [spec.sourceSignalId] : undefined,
         resolutionStatus: "unresolved",
         confirmedByMemberIds: [],
+        declinedByMemberIds: [],
       });
     }
   }
@@ -167,6 +170,7 @@ export function detectDeterministicConflicts(
         memberIds: splitMembers,
         resolutionStatus: "unresolved",
         confirmedByMemberIds: [],
+        declinedByMemberIds: [],
       });
     }
   }
@@ -190,6 +194,7 @@ export function detectDeterministicConflicts(
         memberIds: [memberId],
         resolutionStatus: "unresolved",
         confirmedByMemberIds: [],
+        declinedByMemberIds: [],
       });
     }
     if (!ledger.withinTeamBudget) {
@@ -203,6 +208,7 @@ export function detectDeterministicConflicts(
         memberIds: input.members.map((m) => m.id),
         resolutionStatus: "unresolved",
         confirmedByMemberIds: [],
+        declinedByMemberIds: [],
       });
     }
   }

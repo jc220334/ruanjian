@@ -18,6 +18,12 @@ import {
   TripPlanSchema,
   WorkspaceResponseDataSchema,
 } from "../../ai";
+import {
+  DEMO_TRIP_PATH,
+  demoFinalPlans,
+  demoPlans,
+  demoWorkspace,
+} from "../../lib/mock-data/five-person-trip";
 
 describe("Role A Zod Schemas & JSON Schema Generation (A-001 / A-002)", () => {
   it("validates canonical demo-five-person API contract payloads", () => {
@@ -211,7 +217,48 @@ describe("Role A Zod Schemas & JSON Schema Generation (A-001 / A-002)", () => {
       expect(schema).toBeTypeOf("object");
     }
 
+    expect(
+      SignalPatchInputSchema.safeParse({
+        action: "edit",
+        content: "只改文案",
+      }).success,
+    ).toBe(true);
+    expect(
+      SignalPatchInputSchema.safeParse({
+        action: "reject",
+      }).success,
+    ).toBe(true);
+
     const toolSchemas = buildAiToolJsonSchemas();
     expect(Object.keys(toolSchemas)).toHaveLength(8);
+  });
+
+  it("directly parses Role B v0.3 mock data payloads and blocks maxBudgetCents leakage in workspace", () => {
+    expect(WorkspaceResponseDataSchema.safeParse(demoWorkspace).success).toBe(
+      true,
+    );
+
+    const leakedWorkspace = {
+      ...demoWorkspace,
+      members: demoWorkspace.members.map((m, idx) =>
+        idx === 0 ? { ...m, maxBudgetCents: 40000 } : m,
+      ),
+    };
+    expect(
+      WorkspaceResponseDataSchema.safeParse(leakedWorkspace).success,
+    ).toBe(false);
+
+    expect(
+      PlansResponseDataSchema.safeParse({
+        tripId: demoWorkspace.trip.id,
+        isDemo: true,
+        plans: demoPlans,
+        nextPageAfterSelection: `${DEMO_TRIP_PATH}/plan`,
+      }).success,
+    ).toBe(true);
+
+    for (const plan of Object.values(demoFinalPlans)) {
+      expect(TripPlanSchema.safeParse(plan).success).toBe(true);
+    }
   });
 });
