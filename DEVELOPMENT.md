@@ -65,3 +65,5 @@ DATABASE_URL=file:./dev.db
 ## 环境变量
 
 复制 `.env.example` 创建 `.env`。不要在仓库中提交真实密钥。
+
+- 多模态截图理解（方案一）默认启用 `VISION_PROVIDER_MODE=mock`；接入真实云端视觉大模型（如通义千问 VL、智谱 GLM-4V、豆包视觉或 OpenAI 兼容网关）时，设置 `VISION_PROVIDER_MODE=live` 并补齐 `VISION_API_BASE_URL`、`VISION_API_KEY`、`VISION_MODEL`，后端提取接口为 `POST /api/trips/{tripId}/extract`。

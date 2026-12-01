@@ -27,7 +27,7 @@
 | `ai/examples/chat-extraction-evals.ts` | `A-003`/`A-007` | 24 条覆盖可用时间、预算、偏好、截图 OCR、冲突、PII 脱敏与注入防御的评测样例集 |
 | `ai/examples/vision-evals.ts` | `A-003`/`A-007` | 多模态截图识图 Mock 响应与异常/注入对照样例 |
 
-## 方案一多模态视觉环境变量（供 B 后端代理读取）
+## 方案一多模态视觉环境变量（供 B 后端代理与提取接口读取）
 
 - `VISION_PROVIDER_MODE`：`mock`（默认）或 `live`
 - `VISION_PROVIDER_NAME`：提供方标识，如 `qwen-vl` / `glm-4v` / `doubao-vision` / `openai-compatible-vision`
@@ -35,7 +35,8 @@
 - `VISION_API_KEY`：后端服务密钥（禁止暴露给前端）
 - `VISION_MODEL`：具体视觉模型名称（如 `qwen-vl-plus`、`glm-4v-flash`）
 
-## 下游集成边界
+## 已接入与待联调边界
 
-- **依赖 B 完成的联调项**：实际 Mock/SQLite API 服务（`B-002`~`B-007`）与 DeepSeek 后端 Tool Calling 循环及环境变量配置（`B-004`）；待 `B-004` 就绪后接入 `ai/prompts` 与 `ai/rules` 进行在线回归评测。
+- **已接入的方案一后端提取接口**：`POST /api/trips/{tripId}/extract`（[route.ts](../app/api/trips/%5BtripId%5D/extract/route.ts) → [vision-service.ts](../lib/ai/vision-service.ts)），返回 `signals`、`unknowns`、`conflicts`、`sources`、`aiRunId` 等完整响应信封，环境变量模板见 [.env.example](../.env.example)。
+- **依赖后续完成的联调项**：其余 Mock/SQLite API 服务（`B-002`~`B-007`）、DeepSeek 文本 Tool Calling 循环（`B-004`）与真实视觉密钥联调。
 - **契约保持只读**：本模块全部校验严格兼容根目录 [API_CONTRACT.md](../API_CONTRACT.md) `v0.1` 稳定字段，并补充了 [ROLE_A_CONFIRMATION.md](../ROLE_A_CONFIRMATION.md) 确认的业务约束规则。
