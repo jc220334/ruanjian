@@ -1,12 +1,13 @@
 import {
   type ChangeEvent,
   type LiveChangeOption,
+  type LiveChangeProposal,
   type Member,
   type TripPlan,
   type TripStatus,
   type UrgencyLevel,
 } from "../schemas";
-import { computeCostLedger } from "./cost-ledger";
+import { computeCostLedger, type CostLedgerResult } from "./cost-ledger";
 import { validateRideCapacityAllocation } from "./tool-guardrails";
 
 export type UrgencyResponsePolicy = {
@@ -123,19 +124,72 @@ export function validateLocalizedLiveChangePatch(params: {
   };
 }
 
+export function validateLiveChangeProposal(params: {
+  basePlan: TripPlan;
+  event: ChangeEvent;
+  proposal: LiveChangeProposal;
+}): LocalizedPatchValidationResult {
+  const errors: string[] = [];
+  const policy = getUrgencyResponsePolicy(params.event.urgency);
+
+  if (params.proposal.proposedVersion !== params.basePlan.version + 1) {
+    errors.push(
+      `proposedVersion (${params.proposal.proposedVersion}) 必须紧邻当前版本 (${params.basePlan.version + 1})`,
+    );
+  }
+  if (params.proposal.options.length > policy.maxOptions) {
+    errors.push(
+      `紧急程度 ${params.event.urgency} 最多允许提供 ${policy.maxOptions} 个快速选项，当前包含 ${params.proposal.options.length} 个`,
+    );
+  }
+  if (
+    policy.requiresSafetyBanner &&
+    (!params.proposal.safetyNotice || !params.proposal.safetyNotice.trim())
+  ) {
+    errors.push(
+      `紧急程度 ${params.event.urgency} 必须附带安全与集合提示横幅（safetyNotice）`,
+    );
+  }
+
+  for (const option of params.proposal.options) {
+    const patchCheck = validateLocalizedLiveChangePatch({
+      basePlan: params.basePlan,
+      event: params.event,
+      option,
+    });
+    if (!patchCheck.valid) {
+      errors.push(...patchCheck.errors);
+    }
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+  };
+}
+
+export type LiveChangeApplicationReport = {
+  updatedPlan: TripPlan;
+  ledger: CostLedgerResult;
+  overBudgetMemberIds: string[];
+  policy: UrgencyResponsePolicy;
+};
+
 /**
  * Applies a user-confirmed localized LiveChangeOption, producing a new immutable
- * TripPlan version with recomputed totals.
+ * TripPlan version with recomputed totals and budget verification.
  */
-export function applyApprovedLiveChangeOption(params: {
+export function applyApprovedLiveChangeOptionWithReport(params: {
   basePlan: TripPlan;
   members: Member[];
   event: ChangeEvent;
   option: LiveChangeOption;
   userConfirmed: boolean;
   tripStatus?: TripStatus;
+  nextStatus?: Exclude<TripStatus, "completed">;
+  failOnBudgetOverrun?: boolean;
   teamBudgetMaxCents?: number | null;
-}): TripPlan {
+}): LiveChangeApplicationReport {
   if (
     params.tripStatus === "completed" ||
     params.basePlan.status === "completed"
@@ -146,6 +200,7 @@ export function applyApprovedLiveChangeOption(params: {
     throw new Error("USER_CONFIRMATION_REQUIRED: 未经用户确认禁止生成新版本");
   }
 
+  const policy = getUrgencyResponsePolicy(params.event.urgency);
   const validation = validateLocalizedLiveChangePatch({
     basePlan: params.basePlan,
     event: params.event,
@@ -181,14 +236,41 @@ export function applyApprovedLiveChangeOption(params: {
     teamBudgetMaxCents: params.teamBudgetMaxCents,
   });
 
-  return {
+  if (params.failOnBudgetOverrun && ledger.overBudgetMemberIds.length > 0) {
+    throw new Error(
+      `INVALID_BUDGET: 局部变更导致成员超出个人预算上限 (${ledger.overBudgetMemberIds.join(", ")})`,
+    );
+  }
+
+  const updatedPlan: TripPlan = {
     ...params.basePlan,
     version: params.basePlan.version + 1,
-    status: "traveling",
+    status: params.nextStatus ?? params.basePlan.status,
     sharedSegments: nextSharedSegments,
     branches: nextBranches,
     costItems: nextCostItems,
     totals: ledger.totals,
     tasks: [...params.basePlan.tasks, ...params.option.incrementalTasks],
   };
+
+  return {
+    updatedPlan,
+    ledger,
+    overBudgetMemberIds: ledger.overBudgetMemberIds,
+    policy,
+  };
+}
+
+export function applyApprovedLiveChangeOption(params: {
+  basePlan: TripPlan;
+  members: Member[];
+  event: ChangeEvent;
+  option: LiveChangeOption;
+  userConfirmed: boolean;
+  tripStatus?: TripStatus;
+  nextStatus?: Exclude<TripStatus, "completed">;
+  failOnBudgetOverrun?: boolean;
+  teamBudgetMaxCents?: number | null;
+}): TripPlan {
+  return applyApprovedLiveChangeOptionWithReport(params).updatedPlan;
 }

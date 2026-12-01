@@ -6,6 +6,7 @@ import type {
   TripStatus,
   WorkspaceSignal,
 } from "../schemas";
+import { parseZonedTimestamp } from "./time";
 
 export type PartitionedSignals = {
   confirmedHardConstraints: WorkspaceSignal[];
@@ -39,6 +40,7 @@ export function partitionMemberSignals(
     }
     if (signal.hardness === "unknown") {
       unknownSignals.push(signal);
+      continue;
     }
     if (signal.status === "pending") {
       pendingSignals.push(signal);
@@ -49,7 +51,10 @@ export function partitionMemberSignals(
       continue;
     }
     confirmedSoftPreferences.push(signal);
-    if (/不想|不接受|避免|尽量别|忌讳/.test(signal.content)) {
+    if (
+      signal.polarity === "negative" ||
+      /不想|不接受|避免|尽量别|忌讳/.test(signal.content)
+    ) {
       minorityObjections.push(signal);
     }
   }
@@ -76,7 +81,8 @@ export type AvailabilityIntersectionResult = {
 };
 
 /**
- * Computes the common availability intersection window across all member windows.
+ * Computes the common availability intersection window across all member windows
+ * using strict timezone-aware epoch parsing.
  * An empty intersection indicates a schedule conflict requiring trunk + branch split.
  */
 export function intersectAvailabilityWindows(
@@ -92,15 +98,20 @@ export function intersectAvailabilityWindows(
   let earliestEndIso = windows[0].endAt;
 
   for (const win of windows) {
-    const startMs = Date.parse(win.startAt);
-    const endMs = Date.parse(win.endAt);
-    if (startMs > latestStartMs) {
-      latestStartMs = startMs;
-      latestStartIso = win.startAt;
+    const start = parseZonedTimestamp(win.startAt);
+    const end = parseZonedTimestamp(win.endAt);
+    if (end.epochMs <= start.epochMs) {
+      throw new Error(
+        `INVALID_DATE_RANGE: 成员 ${win.memberId} 的可用结束时间必须晚于开始时间`,
+      );
     }
-    if (endMs < earliestEndMs) {
-      earliestEndMs = endMs;
-      earliestEndIso = win.endAt;
+    if (start.epochMs > latestStartMs) {
+      latestStartMs = start.epochMs;
+      latestStartIso = start.iso;
+    }
+    if (end.epochMs < earliestEndMs) {
+      earliestEndMs = end.epochMs;
+      earliestEndIso = end.iso;
     }
   }
 
@@ -156,11 +167,12 @@ export function canSelectAndPublishPlan(params: {
   conflicts: ConflictItem[];
   userConfirmed: boolean;
   tripStatus?: TripStatus;
+  overBudgetMemberIds?: string[];
 }): PlanSelectionCheckResult {
   if (params.tripStatus === "completed") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "TRIP_COMPLETED_LOCKED",
       message: "旅行已完成锁定，禁止再次选择或发布新方案版本",
       unresolvedBlockingConflicts: [],
     };
@@ -178,7 +190,7 @@ export function canSelectAndPublishPlan(params: {
   if (params.actorMember.role !== "organizer") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "FORBIDDEN",
       message: "仅发起人（organizer）有权选定并发布最终旅行方案",
       unresolvedBlockingConflicts: [],
     };
@@ -205,6 +217,29 @@ export function canSelectAndPublishPlan(params: {
       code: "UNRESOLVED_HARD_CONSTRAINT",
       message: "存在尚未由受影响成员确认分支或放宽的阻塞级硬约束冲突",
       unresolvedBlockingConflicts,
+    };
+  }
+
+  if (params.plan.hardConstraintStatus === "needs_confirmation") {
+    const hasConfirmedBlockingResolution = params.conflicts.some(
+      (c) => c.severity === "blocking" && isConflictResolved(c),
+    );
+    if (!hasConfirmedBlockingResolution) {
+      return {
+        allowed: false,
+        code: "UNRESOLVED_HARD_CONSTRAINT",
+        message: "方案仍处于 needs_confirmation 状态，缺少对应的已确认冲突解决凭证",
+        unresolvedBlockingConflicts: [],
+      };
+    }
+  }
+
+  if (params.overBudgetMemberIds && params.overBudgetMemberIds.length > 0) {
+    return {
+      allowed: false,
+      code: "INVALID_BUDGET",
+      message: `存在超出个人预算上限的成员 (${params.overBudgetMemberIds.join(", ")})，需先协商分支或调整方案`,
+      unresolvedBlockingConflicts: [],
     };
   }
 

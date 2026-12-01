@@ -1,4 +1,8 @@
 import { buildVisionExtractMessages, VISION_EXTRACT_PROMPT_VERSION } from "../prompts";
+import {
+  extractJsonTextCandidate,
+  formatZodIssuesForRepair,
+} from "../providers/text-client";
 import { deduplicateExtractedSignals, sanitizeMaterialForAi } from "../rules";
 import {
   SignalExtractionOutputSchema,
@@ -27,6 +31,7 @@ export type MultimodalVisionConfig = {
   apiKey?: string;
   model?: string;
   timeoutMs?: number;
+  maxRetries?: number;
   includeJsonResponseFormat?: boolean;
   fetchFn?: VisionFetchLike;
   mockResponder?: (request: VisionExtractRequest) => VisionModelRawResponse;
@@ -317,48 +322,97 @@ export async function extractSignalsFromVisionImages(
       const fetchFn = config.fetchFn ?? globalThis.fetch;
       const endpoint = `${config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
       const messages = buildVisionExtractMessages(request);
+      const maxRetries = Math.max(0, config.maxRetries ?? 1);
+      const maxAttempts = 1 + maxRetries;
+      const conversation: Array<{ role: "system" | "user" | "assistant"; content: unknown }> = [
+        { role: "system", content: messages.system },
+        { role: "user", content: messages.userParts },
+      ];
 
-      const requestBody: Record<string, unknown> = {
-        model: config.model,
-        temperature: 0.1,
-        messages: [
-          { role: "system", content: messages.system },
-          { role: "user", content: messages.userParts },
-        ],
-      };
-      if (config.includeJsonResponseFormat) {
-        requestBody.response_format = { type: "json_object" };
+      let parsedLiveOutput: VisionModelRawResponse | null = null;
+      let lastIssueText = "";
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        const requestBody: Record<string, unknown> = {
+          model: config.model,
+          temperature: 0.1,
+          messages: conversation,
+        };
+        if (config.includeJsonResponseFormat) {
+          requestBody.response_format = { type: "json_object" };
+        }
+
+        const response = await fetchFn(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${config.apiKey}`,
+          },
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(config.timeoutMs ?? 30_000),
+        });
+
+        if (!response.ok) {
+          return makeFailureResult(
+            `视觉大模型接口返回异常状态码 HTTP ${response.status}`,
+          );
+        }
+
+        const payload = (await response.json()) as OpenAiChatCompletionResponse;
+        if (payload.error?.message) {
+          return makeFailureResult(
+            `视觉大模型接口报错: ${payload.error.message}`,
+          );
+        }
+
+        const textContent = extractTextFromCompletionPayload(payload);
+        if (!textContent) {
+          return makeFailureResult("视觉大模型返回空响应内容");
+        }
+
+        const candidateJson = extractJsonTextCandidate(textContent);
+        let rawJson: unknown;
+        try {
+          rawJson = JSON.parse(candidateJson);
+        } catch (jsonErr) {
+          lastIssueText =
+            jsonErr instanceof Error ? jsonErr.message : "JSON 语法错误";
+          if (attempt < maxAttempts) {
+            conversation.push({ role: "assistant", content: textContent });
+            conversation.push({
+              role: "user",
+              content: `上一次输出不是合法 JSON（${lastIssueText}），请重新只输出纯 JSON 对象。`,
+            });
+            continue;
+          }
+          return makeFailureResult(
+            `视觉大模型响应在重试后仍无法解析为合法 JSON: ${lastIssueText}`,
+          );
+        }
+
+        const zodCheck = VisionModelRawResponseSchema.safeParse(rawJson);
+        if (zodCheck.success) {
+          parsedLiveOutput = zodCheck.data;
+          break;
+        }
+
+        lastIssueText = formatZodIssuesForRepair(zodCheck.error);
+        if (attempt < maxAttempts) {
+          conversation.push({ role: "assistant", content: textContent });
+          conversation.push({
+            role: "user",
+            content: `上一次输出未通过 VisionModelRawResponse Schema 校验，请仅修复以下字段错误并输出合法 JSON：\n${lastIssueText}`,
+          });
+        }
       }
 
-      const response = await fetchFn(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${config.apiKey}`,
-        },
-        body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(config.timeoutMs ?? 30_000),
-      });
-
-      if (!response.ok) {
+      if (!parsedLiveOutput) {
         return makeFailureResult(
-          `视觉大模型接口返回异常状态码 HTTP ${response.status}`,
+          `视觉大模型响应校验失败: ${lastIssueText}`,
         );
       }
 
-      const payload = (await response.json()) as OpenAiChatCompletionResponse;
-      if (payload.error?.message) {
-        return makeFailureResult(
-          `视觉大模型接口报错: ${payload.error.message}`,
-        );
-      }
-
-      const textContent = extractTextFromCompletionPayload(payload);
-      if (!textContent) {
-        return makeFailureResult("视觉大模型返回空响应内容");
-      }
-
-      rawModelOutput = parseVisionModelJsonContent(textContent);
+      rawModelOutput = parsedLiveOutput;
     }
 
     const normalized = normalizeAndSanitizeVisionOutput({

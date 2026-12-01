@@ -1,6 +1,7 @@
 import type { VisionExtractRequest } from "../schemas";
+import { bindPromptVersionToSchema } from "./schema-renderer";
 
-export const VISION_EXTRACT_PROMPT_VERSION = "a-vision-extract-v1.0.0" as const;
+export const VISION_EXTRACT_PROMPT_VERSION = "a-vision-extract-v1.1.0" as const;
 
 export type MultimodalContentPart =
   | {
@@ -16,13 +17,22 @@ export type MultimodalContentPart =
 
 export type VisionPromptMessages = {
   version: string;
+  schemaHash: string;
   system: string;
   userParts: MultimodalContentPart[];
 };
 
-const SYSTEM_PROMPT = `你是“周末共创旅行助手”的多模态截图理解与需求提取模块（方案一：多模态视觉大模型，Stage: extract）。
+export function buildVisionExtractMessages(
+  input: VisionExtractRequest,
+): VisionPromptMessages {
+  const bound = bindPromptVersionToSchema(
+    VISION_EXTRACT_PROMPT_VERSION,
+    "VisionModelRawResponse",
+  );
 
-你的职责是阅读用户上传的群聊截图、攻略笔记截图或酒店/订单详情截图，识别图中的发言结构与关键旅游诉求，并严格输出符合 VisionModelRawResponse JSON Schema 的纯 JSON 结果。
+  const system = `你是“周末共创旅行助手”的多模态截图理解与需求提取模块（方案一：多模态视觉大模型，Stage: extract，版本 ${bound.boundVersion}）。
+
+你的职责是阅读用户上传的群聊截图、攻略笔记截图或酒店/订单详情截图，识别图中的发言结构与关键旅游诉求，并严格输出符合 VisionModelRawResponse JSON Schema（hash=${bound.schemaHash}）的纯 JSON 结果。
 
 必须遵守的规则：
 1. 群聊气泡与排版理解：
@@ -36,11 +46,12 @@ const SYSTEM_PROMPT = `你是“周末共创旅行助手”的多模态截图理
    - 只有在能从图像稳定匹配 knownMembers 时填写 memberId，不确定时置为 null，memberName 填图上可见昵称。
 4. 位置信息策略：
    - 若能稳定估算某条消息或区块在图中的相对位置，可填写归一化坐标 normalizedBbox（x, y, width, height 取值均在 0 到 1 之间）；若无法精准定位，可省略 normalizedBbox，后续系统将自动标记为整图区域（full_image）。
-5. 输出格式：只输出合法 JSON 对象，字段包括 screenshotCategory、segments、signals、unknowns、conflicts；禁止输出 JSON 以外的解释。`;
+5. 输出格式：只输出严格满足以下 JSON Schema 的纯 JSON 对象：
 
-export function buildVisionExtractMessages(
-  input: VisionExtractRequest,
-): VisionPromptMessages {
+<TARGET_JSON_SCHEMA name="VisionModelRawResponse" hash="${bound.schemaHash}">
+${bound.renderedJsonSchema}
+</TARGET_JSON_SCHEMA>`;
+
   const membersDescription =
     input.knownMembers.length > 0
       ? input.knownMembers.map((m) => `- ${m.name} (${m.id})`).join("\n")
@@ -77,8 +88,9 @@ export function buildVisionExtractMessages(
   ];
 
   return {
-    version: VISION_EXTRACT_PROMPT_VERSION,
-    system: SYSTEM_PROMPT,
+    version: bound.boundVersion,
+    schemaHash: bound.schemaHash,
+    system,
     userParts,
   };
 }

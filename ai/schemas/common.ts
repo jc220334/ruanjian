@@ -204,6 +204,9 @@ export const apiErrorCodes = [
   "PLAN_NOT_SELECTABLE",
   "UNRESOLVED_HARD_CONSTRAINT",
   "USER_CONFIRMATION_REQUIRED",
+  "FORBIDDEN",
+  "TRIP_COMPLETED_LOCKED",
+  "AI_PROVIDER_ERROR",
 ] as const;
 
 export const ApiErrorCodeSchema = z.enum(apiErrorCodes);

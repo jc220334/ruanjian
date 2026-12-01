@@ -22,7 +22,7 @@ export function canManageShareLink(
   if (actorMember.role !== "organizer") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "FORBIDDEN",
       message: "第一版默认仅发起人（organizer）有权生成或管理分享链接",
     };
   }
@@ -59,14 +59,14 @@ export function canManageTripSettings(params: {
   if (params.tripStatus === "completed") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "TRIP_COMPLETED_LOCKED",
       message: "旅行已标记完成并锁定，禁止继续修改旅行基础设置",
     };
   }
   if (params.actorMember.role !== "organizer") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "FORBIDDEN",
       message: "仅发起人可管理旅行全局设置，普通成员仅可修改本人信息",
     };
   }
@@ -82,7 +82,7 @@ export function canEditMemberProfile(params: {
   if (params.tripStatus === "completed") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "TRIP_COMPLETED_LOCKED",
       message: "旅行已完成锁定，禁止修改成员信息",
     };
   }
@@ -92,7 +92,7 @@ export function canEditMemberProfile(params: {
   if (params.actorMember.role !== "organizer") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "FORBIDDEN",
       message: "普通成员仅可修改本人的时间、预算与偏好",
     };
   }
@@ -122,7 +122,7 @@ export function canMutateMemberSignal(params: {
   if (params.tripStatus === "completed") {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "TRIP_COMPLETED_LOCKED",
       message: "旅行已完成锁定，禁止修改需求与约束信号",
     };
   }
@@ -131,7 +131,7 @@ export function canMutateMemberSignal(params: {
   if (params.actorMember.role === "member" && !isOwnSignal) {
     return {
       allowed: false,
-      code: "INVALID_REQUEST",
+      code: "FORBIDDEN",
       message: "普通成员仅可修改或确认归属本人的信号",
     };
   }

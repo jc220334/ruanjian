@@ -155,7 +155,10 @@ export function deduplicateExtractedSignals(
   const byKey = new Map<string, ExtractedGroupSignal>();
 
   for (const signal of signals) {
-    const normalizedContent = signal.content.trim().replace(/\s+/g, " ");
+    const normalizedContent = signal.content
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/[。！？!?.,;；]+$/, "");
     const key = [
       signal.memberId ?? "anonymous",
       signal.type,

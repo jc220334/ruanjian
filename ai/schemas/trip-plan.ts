@@ -302,8 +302,28 @@ export const TaskItemSchema = z.object({
 });
 export type TaskItem = z.infer<typeof TaskItemSchema>;
 
+export const DraftPlanScoreSchema = z.object({
+  hardViolationPenalty: z.number().nonnegative(),
+  budgetFitScore: z.number().min(0).max(100),
+  preferenceFitScore: z.number().min(0).max(100),
+  minorityPenalty: z.number().nonnegative(),
+  riskPenalty: z.number().nonnegative(),
+  totalScore: z.number().min(0).max(100),
+});
+export type DraftPlanScore = z.infer<typeof DraftPlanScoreSchema>;
+
+export const MemberPlanImpactSchema = z.object({
+  memberId: NonEmptyStringSchema,
+  budgetRiskStatus: BudgetRiskStatusSchema,
+  satisfiedPreferenceCount: z.number().int().nonnegative(),
+  unmetHardConstraintCount: z.number().int().nonnegative(),
+  requiresBranch: z.boolean(),
+});
+export type MemberPlanImpact = z.infer<typeof MemberPlanImpactSchema>;
+
 /**
- * Candidate plan summary matching API_CONTRACT.md Sec 9.3 stable fields.
+ * Candidate plan summary matching API_CONTRACT.md Sec 9.3 stable fields
+ * with optional deterministic scoring extensions.
  */
 export const DraftPlanSchema = z
   .object({
@@ -325,6 +345,9 @@ export const DraftPlanSchema = z
     risks: z.array(NonEmptyStringSchema),
     unknowns: z.array(NonEmptyStringSchema),
     acceptedModes: z.array(TransportModeSchema).optional(),
+    score: DraftPlanScoreSchema.optional(),
+    memberImpacts: z.array(MemberPlanImpactSchema).optional(),
+    recommendationRank: PositiveIntSchema.optional(),
   })
   .superRefine((plan, ctx) => {
     if (

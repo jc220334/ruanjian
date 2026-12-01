@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval": "vitest run tests/unit/ai-eval-runner.test.ts",
     "db:generate": "prisma generate",
     "db:ensure": "node scripts/ensure-sqlite.mjs",
     "db:push": "node scripts/ensure-sqlite.mjs && prisma db push",

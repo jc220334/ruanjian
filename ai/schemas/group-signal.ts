@@ -108,17 +108,27 @@ export const WorkspaceSignalSchema = z.object({
   id: NonEmptyStringSchema,
   memberId: NonEmptyStringSchema.nullable(),
   kind: SignalKindSchema,
+  polarity: PolaritySchema.optional(),
   hardness: HardnessSchema,
   status: SignalStatusSchema,
+  confidence: ConfidenceScoreSchema.optional(),
   content: NonEmptyStringSchema,
   source: SignalSourceSchema,
+  evidence: z.array(SignalEvidenceSchema).optional(),
   updatedAt: IsoDateTimeWithTzSchema.optional(),
 });
 export type WorkspaceSignal = z.infer<typeof WorkspaceSignalSchema>;
 
+export const ConflictDetectorSourceSchema = z.enum(["rule", "model"]);
+export type ConflictDetectorSource = z.infer<
+  typeof ConflictDetectorSourceSchema
+>;
+
 export const ConflictItemSchema = z.object({
   id: NonEmptyStringSchema,
   severity: ConflictSeveritySchema,
+  detectedBy: ConflictDetectorSourceSchema.optional(),
+  reasonCode: NonEmptyStringSchema.optional(),
   title: NonEmptyStringSchema,
   description: NonEmptyStringSchema,
   memberIds: z.array(NonEmptyStringSchema).min(1),
@@ -135,8 +145,15 @@ export const UnknownItemSchema = z.object({
 });
 export type UnknownItem = z.infer<typeof UnknownItemSchema>;
 
+export const AgreedConsensusItemSchema = z.object({
+  text: NonEmptyStringSchema,
+  memberIds: z.array(NonEmptyStringSchema),
+});
+export type AgreedConsensusItem = z.infer<typeof AgreedConsensusItemSchema>;
+
 export const ConsensusBoardSchema = z.object({
   agreed: z.array(NonEmptyStringSchema),
+  agreedItems: z.array(AgreedConsensusItemSchema).optional(),
   conflicts: z.array(ConflictItemSchema),
   unknowns: z.array(UnknownItemSchema),
 });

@@ -195,4 +195,83 @@ describe("POST /api/trips/[tripId]/extract & vision-service", () => {
       expect(badCfg.code).toBe("INVALID_REQUEST");
     }
   });
+
+  it("extracts real structured signals, rule conflicts, and deduplicates cross-source evidence on pure text and mixed requests", async () => {
+    // 1. Pure text request (previously returned empty [])
+    const pureTextReq = new Request(
+      "http://localhost:3000/api/trips/demo-five-person/extract",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          images: [],
+          textMaterials: [
+            {
+              sourceId: "chat-only-01",
+              sourceType: "chat",
+              rawText:
+                "小王：周日20:00前必须到家。小李：周日21:00之后才能从青岛站出发。小张：预算最多400元。",
+            },
+          ],
+        }),
+      },
+    );
+
+    const pureTextRes = await POST(pureTextReq, {
+      params: Promise.resolve({ tripId: "demo-five-person" }),
+    });
+    expect(pureTextRes.status).toBe(200);
+    const pureTextJson = (await pureTextRes.json()) as {
+      data: {
+        signals: Array<{ type: string; status: string }>;
+        conflicts: Array<{ detectedBy?: string; reasonCode?: string }>;
+        constraintCard: { summaryText: string };
+        consensus: { conflicts: unknown[] };
+      };
+    };
+
+    expect(pureTextJson.data.signals.length).toBeGreaterThanOrEqual(3);
+    expect(
+      pureTextJson.data.signals.every((s) => s.status === "pending"),
+    ).toBe(true);
+    expect(
+      pureTextJson.data.conflicts.some(
+        (c) =>
+          c.detectedBy === "rule" &&
+          c.reasonCode === "RETURN_TIME_SPLIT_REQUIRED",
+      ),
+    ).toBe(true);
+    expect(pureTextJson.data.constraintCard.summaryText).toContain("北京");
+
+    // 2. Cross-source dedup (same signal in text & screenshot)
+    const crossSourceRes = await extractTripMaterials({
+      tripId: "demo-five-person",
+      body: {
+        textMaterials: [
+          {
+            sourceId: "chat-dup-01",
+            sourceType: "chat",
+            rawText: "小李：周日21:00之后才能从青岛站出发。",
+          },
+        ],
+        images: [
+          {
+            sourceId: "src-vision-chat",
+            imageUri: SAMPLE_SCREENSHOT_PNG_DATA_URL,
+            mimeType: "image/png",
+          },
+        ],
+      },
+    });
+    expect(crossSourceRes.ok).toBe(true);
+    if (crossSourceRes.ok) {
+      const liSignals = crossSourceRes.data.signals.filter(
+        (s) =>
+          s.memberId === "member-c" &&
+          s.content === "周日21:00之后才能从青岛站出发",
+      );
+      expect(liSignals).toHaveLength(1);
+      expect(liSignals[0]?.evidence).toHaveLength(2);
+    }
+  });
 });

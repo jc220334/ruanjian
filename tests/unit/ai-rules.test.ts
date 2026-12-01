@@ -228,6 +228,7 @@ describe("Role A Deterministic Rules: Consensus, Ledger, Plans & Live Change", (
       event: DEMO_RAIN_CHANGE_EVENT,
       option,
       userConfirmed: true,
+      nextStatus: "traveling",
     });
 
     expect(updatedPlan.version).toBe(2);

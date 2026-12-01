@@ -24,8 +24,8 @@ export function classifyBudgetRiskStatus(
   if (totalCents > maxBudgetCents) {
     return "over";
   }
-  if (maxBudgetCents === 0) {
-    return "at_risk";
+  if (totalCents === 0) {
+    return "within";
   }
   if (totalCents >= Math.ceil(maxBudgetCents * atRiskRatio)) {
     return "at_risk";
@@ -47,6 +47,11 @@ export function allocateCostItemCents(
   item: CostItem,
 ): AllocatedMemberShare[] {
   const uniqueParticipants = Array.from(new Set(item.participantIds));
+  if (uniqueParticipants.length === 0) {
+    throw new Error(
+      `费用条目 (${item.id}) 必须指定至少 1 名承担成员（participantIds 不能为空）`,
+    );
+  }
   if (item.scope === "personal" && uniqueParticipants.length !== 1) {
     throw new Error(
       `个人费用 (${item.id}) 仅允许绑定 1 名承担成员，当前为 ${uniqueParticipants.length} 名`,
@@ -60,6 +65,58 @@ export function allocateCostItemCents(
   return uniqueParticipants.map((memberId, index) => ({
     memberId,
     amountCents: baseShare + (index < remainder ? 1 : 0),
+  }));
+}
+
+export type RideReturnGroupSpec = {
+  id: string;
+  title: string;
+  participantIds: string[];
+  amountCents: number;
+  payerId?: string;
+  source?: CostItem["source"];
+};
+
+/**
+ * Rule (ROLE_A_CONFIRMATION Sec 6): When return or transport splits into subgroups,
+ * allocate each transport group independently (`scope="branch"` when split, `"shared"` when unified)
+ * so split passengers never cross-subsidize other groups.
+ */
+export function allocateByRideGroups(params: {
+  allTripMemberIds: string[];
+  groups: RideReturnGroupSpec[];
+}): CostItem[] {
+  const allSet = new Set(params.allTripMemberIds);
+  const coveredMembers = new Set<string>();
+
+  for (const group of params.groups) {
+    const uniqueGroupMembers = Array.from(new Set(group.participantIds));
+    if (uniqueGroupMembers.length === 0) {
+      throw new Error(`乘车分组 (${group.id}) 至少需要 1 名乘客`);
+    }
+    for (const memberId of uniqueGroupMembers) {
+      if (!allSet.has(memberId)) {
+        throw new Error(`乘车分组 (${group.id}) 包含未知成员 ${memberId}`);
+      }
+      if (coveredMembers.has(memberId)) {
+        throw new Error(`成员 ${memberId} 在乘车分组中被重复归属`);
+      }
+      coveredMembers.add(memberId);
+    }
+  }
+
+  const isSingleFullGroup =
+    params.groups.length === 1 &&
+    coveredMembers.size === allSet.size;
+
+  return params.groups.map((group) => ({
+    id: group.id,
+    title: group.title,
+    amountCents: group.amountCents,
+    scope: isSingleFullGroup ? "shared" : "branch",
+    participantIds: Array.from(new Set(group.participantIds)),
+    ...(group.payerId ? { payerId: group.payerId } : {}),
+    source: group.source ?? "mock",
   }));
 }
 

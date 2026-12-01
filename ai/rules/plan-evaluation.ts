@@ -1,11 +1,23 @@
 import type {
   ConflictItem,
+  CostItem,
   DataConfidence,
   DraftPlan,
+  DraftPlanScore,
   HardConstraintStatus,
+  Member,
+  MemberPlanImpact,
   PlanType,
+  SharedSegment,
+  TransportSelection,
+  TravelBranch,
+  TripPlan,
+  TripStatus,
+  WorkspaceSignal,
 } from "../schemas";
-import { isConflictResolved } from "./consensus";
+import { isConflictResolved, partitionMemberSignals } from "./consensus";
+import { computeCostLedger } from "./cost-ledger";
+import { detectDeterministicConflicts } from "./conflict-detection";
 
 export type ThreePlanValidationResult = {
   valid: boolean;
@@ -20,7 +32,7 @@ const REQUIRED_PLAN_TYPES: readonly PlanType[] = [
 
 /**
  * Validates that candidate plan generation outputs all 3 distinct archetypes
- * (`safe`, `experience`, `budget`) with explicit tradeoffs, risks, and honest confidence tags.
+ * (`safe`, `experience`, `budget`), explicit tradeoffs/risks, and clear cost differentiation.
  */
 export function validateThreePlanLineup(
   plans: DraftPlan[],
@@ -50,8 +62,10 @@ export function validateThreePlanLineup(
     }
   }
 
-  const budgetPlan = plans.find((p) => p.type === "budget");
+  const safePlan = plans.find((p) => p.type === "safe");
   const experiencePlan = plans.find((p) => p.type === "experience");
+  const budgetPlan = plans.find((p) => p.type === "budget");
+
   if (
     budgetPlan &&
     experiencePlan &&
@@ -60,6 +74,26 @@ export function validateThreePlanLineup(
     errors.push(
       `预算型方案预计总费用 (${budgetPlan.estimatedTotalCostCents}) 不应高于体验型方案 (${experiencePlan.estimatedTotalCostCents})`,
     );
+  }
+
+  if (
+    budgetPlan &&
+    safePlan &&
+    budgetPlan.estimatedTotalCostCents > safePlan.estimatedTotalCostCents
+  ) {
+    errors.push(
+      `预算型方案预计总费用 (${budgetPlan.estimatedTotalCostCents}) 不应高于稳妥型方案 (${safePlan.estimatedTotalCostCents})`,
+    );
+  }
+
+  if (
+    safePlan &&
+    experiencePlan &&
+    safePlan.destination === experiencePlan.destination &&
+    safePlan.summary === experiencePlan.summary &&
+    safePlan.estimatedTotalCostCents === experiencePlan.estimatedTotalCostCents
+  ) {
+    errors.push("稳妥型与体验型方案未体现明确取舍差异");
   }
 
   return {
@@ -87,7 +121,12 @@ export function deriveHardConstraintStatus(
  * from claiming `"live"` data confidence.
  */
 export function enforceQuoteConfidenceGuard(
-  sourceKind: "verified_live_api" | "provider_cache" | "heuristic_estimate" | "mock_adapter" | "untrusted_text",
+  sourceKind:
+    | "verified_live_api"
+    | "provider_cache"
+    | "heuristic_estimate"
+    | "mock_adapter"
+    | "untrusted_text",
   claimedConfidence: DataConfidence,
 ): { allowed: boolean; reason?: string } {
   if (claimedConfidence === "live" && sourceKind !== "verified_live_api") {
@@ -97,4 +136,240 @@ export function enforceQuoteConfidenceGuard(
     };
   }
   return { allowed: true };
+}
+
+export type PlanScoringContext = {
+  members: Member[];
+  confirmedSignals: WorkspaceSignal[];
+  conflicts: ConflictItem[];
+  memberCostEstimateCents?: Array<{ memberId: string; costCents: number }>;
+};
+
+/**
+ * Deterministically scores a DraftPlan across hard constraint violations,
+ * individual budget fit, positive preference satisfaction, minority objections, and risks.
+ */
+export function scoreDraftPlan(
+  plan: DraftPlan,
+  ctx: PlanScoringContext,
+): {
+  score: DraftPlanScore;
+  memberImpacts: MemberPlanImpact[];
+} {
+  const partitioned = partitionMemberSignals(ctx.confirmedSignals);
+  const estimateByMember = new Map(
+    (ctx.memberCostEstimateCents ?? []).map((e) => [e.memberId, e.costCents]),
+  );
+
+  // Average midpoint fallback if explicit per-member cost estimate wasn't assembled yet
+  const fallbackPerMember = Math.round(
+    (plan.estimatedPerPersonRangeCents.min +
+      plan.estimatedPerPersonRangeCents.max) /
+      2,
+  );
+
+  let overBudgetCount = 0;
+  let atRiskCount = 0;
+  const memberImpacts: MemberPlanImpact[] = ctx.members.map((member) => {
+    const costCents = estimateByMember.get(member.id) ?? fallbackPerMember;
+    let budgetRiskStatus: MemberPlanImpact["budgetRiskStatus"] = "within";
+    if (member.maxBudgetCents !== null) {
+      if (costCents > member.maxBudgetCents) {
+        budgetRiskStatus = "over";
+        overBudgetCount += 1;
+      } else if (
+        member.maxBudgetCents > 0 &&
+        costCents >= Math.ceil(member.maxBudgetCents * 0.85)
+      ) {
+        budgetRiskStatus = "at_risk";
+        atRiskCount += 1;
+      }
+    }
+
+    const memberPositivePrefs = partitioned.confirmedSoftPreferences.filter(
+      (s) => s.memberId === member.id && s.polarity !== "negative",
+    ).length;
+
+    const unmetHardCount =
+      plan.hardConstraintStatus === "failed" &&
+      partitioned.confirmedHardConstraints.some((s) => s.memberId === member.id)
+        ? 1
+        : 0;
+
+    const requiresBranch = ctx.conflicts.some(
+      (c) =>
+        c.severity === "blocking" && c.memberIds.includes(member.id),
+    );
+
+    return {
+      memberId: member.id,
+      budgetRiskStatus,
+      satisfiedPreferenceCount: memberPositivePrefs,
+      unmetHardConstraintCount: unmetHardCount,
+      requiresBranch,
+    };
+  });
+
+  const unresolvedBlockingCount = ctx.conflicts.filter(
+    (c) => c.severity === "blocking" && !isConflictResolved(c),
+  ).length;
+  const hardViolationPenalty =
+    plan.hardConstraintStatus === "failed"
+      ? 60
+      : unresolvedBlockingCount * 20;
+
+  const budgetFitScore = Math.max(
+    0,
+    Math.min(100, 100 - overBudgetCount * 35 - atRiskCount * 10),
+  );
+
+  const searchableText = [
+    plan.destination,
+    plan.summary,
+    ...plan.highlights,
+  ].join(" ");
+  const positivePrefs = partitioned.confirmedSoftPreferences.filter(
+    (s) => s.polarity !== "negative",
+  );
+  const matchedPrefs =
+    positivePrefs.length === 0
+      ? 1
+      : positivePrefs.filter((s) =>
+          searchableText.includes(s.content.slice(0, 2)),
+        ).length;
+  const preferenceFitScore =
+    positivePrefs.length === 0
+      ? 75
+      : Math.round(
+          Math.min(
+            100,
+            60 + (matchedPrefs / positivePrefs.length) * 40 +
+              (plan.type === "experience" ? 10 : 0),
+          ),
+        );
+
+  const minorityPenalty =
+    partitioned.minorityObjections.length *
+    (plan.tradeoffs.some((t) => /爬山|徒步|超支/.test(t)) ? 12 : 4);
+  const riskPenalty = plan.risks.length * 5 + plan.unknowns.length * 6;
+
+  const rawTotal =
+    budgetFitScore * 0.45 +
+    preferenceFitScore * 0.55 -
+    hardViolationPenalty -
+    minorityPenalty -
+    riskPenalty;
+  const totalScore = Math.max(0, Math.min(100, Math.round(rawTotal)));
+
+  return {
+    score: {
+      hardViolationPenalty,
+      budgetFitScore,
+      preferenceFitScore,
+      minorityPenalty,
+      riskPenalty,
+      totalScore,
+    },
+    memberImpacts,
+  };
+}
+
+export function rankDraftPlans(
+  plans: DraftPlan[],
+  ctx: PlanScoringContext,
+): DraftPlan[] {
+  const scored = plans.map((plan) => {
+    const res = scoreDraftPlan(plan, ctx);
+    return {
+      ...plan,
+      score: res.score,
+      memberImpacts: res.memberImpacts,
+    };
+  });
+
+  const sorted = [...scored].sort(
+    (a, b) => (b.score?.totalScore ?? 0) - (a.score?.totalScore ?? 0),
+  );
+  const rankById = new Map(sorted.map((p, idx) => [p.id, idx + 1]));
+
+  return scored.map((p) => ({
+    ...p,
+    recommendationRank: rankById.get(p.id),
+  }));
+}
+
+export type AssembledPlanResult = {
+  plan: TripPlan;
+  overBudgetMemberIds: string[];
+  ruleConflicts: ConflictItem[];
+};
+
+/**
+ * Deterministically builds a verified TripPlan skeleton from structured TransportSelections
+ * and accommodation/activity CostItems, recomputing totals & budget conflicts cleanly.
+ */
+export function assemblePlanSkeleton(params: {
+  tripId: string;
+  planId: string;
+  title: string;
+  status: TripStatus;
+  version?: number;
+  isDemo?: boolean;
+  dataConfidence: DataConfidence;
+  members: Member[];
+  sharedSegments: SharedSegment[];
+  branches: TravelBranch[];
+  transportSelections: TransportSelection[];
+  otherCostItems: CostItem[];
+  risks?: TripPlan["risks"];
+  tasks?: TripPlan["tasks"];
+  teamBudgetMaxCents?: number | null;
+}): AssembledPlanResult {
+  const transportCostItems: CostItem[] = params.transportSelections.map(
+    (sel) => ({
+      id: `cost-${sel.selectionId}`,
+      title: sel.routeDescription,
+      amountCents: sel.totalPriceCents,
+      scope: sel.splitRule === "self" ? "personal" : sel.participantIds.length < params.members.length ? "branch" : "shared",
+      participantIds: sel.participantIds,
+      ...(sel.payerId ? { payerId: sel.payerId } : {}),
+      source: sel.quoteSource,
+    }),
+  );
+
+  const costItems = [...transportCostItems, ...params.otherCostItems];
+  const ledger = computeCostLedger({
+    members: params.members,
+    costItems,
+    teamBudgetMaxCents: params.teamBudgetMaxCents,
+  });
+
+  const ruleConflicts = detectDeterministicConflicts({
+    members: params.members,
+    costItems,
+    teamBudgetMaxCents: params.teamBudgetMaxCents,
+    returnBranches: params.branches,
+  });
+
+  const plan: TripPlan = {
+    tripId: params.tripId,
+    planId: params.planId,
+    title: params.title,
+    status: params.status,
+    version: params.version ?? 1,
+    isDemo: params.isDemo ?? true,
+    dataConfidence: params.dataConfidence,
+    sharedSegments: params.sharedSegments,
+    branches: params.branches,
+    costItems,
+    totals: ledger.totals,
+    risks: params.risks ?? [],
+    tasks: params.tasks ?? [],
+  };
+
+  return {
+    plan,
+    overBudgetMemberIds: ledger.overBudgetMemberIds,
+    ruleConflicts,
+  };
 }
