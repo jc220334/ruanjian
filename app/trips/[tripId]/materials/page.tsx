@@ -1,0 +1,9 @@
+import { MaterialImport } from "@/components/material-import";
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ tripId: string }>;
+}) {
+  const { tripId } = await params;
+  return <MaterialImport tripId={tripId} />;
+}

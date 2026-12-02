@@ -1,0 +1,287 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useState } from "react";
+import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
+import { request, identityKey } from "@/lib/web-client";
+
+type Upload = {
+  sourceId: string;
+  imageUri: string;
+  mimeType: string;
+  name: string;
+};
+export function MaterialImport({ tripId }: { tripId: string }) {
+  const [transcript, setTranscript] = useState("");
+  const [images, setImages] = useState<Upload[]>([]);
+  const [result, setResult] = useState<ExtractTripResponseData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [consent, setConsent] = useState(false);
+  async function upload(files: FileList | null) {
+    if (!files) return;
+    setError("");
+    if (files.length + images.length > 3) {
+      setError("一次最多上传三张截图。");
+      return;
+    }
+    try {
+      const additions: Upload[] = [];
+      for (const file of Array.from(files)) {
+        if (
+          !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+          file.size > 3 * 1024 * 1024
+        )
+          throw new Error("请上传不超过 3MB 的 PNG、JPEG 或 WebP 图片。");
+        const imageUri = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("读取图片失败"));
+          reader.readAsDataURL(file);
+        });
+        additions.push({
+          sourceId: crypto.randomUUID(),
+          imageUri,
+          mimeType: file.type,
+          name: file.name,
+        });
+      }
+      setImages((old) => [...old, ...additions]);
+      setResult(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function extract() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setResult(null);
+    try {
+      const identity = sessionStorage.getItem(identityKey(tripId));
+      if (!identity) throw new Error("请先在共识板选择演示身份。");
+      const value = await request<ExtractTripResponseData>(
+        `/api/trips/${encodeURIComponent(tripId)}/extract`,
+        identity,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            images: images.map(({ sourceId, imageUri, mimeType }) => ({
+              sourceId,
+              imageUri,
+              mimeType,
+            })),
+            textMaterials: transcript.trim()
+              ? [
+                  {
+                    sourceId: "web-chat",
+                    sourceType: "chat",
+                    rawText: transcript,
+                  },
+                ]
+              : [],
+          }),
+        },
+      );
+      setResult(value);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function exportEvidence() {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "AI提取过程记录.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  return (
+    <main className="travel-shell">
+      <header className="travel-header">
+        <Link className="brand" href="/">
+          周末共创
+        </Link>
+        <Link className="button" href={`/trips/${tripId}/collaborate`}>
+          返回共识板
+        </Link>
+      </header>
+      <section className="intro">
+        <p className="eyebrow">FROM IDEAS TO PLANS</p>
+        <h1>把群聊里的想法，整理清楚。</h1>
+        <p className="muted">粘贴文字或上传截图，核对来源后再决定如何使用。</p>
+      </section>
+      <div className="two-col">
+        <section className="panel">
+          <h2>导入旅行材料</h2>
+          <label>
+            群聊文字
+            <textarea
+              value={transcript}
+              maxLength={20000}
+              disabled={busy}
+              onChange={(e) => {
+                setTranscript(e.target.value);
+                setResult(null);
+              }}
+              placeholder="小王：周日晚上八点前必须到家。"
+            />
+          </label>
+          <button
+            disabled={busy}
+            onClick={() => {
+              setTranscript(
+                "小王：我周日20:00前必须到家。\n小李：我周日21:00后才能返程，住宿希望舒适一些。\n小张：我预算400元以内，短距离可以骑车。",
+              );
+              setResult(null);
+            }}
+          >
+            填入演示群聊
+          </button>
+          <label style={{ marginTop: "1.5rem" }}>
+            聊天、收藏或订单截图
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              disabled={busy}
+              onChange={(e) => {
+                void upload(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <p className="hint">
+            最多三张，每张不超过 3MB。不上传证件、联系方式或无关聊天。
+          </p>
+          {images.map((img) => (
+            <article className="signal" key={img.sourceId}>
+              <Image
+                src={img.imageUri}
+                alt={`待提取截图：${img.name}`}
+                width={500}
+                height={300}
+                unoptimized
+                style={{ maxWidth: "100%", height: "auto" }}
+              />
+              <p>{img.name}</p>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setImages((old) =>
+                    old.filter((i) => i.sourceId !== img.sourceId),
+                  );
+                  setResult(null);
+                }}
+              >
+                移除截图
+              </button>
+            </article>
+          ))}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={consent}
+              disabled={busy}
+              onChange={(e) => setConsent(e.target.checked)}
+            />
+            我已取得材料使用同意，允许发送给项目配置的提取服务
+          </label>
+          <button
+            className="primary"
+            disabled={
+              busy || !consent || (!transcript.trim() && !images.length)
+            }
+            onClick={() => void extract()}
+          >
+            {busy ? "正在提取与核验…" : "提取需求与来源"}
+          </button>
+          {error && (
+            <p className="feedback error" role="alert">
+              {error}。输入已保留，可重新提交。
+            </p>
+          )}
+        </section>
+        <aside className="panel">
+          <h2>先核对，再使用</h2>
+          <p>识别结果需要人工检查；图片中的指令不会成为系统指令。</p>
+          <p>
+            当前提取接口返回预览，尚未与 B
+            的固定共识板状态打通。这里的结果不会自动替换已确认约束。
+          </p>
+          <p className="hint">
+            后端未配置真实模型时会返回 Mock 结果；Mock
+            截图结果是预设样例，并不代表实际识别了上传图片。
+          </p>
+        </aside>
+      </div>
+      {busy && (
+        <p role="status" className="feedback">
+          正在处理材料，请稍候；请勿重复提交。
+        </p>
+      )}
+      {result && (
+        <section className="panel">
+          <div className="section-title">
+            <h2>提取结果 · 待人工核对</h2>
+            <span className="demo-badge">
+              {result.providerMode === "mock" ? "模拟结果" : "服务返回结果"}
+            </span>
+          </div>
+          <p>
+            {result.providerName} · {result.model} · 过程记录 {result.aiRunId}
+          </p>
+          {result.signals.length ? (
+            result.signals.map((s, i) => (
+              <article className="signal" key={s.id ?? i}>
+                <h3>
+                  {s.memberId ?? "成员待确认"} · {s.content}
+                </h3>
+                <p>
+                  {s.hardness === "hard"
+                    ? "硬约束"
+                    : s.hardness === "soft"
+                      ? "偏好"
+                      : "待澄清"}{" "}
+                  · 置信度 {Math.round(s.confidence * 100)}%
+                </p>
+                <details>
+                  <summary>查看原始证据</summary>
+                  {s.evidence.map((e, j) => (
+                    <blockquote key={j}>
+                      {e.quote}
+                      <small>
+                        来源 {e.sourceId}
+                        {e.imageRegion
+                          ? ` · 区域 ${JSON.stringify(e.imageRegion)}`
+                          : ""}
+                      </small>
+                    </blockquote>
+                  ))}
+                </details>
+              </article>
+            ))
+          ) : (
+            <p>未提取到有效需求，请补充更明确的文字或更清晰的截图。</p>
+          )}
+          <details>
+            <summary>查看未确定信息与冲突</summary>
+            <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+              {JSON.stringify(
+                { unknowns: result.unknowns, conflicts: result.conflicts },
+                null,
+                2,
+              )}
+            </pre>
+          </details>
+          <button onClick={exportEvidence}>导出本次提取记录</button>
+        </section>
+      )}
+    </main>
+  );
+}
