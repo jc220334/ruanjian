@@ -12,7 +12,13 @@ type Upload = {
   mimeType: string;
   name: string;
 };
-export function MaterialImport({ tripId }: { tripId: string }) {
+export function MaterialImport({
+  tripId,
+  formal = false,
+}: {
+  tripId: string;
+  formal?: boolean;
+}) {
   const [transcript, setTranscript] = useState("");
   const [images, setImages] = useState<Upload[]>([]);
   const [result, setResult] = useState<ExtractTripResponseData | null>(null);
@@ -59,11 +65,16 @@ export function MaterialImport({ tripId }: { tripId: string }) {
     setError("");
     setResult(null);
     try {
-      const identity = sessionStorage.getItem(identityKey(tripId));
-      if (!identity) throw new Error("请先在共识板选择演示身份。");
+      const identity = formal
+        ? ""
+        : sessionStorage.getItem(identityKey(tripId));
+      if (!formal && !identity) throw new Error("请先在共识板选择演示身份。");
+      if (formal) {
+        await request(`/api/session?tripId=${encodeURIComponent(tripId)}`, "");
+      }
       const value = await request<ExtractTripResponseData>(
         `/api/trips/${encodeURIComponent(tripId)}/extract`,
-        identity,
+        identity ?? "",
         {
           method: "POST",
           body: JSON.stringify({
