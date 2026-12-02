@@ -29,6 +29,7 @@ model Trip {
   plans                 Plan[]
   versions              PlanVersion[]
   confirmations         ConflictConfirmation[]
+  costItems             CostItem[]
 
   @@index([createdAt])
 }
@@ -121,5 +122,24 @@ model AiRunRecord {
   durationMs           Int
   createdAt            DateTime @default(now())
 
+  @@index([tripId, createdAt])
+}
+
+model CostItem {
+  id                 String   @id @default(cuid())
+  tripId             String
+  title              String
+  category           String   @default("other")
+  amountCents        Int
+  scope              String
+  participantIdsJson String
+  payerId            String?
+  source             String   @default("mock")
+  status             String   @default("estimated")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  trip               Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, scope])
   @@index([tripId, createdAt])
 }

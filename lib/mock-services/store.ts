@@ -7,6 +7,7 @@ import {
   demoWorkspace,
 } from "@/lib/mock-data/five-person-trip";
 import type {
+  CostItem,
   FinalTripPlan,
   MemberSummary,
   PlanSummary,
@@ -18,6 +19,7 @@ export type MockTripState = {
   plans: PlanSummary[];
   finalPlans: Record<string, FinalTripPlan>;
   selectedPlanId: string | null;
+  costItems: CostItem[];
 };
 
 type MockGlobal = typeof globalThis & {
@@ -30,6 +32,7 @@ function createInitialState(): MockTripState {
     plans: demoPlans,
     finalPlans: demoFinalPlans,
     selectedPlanId: null,
+    costItems: structuredClone(demoFinalPlans["plan-experience"].costItems),
   });
 }
 

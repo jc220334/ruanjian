@@ -16,6 +16,7 @@
 - [ROLE_C_CONFIRMATION.md](ROLE_C_CONFIRMATION.md)：C 身份、加入页、共享状态和错误交互确认
 - [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)：B-003 邀请、会话、共享状态和版本冲突接口（核心后端已实现）
 - [B004_AI_RUNTIME.md](B004_AI_RUNTIME.md)：DeepSeek工具调用、Mock工具、安全护栏和Live密钥说明
+- [B005_COST_LEDGER.md](B005_COST_LEDGER.md)：费用账本、整数分分摊、权限和预算隐私
 
 ---
 

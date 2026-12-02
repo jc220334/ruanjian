@@ -239,16 +239,59 @@ export type TravelBranch = {
 export type CostItem = {
   id: string;
   title: string;
+  category?: string;
   amountCents: number;
   scope: CostScope;
   participantIds: string[];
   payerId?: string;
   source: DataConfidence;
+  status?: "estimated" | "confirmed" | "paid";
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type MemberCostTotal = {
   memberId: string;
   costCents: number;
+};
+
+export type MemberBudgetView = {
+  memberId: string;
+  maxBudgetCents: number | null;
+  sharedCents: number | null;
+  branchCents: number | null;
+  personalCents: number | null;
+  totalCents: number | null;
+  withinBudget: boolean;
+  budgetRiskStatus: BudgetStatus;
+  isRedactedForViewer: boolean;
+};
+
+export type CostLedgerResponse = {
+  tripId: string;
+  isDemo: boolean;
+  items: CostItem[];
+  teamTotalCents: number;
+  memberBudgets: MemberBudgetView[];
+  overBudgetMemberIds: string[];
+};
+
+export type CreateCostInput = {
+  title: string;
+  category?: string;
+  amountCents: number;
+  scope: CostScope;
+  participantIds: string[];
+  payerId?: string;
+  source?: DataConfidence;
+  status?: "estimated" | "confirmed" | "paid";
+};
+
+export type UpdateCostInput = Partial<CreateCostInput>;
+
+export type CostMutationResult = {
+  item: CostItem;
+  ledger: CostLedgerResponse;
 };
 
 export type FinalTripPlan = {
