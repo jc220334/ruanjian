@@ -280,6 +280,47 @@ export type FinalTripPlan = {
   }>;
 };
 
+export type SharedState = {
+  currentPlanId: string | null;
+  currentVersion: number;
+  publishedByMemberId: string | null;
+  publishedAt: string | null;
+  lastUpdatedAt: string;
+  pendingConflictMemberIds: string[];
+  unresolvedBlockingConflictIds: string[];
+};
+
+export type TripWorkspaceV04 = TripWorkspace & {
+  sharedState: SharedState;
+};
+
+export type InvitePreview = {
+  tripId: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  organizerName: string;
+  isDemo: boolean;
+};
+
+export type JoinTripInput = {
+  shareToken: string;
+  name: string;
+};
+
+export type MemberSession = {
+  memberId: string;
+  name: string;
+  role: MemberRole;
+  budgetStatus: BudgetStatus;
+};
+
+export type PublishPlanInput = {
+  selectedByMemberId: string;
+  userConfirmed: boolean;
+  baseVersion: number;
+};
+
 export type PlanList = {
   tripId: string;
   isDemo: boolean;

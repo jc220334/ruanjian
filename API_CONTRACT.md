@@ -25,6 +25,8 @@
 
 本版本已合并 A 对硬约束、冲突、方案选择、费用归属和最终行程的最低要求。A 的完整确认记录见 [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)。
 
+B-003计划新增的邀请、会话、共享状态和版本冲突接口尚未冻结，草案见 [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)。
+
 固定演示旅行：
 
 ```text

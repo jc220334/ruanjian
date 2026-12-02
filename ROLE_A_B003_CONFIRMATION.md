@@ -137,13 +137,31 @@ candidate
 | `published` | 已发布，当前最终页使用该版本 |
 | `superseded` | 已被新版本替代，只读保留 |
 
+### 版本冲突控制
+
+发布方案时请求必须携带操作基准版本：
+
+```json
+{
+  "selectedByMemberId": "member-a",
+  "userConfirmed": true,
+  "baseVersion": 0
+}
+```
+
+- 尚未发布时`baseVersion=0`；
+- 当前为v1时`baseVersion=1`；
+- 请求基准版本与当前版本不一致时返回`409 VERSION_CONFLICT`；
+- C保留未提交输入并加载最新版本，不自动重提。
+
 ### 待A确认
 
 - [ ] 同意所有人可查看候选方案；
 - [ ] 同意只有发起人可以发布；
 - [ ] 同意阻塞冲突未解决时不能发布；
 - [ ] 同意提示级冲突不阻止发布；
-- [ ] 同意普通成员无需全部确认后才能发布。
+- [ ] 同意普通成员无需全部确认后才能发布；
+- [ ] 同意旧页面不能覆盖已发布的新版本。
 
 ## 5. 方案版本
 
@@ -240,7 +258,9 @@ candidate
     "currentVersion": 1,
     "publishedByMemberId": "member-a",
     "publishedAt": "2026-12-01T15:30:00+08:00",
-    "lastUpdatedAt": "2026-12-01T15:30:00+08:00"
+    "lastUpdatedAt": "2026-12-01T15:30:00+08:00",
+    "pendingConflictMemberIds": [],
+    "unresolvedBlockingConflictIds": []
   }
 }
 ```
@@ -254,7 +274,14 @@ candidate
     "currentVersion": 0,
     "publishedByMemberId": null,
     "publishedAt": null,
-    "lastUpdatedAt": "2026-12-01T15:30:00+08:00"
+    "lastUpdatedAt": "2026-12-01T15:30:00+08:00",
+    "pendingConflictMemberIds": [
+      "member-b",
+      "member-c"
+    ],
+    "unresolvedBlockingConflictIds": [
+      "conflict-return-time"
+    ]
   }
 }
 ```
@@ -271,6 +298,9 @@ candidate
 
 ```text
 POST /api/trips/{tripId}/members
+GET  /api/trips/{tripId}/invitations/{shareToken}
+GET  /api/session?tripId={tripId}
+DELETE /api/session
 GET  /api/trips/{tripId}/workspace
 GET  /api/trips/{tripId}/versions
 POST /api/trips/{tripId}/plans/{planId}/select

@@ -1047,6 +1047,10 @@ A对硬约束、冲突、方案选择、费用归属和最终行程的业务确�
 
 B-003中成员加入、权限、方案版本和预算可见性的确认草案见 [ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md)。
 
+C确定的身份保存、加入页、共享状态、版本标识和错误处理见 [ROLE_C_CONFIRMATION.md](ROLE_C_CONFIRMATION.md)。
+
+B-003计划新增的邀请、会话、共享状态和版本冲突接口见 [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)。
+
 - 确定正式产品名称和视觉方向；
 - 确认首发场景是朋友周末游、亲子游还是家庭出游；
 - 设计第一版信息卡和共识板原型；
