@@ -323,6 +323,7 @@ export type ChangeStatus = (typeof changeStatuses)[number];
 
 export type ChangeConfirmationView = {
   memberId: string;
+  optionId: string;
   decision: "accept" | "decline";
   comment: string | null;
   updatedAt: string;

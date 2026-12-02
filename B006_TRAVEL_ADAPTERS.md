@@ -76,6 +76,20 @@ mockRideProvider
 
 普通五座车只有乘客数不大于4时才返回。
 
+其他人数：
+
+```text
+7人：七座车被过滤，保留两辆车组合和公共交通
+9人：七座车与两辆车组合都被过滤，只保留公共交通
+```
+
+两辆车组合返回：
+
+- 两辆车的明确乘客分组；
+- 每辆车核载人数；
+- 每辆车预计费用；
+- 总费用和每人费用。
+
 ## 5. API
 
 ### 交通查询
@@ -142,6 +156,7 @@ POST /api/trips/{tripId}/rides/order-draft
 响应：
 
 - 状态为`draft`的订单；
+- `optionDetails`中的分车列表和单人费用；
 - `confirmationToken`；
 - `dispatchPerformed=false`。
 
@@ -180,6 +195,16 @@ POST /api/trips/{tripId}/rides/order-confirm
   "message": "演示模式已校验用户确认，但未向真实打车平台派车。"
 }
 ```
+
+确认成功后，Mock订单会写入：
+
+```text
+userConfirmedPriceCents
+confirmedAt
+status=matching
+```
+
+但仍明确返回`dispatchPerformed=false`，不会真实派车。
 
 ## 6. Mock模式
 

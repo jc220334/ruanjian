@@ -179,6 +179,7 @@ model ChangeConfirmation {
   tripId    String
   changeId  String
   memberId  String
+  optionId  String
   decision  String
   comment   String?
   createdAt DateTime          @default(now())

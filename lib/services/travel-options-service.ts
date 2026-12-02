@@ -95,6 +95,62 @@ export async function quoteRideOptions(params: {
   const input = parsed.data;
   const provider = requireMockRideProvider();
   const result = await provider.quote(input);
+  const passengerIds = Array.from(
+    { length: input.passengerCount },
+    (_, index) => `passenger-${index + 1}`,
+  );
+  const optionDetails = result.quotes.map((quote) => {
+    const assignments =
+      quote.vehicleType === "七座商务车"
+        ? [
+            {
+              label: "七座车",
+              vehicleType: quote.vehicleType,
+              maxPassengers: quote.maxPassengers,
+              passengerIds,
+              estimatedPriceCents: quote.estimatedPriceCents,
+            },
+          ]
+        : quote.vehicleType === "两辆标准轿车组合"
+          ? [
+              {
+                label: "车辆1",
+                vehicleType: "标准轿车",
+                maxPassengers: 4,
+                passengerIds: passengerIds.slice(0, 4),
+                estimatedPriceCents: 4000,
+              },
+              {
+                label: "车辆2",
+                vehicleType: "标准轿车",
+                maxPassengers: 4,
+                passengerIds: passengerIds.slice(4, 8),
+                estimatedPriceCents: 4000,
+              },
+            ]
+          : quote.vehicleType === "普通五座车"
+            ? [
+                {
+                  label: "普通五座车",
+                  vehicleType: quote.vehicleType,
+                  maxPassengers: quote.maxPassengers,
+                  passengerIds,
+                  estimatedPriceCents: quote.estimatedPriceCents,
+                },
+              ]
+            : [];
+
+    return {
+      quoteId: quote.quoteId,
+      vehicleType: quote.vehicleType,
+      maxPassengers: quote.maxPassengers,
+      totalEstimatedPriceCents: quote.estimatedPriceCents,
+      perPersonEstimatedCents: Math.ceil(
+        quote.estimatedPriceCents / input.passengerCount,
+      ),
+      assignments,
+    };
+  });
 
   return {
     tripId: params.tripId,
@@ -102,6 +158,7 @@ export async function quoteRideOptions(params: {
     provider: provider.name,
     sourceKind: result.sourceKind,
     quotes: result.quotes,
+    optionDetails,
     excludedOptions: result.excludedOptions,
     bookingLinks: result.quotes.map((quote) => ({
       quoteId: quote.quoteId,
@@ -130,11 +187,44 @@ export async function createRideOrderDraft(params: {
   const provider = requireMockRideProvider();
   const passengerIds =
     input.passengerIds ?? demoMembers.map((item) => item.id);
-  const order = await provider.createOrderDraft({
-    tripId: params.tripId,
-    quoteId: input.quoteId,
-    passengerIds,
-  });
+  const uniquePassengerIds = Array.from(new Set(passengerIds));
+  const knownMemberIds = new Set(demoMembers.map((item) => item.id));
+  if (
+    uniquePassengerIds.length !== passengerIds.length ||
+    uniquePassengerIds.some((memberId) => !knownMemberIds.has(memberId))
+  ) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "乘车成员必须属于当前旅行且不能重复",
+      "passengerIds",
+    );
+  }
+  if (
+    member.role !== "organizer" &&
+    !uniquePassengerIds.includes(member.id)
+  ) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "普通成员叫车时必须包含本人",
+      "passengerIds",
+    );
+  }
+  let order;
+  try {
+    order = await provider.createOrderDraft({
+      tripId: params.tripId,
+      quoteId: input.quoteId,
+      passengerIds: uniquePassengerIds,
+    });
+  } catch (error) {
+    throw new MockServiceError(
+      400,
+      "RIDE_CAPACITY_EXCEEDED",
+      error instanceof Error ? error.message : "打车订单参数不合法",
+    );
+  }
   const confirmationToken =
     getConfirmationTokenService().issueConfirmationToken({
       tripId: params.tripId,
@@ -196,7 +286,14 @@ export async function confirmRideOrder(params: {
     );
   }
 
-  const order = await provider.getOrder(body.draftId);
+  const existingOrder = await provider.getOrder(body.draftId);
+  if (!existingOrder) {
+    throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车草稿");
+  }
+  const order = await provider.confirmOrder(
+    body.draftId,
+    body.confirmedPriceCents,
+  );
   if (!order) {
     throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车草稿");
   }

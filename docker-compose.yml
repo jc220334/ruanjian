@@ -9,9 +9,9 @@ services:
       NODE_ENV: production
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       DATABASE_URL: file:/app/data/app.db
-      SESSION_COOKIE_SECURE: "false"
-      CONFIRMATION_TOKEN_SECRET: ${CONFIRMATION_TOKEN_SECRET:-replace-this-in-production}
-      TRIP_DATA_MODE: ${TRIP_DATA_MODE:-mock}
+      SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-true}"
+      CONFIRMATION_TOKEN_SECRET: "${CONFIRMATION_TOKEN_SECRET:?Set CONFIRMATION_TOKEN_SECRET before starting}"
+      TRIP_DATA_MODE: "${TRIP_DATA_MODE:-db}"
       RIDE_PROVIDER_MODE: ${RIDE_PROVIDER_MODE:-mock}
       DEEPSEEK_PROVIDER_MODE: ${DEEPSEEK_PROVIDER_MODE:-mock}
       DEEPSEEK_API_BASE_URL: ${DEEPSEEK_API_BASE_URL:-https://api.deepseek.com/v1}

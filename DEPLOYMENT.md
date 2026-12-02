@@ -31,8 +31,16 @@ http://localhost:3000/api/health
 
 ```powershell
 $env:CONFIRMATION_TOKEN_SECRET="独立的随机密钥"
-$env:TRIP_DATA_MODE="mock"
+$env:SESSION_COOKIE_SECURE="true"
+$env:TRIP_DATA_MODE="db"
 $env:RIDE_PROVIDER_MODE="mock"
+```
+
+`CONFIRMATION_TOKEN_SECRET`没有默认值，未设置时Compose会拒绝启动。纯本地HTTP演示必须显式覆盖：
+
+```powershell
+$env:SESSION_COOKIE_SECURE="false"
+$env:TRIP_DATA_MODE="mock"
 ```
 
 启动：
@@ -128,3 +136,5 @@ Invoke-RestMethod http://localhost:3000/api/health
 - 未执行云平台数据库备份。
 
 这些需要部署账号和主机信息后执行。
+
+Docker运行阶段会在`node scripts/start-production.mjs`中重新执行Prisma Client生成，避免镜像复制依赖后缺少生成的Prisma Client。

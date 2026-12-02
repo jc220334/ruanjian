@@ -60,7 +60,7 @@ async function createPublishedTrip(totalMembers = 2) {
 
   const finalPlan: FinalTripPlan = {
     tripId: created.tripId,
-    planId: "plan-b007",
+    planId: `plan-${created.tripId}`,
     title: "测试周末行程",
     status: "confirmed",
     version: 1,
@@ -210,7 +210,10 @@ describe("B-007 travel change and notifications", () => {
       organizerRequest,
       trip.tripId,
       change.id,
-      { decision: "accept" },
+      {
+        optionId: change.proposal.options[0].id,
+        decision: "accept",
+      },
     );
     const memberRequest = requestWithToken(
       `/api/trips/${trip.tripId}/changes/${change.id}/confirm`,
@@ -220,7 +223,11 @@ describe("B-007 travel change and notifications", () => {
       memberRequest,
       trip.tripId,
       change.id,
-      { decision: "accept", comment: "同意室内备选" },
+      {
+        optionId: change.proposal.options[0].id,
+        decision: "accept",
+        comment: "同意室内备选",
+      },
     );
     expect(confirmed.status).toBe("confirmed");
     await prisma.trip.update({
@@ -242,6 +249,16 @@ describe("B-007 travel change and notifications", () => {
     expect(published.change.status).toBe("published");
     expect(published.plan.version).toBe(2);
     expect(published.plan.status).toBe("traveling");
+    const persistedCost = await prisma.costItem.findUnique({
+      where: {
+        id: `cost-${change.event.id}-indoor`,
+      },
+    });
+    expect(persistedCost).toMatchObject({
+      tripId: trip.tripId,
+      amountCents: 12000,
+      category: "change",
+    });
 
     const organizerNotifications = await listNotifications(
       organizerRequest,
@@ -284,6 +301,7 @@ describe("B-007 travel change and notifications", () => {
 
     await expect(
       confirmChange(organizerRequest, trip.tripId, change.id, {
+        optionId: change.proposal.options[0].id,
         decision: "decline",
       }),
     ).rejects.toMatchObject({
@@ -367,6 +385,7 @@ describe("B-007 travel change and notifications", () => {
     );
     await expect(
       confirmChange(thirdRequest, trip.tripId, change.id, {
+        optionId: change.proposal.options[0].id,
         decision: "accept",
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
@@ -394,6 +413,7 @@ describe("B-007 travel change and notifications", () => {
       impactedMemberIds: trip.members,
     });
     await confirmChange(organizerRequest, trip.tripId, change.id, {
+      optionId: change.proposal.options[0].id,
       decision: "accept",
     });
     await confirmChange(
@@ -403,7 +423,10 @@ describe("B-007 travel change and notifications", () => {
       ),
       trip.tripId,
       change.id,
-      { decision: "accept" },
+      {
+        optionId: change.proposal.options[0].id,
+        decision: "accept",
+      },
     );
 
     await expect(
@@ -421,5 +444,246 @@ describe("B-007 travel change and notifications", () => {
         },
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
+  });
+
+  it("blocks completed trips and timestamps without a timezone offset", async () => {
+    const completed = await createPublishedTrip();
+    await prisma.trip.update({
+      where: { id: completed.tripId },
+      data: { status: "completed" },
+    });
+    const completedRequest = requestWithToken(
+      `/api/trips/${completed.tripId}/changes`,
+      completed.sessionToken,
+    );
+    await expect(
+      createChange(completedRequest, completed.tripId, {
+        type: "weather_rain",
+        urgency: "within_2h",
+        title: "完成后的变更",
+        description: "不应创建",
+        occurredAt: "2026-12-13T08:30:00+08:00",
+        impactedSegmentIds: ["segment-sunday"],
+        impactedMemberIds: completed.members,
+      }),
+    ).rejects.toMatchObject({
+      code: "TRIP_COMPLETED_LOCKED",
+      status: 409,
+    });
+
+    const active = await createPublishedTrip();
+    const activeRequest = requestWithToken(
+      `/api/trips/${active.tripId}/changes`,
+      active.sessionToken,
+    );
+    await expect(
+      createChange(activeRequest, active.tripId, {
+        type: "weather_rain",
+        urgency: "within_2h",
+        title: "无时区时间",
+        description: "必须拒绝",
+        occurredAt: "2026-12-13T08:30:00",
+        impactedSegmentIds: ["segment-sunday"],
+        impactedMemberIds: active.members,
+      }),
+    ).rejects.toMatchObject({
+      code: "INVALID_REQUEST",
+      status: 400,
+    });
+  });
+
+  it("blocks publish when unresolved blocking conflicts remain", async () => {
+    const trip = await createPublishedTrip();
+    const organizerRequest = requestWithToken(
+      `/api/trips/${trip.tripId}/changes`,
+      trip.sessionToken,
+    );
+    const change = await createChange(organizerRequest, trip.tripId, {
+      type: "weather_rain",
+      urgency: "within_2h",
+      title: "存在阻塞冲突",
+      description: "应先解决冲突",
+      occurredAt: "2026-12-13T08:30:00+08:00",
+      impactedSegmentIds: ["segment-sunday"],
+      impactedMemberIds: trip.members,
+    });
+    const optionId = change.proposal.options[0].id;
+    await confirmChange(organizerRequest, trip.tripId, change.id, {
+      optionId,
+      decision: "accept",
+    });
+    await confirmChange(
+      requestWithToken(
+        `/api/trips/${trip.tripId}/changes/${change.id}/confirm`,
+        trip.joined.token,
+      ),
+      trip.tripId,
+      change.id,
+      { optionId, decision: "accept" },
+    );
+
+    await prisma.trip.update({
+      where: { id: trip.tripId },
+      data: {
+        workspaceJson: JSON.stringify({
+          signals: [],
+          consensus: {
+            agreed: [],
+            unknowns: [],
+            conflicts: [
+              {
+                id: "blocking-conflict",
+                severity: "blocking",
+                title: "阻塞冲突",
+                description: "尚未解决",
+                memberIds: trip.members,
+                resolutionStatus: "unresolved",
+                confirmedByMemberIds: [],
+                declinedByMemberIds: [],
+              },
+            ],
+          },
+        }),
+      },
+    });
+
+    await expect(
+      publishChange({
+        request: organizerRequest,
+        tripId: trip.tripId,
+        changeId: change.id,
+        input: {
+          optionId,
+          baseVersion: 1,
+          userConfirmed: true,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "UNRESOLVED_BLOCKING_CONFLICT",
+      status: 409,
+    });
+  });
+
+  it("rejects stale change bases and delayed options that overlap return branches", async () => {
+    const stale = await createPublishedTrip();
+    const staleRequest = requestWithToken(
+      `/api/trips/${stale.tripId}/changes`,
+      stale.sessionToken,
+    );
+    const staleChange = await createChange(staleRequest, stale.tripId, {
+      type: "attraction_closed",
+      urgency: "within_2h",
+      title: "旧版本变更",
+      description: "基于v1创建",
+      occurredAt: "2026-12-13T08:30:00+08:00",
+      impactedSegmentIds: ["segment-sunday"],
+      impactedMemberIds: stale.members,
+    });
+    await confirmChange(staleRequest, stale.tripId, staleChange.id, {
+      optionId: staleChange.proposal.options[0].id,
+      decision: "accept",
+    });
+    await confirmChange(
+      requestWithToken(
+        `/api/trips/${stale.tripId}/changes/${staleChange.id}/confirm`,
+        stale.joined.token,
+      ),
+      stale.tripId,
+      staleChange.id,
+      {
+        optionId: staleChange.proposal.options[0].id,
+        decision: "accept",
+      },
+    );
+    await prisma.trip.update({
+      where: { id: stale.tripId },
+      data: { currentVersion: 2 },
+    });
+    await expect(
+      publishChange({
+        request: staleRequest,
+        tripId: stale.tripId,
+        changeId: staleChange.id,
+        input: {
+          optionId: staleChange.proposal.options[0].id,
+          baseVersion: 2,
+          userConfirmed: true,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "VERSION_CONFLICT",
+      status: 409,
+    });
+
+    const timing = await createPublishedTrip();
+    const timingRequest = requestWithToken(
+      `/api/trips/${timing.tripId}/changes`,
+      timing.sessionToken,
+    );
+    const timingChange = await createChange(timingRequest, timing.tripId, {
+      type: "weather_rain",
+      urgency: "within_2h",
+      title: "顺延冲突",
+      description: "延迟后与返程分支冲突",
+      occurredAt: "2026-12-13T08:30:00+08:00",
+      impactedSegmentIds: ["segment-sunday"],
+      impactedMemberIds: timing.members,
+    });
+    const delayOption = timingChange.proposal.options.find(
+      (option) => option.id === "change-option-delay",
+    );
+    expect(delayOption).toBeDefined();
+    await confirmChange(timingRequest, timing.tripId, timingChange.id, {
+      optionId: delayOption!.id,
+      decision: "accept",
+    });
+    await confirmChange(
+      requestWithToken(
+        `/api/trips/${timing.tripId}/changes/${timingChange.id}/confirm`,
+        timing.joined.token,
+      ),
+      timing.tripId,
+      timingChange.id,
+      { optionId: delayOption!.id, decision: "accept" },
+    );
+
+    const currentPlan = timing.finalPlan;
+    currentPlan.branches = [
+      {
+        id: "branch-early",
+        kind: "return_transport",
+        title: "成员返程",
+        participantIds: [timing.memberId],
+        startAt: "2026-12-13T11:30:00+08:00",
+        endAt: "2026-12-13T13:00:00+08:00",
+        detail: "提前返程",
+        status: "planned",
+      },
+    ];
+    await prisma.planVersion.update({
+      where: {
+        tripId_version: {
+          tripId: timing.tripId,
+          version: 1,
+        },
+      },
+      data: { snapshotJson: JSON.stringify(currentPlan) },
+    });
+
+    await expect(
+      publishChange({
+        request: timingRequest,
+        tripId: timing.tripId,
+        changeId: timingChange.id,
+        input: {
+          optionId: delayOption!.id,
+          baseVersion: 1,
+          userConfirmed: true,
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "CHANGE_TIME_CONFLICT",
+      status: 409,
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   applyApprovedLiveChangeOption,
   ChangeEventSchema,
   getUrgencyResponsePolicy,
+  IsoDateTimeWithTzSchema,
   LiveChangeProposalSchema,
   TripPlanSchema,
   type ChangeEvent,
@@ -38,13 +39,14 @@ export const createChangeSchema = z.object({
   ]),
   title: z.string().trim().min(1),
   description: z.string().trim().min(1),
-  occurredAt: z.string().refine((value) => !Number.isNaN(Date.parse(value))),
+  occurredAt: IsoDateTimeWithTzSchema,
   impactedSegmentIds: z.array(z.string()).optional(),
   impactedBranchIds: z.array(z.string()).optional(),
   impactedMemberIds: z.array(z.string()).optional(),
 });
 
 export const confirmChangeSchema = z.object({
+  optionId: z.string().trim().min(1),
   decision: z.enum(["accept", "decline"]),
   comment: z.string().trim().optional(),
 });
@@ -69,6 +71,108 @@ function toIso(date: Date): string {
 
 function shiftIsoTime(value: string, minutes: number): string {
   return toIso(new Date(Date.parse(value) + minutes * 60_000));
+}
+
+function intervalsOverlap(
+  startA: string,
+  endA: string,
+  startB: string,
+  endB: string,
+): boolean {
+  return Date.parse(startA) < Date.parse(endB) &&
+    Date.parse(startB) < Date.parse(endA);
+}
+
+function validateOptionTimeConflicts(
+  basePlan: TripPlan,
+  event: ChangeEvent,
+  option: LiveChangeOption,
+): string[] {
+  const errors: string[] = [];
+
+  for (const segment of option.updatedSegments) {
+    for (const memberId of event.impactedMemberIds) {
+      for (const branch of basePlan.branches) {
+        if (
+          branch.participantIds.includes(memberId) &&
+          intervalsOverlap(
+            segment.startAt,
+            segment.endAt,
+            branch.startAt,
+            branch.endAt,
+          )
+        ) {
+          errors.push(
+            `${memberId}的${branch.title}与更新后的${segment.title}时间冲突`,
+          );
+        }
+      }
+    }
+  }
+
+  return Array.from(new Set(errors));
+}
+
+function getUnresolvedBlockingConflictIds(
+  workspaceJson: string,
+  confirmations: Array<{
+    conflictId: string;
+    memberId: string;
+    decision: string;
+  }>,
+): string[] {
+  let conflicts: Array<{
+    id: string;
+    severity: string;
+    memberIds: string[];
+  }> = [];
+
+  try {
+    const parsed = JSON.parse(workspaceJson) as {
+      consensus?: {
+        conflicts?: Array<{
+          id?: string;
+          severity?: string;
+          memberIds?: string[];
+        }>;
+      };
+    };
+    conflicts = (parsed.consensus?.conflicts ?? [])
+      .filter(
+        (
+          item,
+        ): item is {
+          id: string;
+          severity: string;
+          memberIds: string[];
+        } =>
+          typeof item.id === "string" &&
+          typeof item.severity === "string" &&
+          Array.isArray(item.memberIds),
+      );
+  } catch {
+    return [];
+  }
+
+  return conflicts
+    .filter((conflict) => conflict.severity === "blocking")
+    .filter((conflict) => {
+      const rows = confirmations.filter(
+        (item) => item.conflictId === conflict.id,
+      );
+      if (rows.some((item) => item.decision === "decline")) {
+        return true;
+      }
+      const accepted = new Set(
+        rows
+          .filter((item) => item.decision === "accept")
+          .map((item) => item.memberId),
+      );
+      return !conflict.memberIds.every((memberId) =>
+        accepted.has(memberId),
+      );
+    })
+    .map((conflict) => conflict.id);
 }
 
 function requireDatabaseMode() {
@@ -268,7 +372,12 @@ function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
   };
 
   const policy = getUrgencyResponsePolicy(event.urgency);
-  return [indoor, delay].slice(0, policy.maxOptions);
+  return [indoor, delay]
+    .filter(
+      (option) =>
+        validateOptionTimeConflicts(basePlan, event, option).length === 0,
+    )
+    .slice(0, policy.maxOptions);
 }
 
 function toChangeView(record: {
@@ -285,6 +394,7 @@ function toChangeView(record: {
   updatedAt: Date;
   confirmations: Array<{
     memberId: string;
+    optionId: string;
     decision: string;
     comment: string | null;
     updatedAt: Date;
@@ -310,6 +420,7 @@ function toChangeView(record: {
     createdByMemberId: record.createdByMemberId,
     confirmations: record.confirmations.map((item) => ({
       memberId: item.memberId,
+      optionId: item.optionId,
       decision: item.decision as "accept" | "decline",
       comment: item.comment,
       updatedAt: item.updatedAt.toISOString(),
@@ -340,6 +451,17 @@ export async function createChange(
   rawInput: z.infer<typeof createChangeSchema>,
 ): Promise<ChangeRecordView> {
   requireDatabaseMode();
+  const parsedInput = createChangeSchema.safeParse(rawInput);
+  if (!parsedInput.success) {
+    const issue = parsedInput.error.issues[0];
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      issue?.message ?? "变更事件参数不合法",
+      issue?.path.join("."),
+    );
+  }
+  const input = parsedInput.data;
   const context = await getActiveMemberContext(request, tripId);
   const trip = await prisma.trip.findUnique({
     where: { id: tripId },
@@ -347,6 +469,13 @@ export async function createChange(
   });
   if (!trip) {
     throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
+  }
+  if (trip.status === "completed") {
+    throw new MockServiceError(
+      409,
+      "TRIP_COMPLETED_LOCKED",
+      "旅行已完成，不能创建新的变更事件",
+    );
   }
   if (!trip.currentPlanId || trip.currentVersion === 0) {
     throw new MockServiceError(
@@ -374,7 +503,7 @@ export async function createChange(
     parseJson(version.snapshotJson, "当前方案"),
   );
   const event = buildEvent({
-    input: rawInput,
+    input,
     tripId,
     planId: trip.currentPlanId,
     planVersion: trip.currentVersion,
@@ -382,6 +511,13 @@ export async function createChange(
     currentMemberIds: new Set(trip.members.map((member) => member.id)),
   });
   const options = buildOptions(event, basePlan);
+  if (options.length === 0) {
+    throw new MockServiceError(
+      409,
+      "NO_SAFE_CHANGE_OPTION",
+      "没有不与成员返程分支冲突的可用变更方案",
+    );
+  }
   const proposal = LiveChangeProposalSchema.parse({
     eventId: event.id,
     tripId,
@@ -474,7 +610,7 @@ export async function confirmChange(
   }
   const stored = JSON.parse(record.proposalJson) as {
     event: ChangeEvent;
-    proposal: unknown;
+    proposal: LiveChangeProposal;
   };
 
   if (!stored.event.impactedMemberIds.includes(context.member.id)) {
@@ -482,6 +618,17 @@ export async function confirmChange(
       403,
       "FORBIDDEN",
       "该成员不在变更影响范围内",
+    );
+  }
+  const selectedOption = stored.proposal.options.find(
+    (option) => option.id === input.optionId,
+  );
+  if (!selectedOption) {
+    throw new MockServiceError(
+      404,
+      "CHANGE_OPTION_NOT_FOUND",
+      "找不到要确认的变更方案",
+      "optionId",
     );
   }
 
@@ -496,10 +643,12 @@ export async function confirmChange(
       tripId,
       changeId,
       memberId: context.member.id,
+      optionId: selectedOption.id,
       decision: input.decision,
       comment: input.comment,
     },
     update: {
+      optionId: selectedOption.id,
       decision: input.decision,
       comment: input.comment,
     },
@@ -509,24 +658,33 @@ export async function confirmChange(
     where: { changeId },
   });
   const declined = confirmations.some((item) => item.decision === "decline");
-  const accepted = new Set(
-    confirmations
-      .filter((item) => item.decision === "accept")
-      .map((item) => item.memberId),
-  );
+  const confirmedOption = stored.proposal.options.find((option) => {
+    const acceptedForOption = new Set(
+      confirmations
+        .filter(
+          (item) =>
+            item.decision === "accept" && item.optionId === option.id,
+        )
+        .map((item) => item.memberId),
+    );
+    return stored.event.impactedMemberIds.every((memberId) =>
+      acceptedForOption.has(memberId),
+    );
+  });
   const status = declined
     ? "declined"
-    : stored.event.impactedMemberIds.every((memberId) =>
-          accepted.has(memberId),
-        )
+    : confirmedOption
       ? "confirmed"
-      : accepted.size > 0
+      : confirmations.some((item) => item.decision === "accept")
         ? "partially_confirmed"
         : "pending";
 
   await prisma.changeEventRecord.update({
     where: { id: changeId },
-    data: { status },
+    data: {
+      status,
+      selectedOptionId: confirmedOption?.id ?? null,
+    },
   });
 
   return toChangeView(await loadChange(changeId, tripId));
@@ -565,7 +723,11 @@ export async function publishChange(params: {
   });
   const accepted = new Set(
     confirmations
-      .filter((item) => item.decision === "accept")
+      .filter(
+        (item) =>
+          item.decision === "accept" &&
+          item.optionId === record.selectedOptionId,
+      )
       .map((item) => item.memberId),
   );
   if (
@@ -591,6 +753,14 @@ export async function publishChange(params: {
       409,
       "CHANGE_NOT_CONFIRMED",
       "只有已确认的变更可以发布",
+    );
+  }
+  if (record.selectedOptionId !== params.input.optionId) {
+    throw new MockServiceError(
+      409,
+      "CHANGE_OPTION_NOT_CONFIRMED",
+      "发布选项与受影响成员确认的选项不一致",
+      "optionId",
     );
   }
   const option = stored.proposal.options.find(
@@ -637,12 +807,33 @@ export async function publishChange(params: {
     if (!trip) {
       throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
     }
-    if (trip.currentVersion !== params.input.baseVersion) {
+    if (
+      trip.currentVersion !== params.input.baseVersion ||
+      currentChange.baseVersion !== trip.currentVersion
+    ) {
       throw new MockServiceError(
         409,
         "VERSION_CONFLICT",
         "方案已被更新，请加载最新版本后重试",
         "baseVersion",
+      );
+    }
+
+    const blockingConfirmations =
+      await tx.conflictConfirmation.findMany({
+        where: { tripId: params.tripId },
+      });
+    const unresolvedBlockingConflictIds =
+      getUnresolvedBlockingConflictIds(
+        trip.workspaceJson,
+        blockingConfirmations,
+      );
+    if (unresolvedBlockingConflictIds.length > 0) {
+      throw new MockServiceError(
+        409,
+        "UNRESOLVED_BLOCKING_CONFLICT",
+        `仍有未解决的阻塞冲突：${unresolvedBlockingConflictIds.join(", ")}`,
+        "conflicts",
       );
     }
 
@@ -673,11 +864,47 @@ export async function publishChange(params: {
     }));
     const nextStatus =
       trip.status === "traveling" ? "traveling" : "confirmed";
+    const timeConflicts = validateOptionTimeConflicts(
+      basePlan,
+      stored.event,
+      option,
+    );
+    if (timeConflicts.length > 0) {
+      throw new MockServiceError(
+        409,
+        "CHANGE_TIME_CONFLICT",
+        timeConflicts.join("; "),
+        "optionId",
+      );
+    }
+
+    const persistedCostRows = await tx.costItem.findMany({
+      where: { tripId: params.tripId },
+    });
+    const costItemsById = new Map(
+      basePlan.costItems.map((cost) => [cost.id, cost]),
+    );
+    for (const cost of persistedCostRows) {
+      costItemsById.set(cost.id, {
+        id: cost.id,
+        title: cost.title,
+        amountCents: cost.amountCents,
+        scope: cost.scope as TripPlan["costItems"][number]["scope"],
+        participantIds: JSON.parse(cost.participantIdsJson) as string[],
+        ...(cost.payerId ? { payerId: cost.payerId } : {}),
+        source:
+          cost.source as TripPlan["costItems"][number]["source"],
+      });
+    }
+    const planForApply: TripPlan = {
+      ...basePlan,
+      costItems: Array.from(costItemsById.values()),
+    };
 
     let updatedPlan: TripPlan;
     try {
       updatedPlan = applyApprovedLiveChangeOption({
-        basePlan,
+        basePlan: planForApply,
         members,
         event: stored.event,
         option,
@@ -717,6 +944,33 @@ export async function publishChange(params: {
         publishedAt,
       },
     });
+    for (const cost of option.incrementalCostItems) {
+      await tx.costItem.upsert({
+        where: { id: cost.id },
+        create: {
+          id: cost.id,
+          tripId: params.tripId,
+          title: cost.title,
+          category: "change",
+          amountCents: cost.amountCents,
+          scope: cost.scope,
+          participantIdsJson: JSON.stringify(cost.participantIds),
+          payerId: cost.payerId ?? null,
+          source: cost.source,
+          status: "estimated",
+        },
+        update: {
+          title: cost.title,
+          category: "change",
+          amountCents: cost.amountCents,
+          scope: cost.scope,
+          participantIdsJson: JSON.stringify(cost.participantIds),
+          payerId: cost.payerId ?? null,
+          source: cost.source,
+          status: "estimated",
+        },
+      });
+    }
     await tx.trip.update({
       where: { id: params.tripId },
       data: {

@@ -70,6 +70,15 @@ describe("B-006 travel and ride providers", () => {
           vehicleType: string;
           maxPassengers: number;
         }>;
+        optionDetails: Array<{
+          quoteId: string;
+          perPersonEstimatedCents: number;
+          assignments: Array<{
+            label: string;
+            passengerIds: string[];
+            estimatedPriceCents: number;
+          }>;
+        }>;
         excludedOptions: Array<{ vehicleType: string; reason: string }>;
       };
     };
@@ -84,6 +93,20 @@ describe("B-006 travel and ride providers", () => {
         expect.objectContaining({ vehicleType: "普通五座车" }),
       ]),
     );
+    const twoCars = payload.data.optionDetails.find(
+      (detail) =>
+        payload.data.quotes.find(
+          (quote) => quote.quoteId === detail.quoteId,
+        )?.vehicleType === "两辆标准轿车组合",
+    );
+    expect(twoCars?.assignments).toHaveLength(2);
+    expect(twoCars?.assignments.map((item) => item.passengerIds.length)).toEqual([
+      4, 1,
+    ]);
+    expect(twoCars?.assignments.every((item) => item.estimatedPriceCents > 0)).toBe(
+      true,
+    );
+    expect(twoCars?.perPersonEstimatedCents).toBeGreaterThan(0);
   });
 
   it("creates a ride draft and requires a single-use user confirmation", async () => {
@@ -121,7 +144,12 @@ describe("B-006 travel and ride providers", () => {
     );
     const draftPayload = (await draftResponse.json()) as {
       data: {
-        order: { orderId: string; status: string };
+        order: {
+          orderId: string;
+          status: string;
+          userConfirmedPriceCents: number | null;
+          confirmedAt?: string;
+        };
         confirmationToken: string;
         dispatchPerformed: boolean;
       };
@@ -144,12 +172,25 @@ describe("B-006 travel and ride providers", () => {
       tripContext,
     );
     const confirmPayload = (await confirmResponse.json()) as {
-      data: { confirmationAccepted: boolean; dispatchPerformed: boolean };
+      data: {
+        confirmationAccepted: boolean;
+        dispatchPerformed: boolean;
+        order: {
+          status: string;
+          userConfirmedPriceCents: number | null;
+          confirmedAt?: string;
+        };
+      };
     };
 
     expect(confirmResponse.status).toBe(200);
     expect(confirmPayload.data.confirmationAccepted).toBe(true);
     expect(confirmPayload.data.dispatchPerformed).toBe(false);
+    expect(confirmPayload.data.order.status).toBe("matching");
+    expect(confirmPayload.data.order.userConfirmedPriceCents).toBe(
+      quote.estimatedPriceCents,
+    );
+    expect(confirmPayload.data.order.confirmedAt).toBeTruthy();
 
     const replayResponse = await confirmRideRoute(
       request(
@@ -193,5 +234,93 @@ describe("B-006 travel and ride providers", () => {
       ]),
     );
     expect(payload.data.excludedOptions).toHaveLength(0);
+  });
+
+  it("filters vehicles that cannot hold seven or nine passengers", async () => {
+    for (const [passengerCount, expectedVehicles, excludedVehicles] of [
+      [7, ["两辆标准轿车组合", "公共交通组合"], ["普通五座车", "七座商务车"]],
+      [9, ["公共交通组合"], ["普通五座车", "七座商务车", "两辆标准轿车组合"]],
+    ] as const) {
+      const response = await quoteRideRoute(
+        request(`/api/trips/${DEMO_TRIP_ID}/rides/quote`, {
+          origin: "酒店",
+          destination: "景点",
+          passengerCount,
+          departAt: "2026-12-05T18:20:00+08:00",
+        }),
+        tripContext,
+      );
+      const payload = (await response.json()) as {
+        data: {
+          quotes: Array<{ vehicleType: string; maxPassengers: number }>;
+          excludedOptions: Array<{ vehicleType: string }>;
+        };
+      };
+
+      expect(response.status).toBe(200);
+      expect(payload.data.quotes.map((quote) => quote.vehicleType)).toEqual(
+        expectedVehicles,
+      );
+      expect(
+        payload.data.quotes.every(
+          (quote) => quote.maxPassengers >= passengerCount,
+        ),
+      ).toBe(true);
+      expect(
+        payload.data.excludedOptions.map((item) => item.vehicleType),
+      ).toEqual(excludedVehicles);
+    }
+  });
+
+  it("validates ride passenger identity and capacity errors", async () => {
+    const quoteResponse = await quoteRideRoute(
+      request(`/api/trips/${DEMO_TRIP_ID}/rides/quote`, {
+        origin: "酒店",
+        destination: "景点",
+        passengerCount: 5,
+        departAt: "2026-12-05T18:20:00+08:00",
+      }),
+      tripContext,
+    );
+    const quotePayload = (await quoteResponse.json()) as {
+      data: { quotes: Array<{ quoteId: string }> };
+    };
+    const quoteId = quotePayload.data.quotes[0].quoteId;
+
+    const wrongMemberResponse = await createRideDraftRoute(
+      request(
+        `/api/trips/${DEMO_TRIP_ID}/rides/order-draft`,
+        {
+          quoteId,
+          passengerIds: [
+            "member-a",
+            "member-c",
+            "member-d",
+            "member-e",
+          ],
+        },
+        "member-b",
+      ),
+      tripContext,
+    );
+    expect(wrongMemberResponse.status).toBe(403);
+
+    const duplicateResponse = await createRideDraftRoute(
+      request(`/api/trips/${DEMO_TRIP_ID}/rides/order-draft`, {
+        quoteId,
+        passengerIds: ["member-a", "member-a"],
+      }),
+      tripContext,
+    );
+    expect(duplicateResponse.status).toBe(400);
+
+    const unknownResponse = await createRideDraftRoute(
+      request(`/api/trips/${DEMO_TRIP_ID}/rides/order-draft`, {
+        quoteId,
+        passengerIds: ["member-a", "unknown-member"],
+      }),
+      tripContext,
+    );
+    expect(unknownResponse.status).toBe(400);
   });
 });

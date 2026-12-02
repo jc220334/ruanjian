@@ -14,6 +14,10 @@ function run(command, args) {
 run(process.execPath, ["scripts/ensure-sqlite.mjs"]);
 run(process.execPath, [
   "node_modules/prisma/build/index.js",
+  "generate",
+]);
+run(process.execPath, [
+  "node_modules/prisma/build/index.js",
   "db",
   "push",
   "--skip-generate",

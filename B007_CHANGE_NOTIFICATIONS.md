@@ -80,10 +80,13 @@ POST /api/trips/{tripId}/changes/{changeId}/confirm
 
 ```json
 {
+  "optionId": "change-option-indoor",
   "decision": "accept",
   "comment": "同意室内备选"
 }
 ```
+
+确认必须绑定具体`optionId`。只有所有受影响成员对同一选项接受后，变更才进入`confirmed`。
 
 状态：
 
@@ -161,8 +164,12 @@ POST /api/trips/{tripId}/notifications/{notificationId}/read
 - `impactedSegmentIds`和`impactedBranchIds`必须真实存在于当前方案；
 - `impactedMemberIds`必须属于当前旅行并去重；
 - 受影响成员必须覆盖受影响行程段和分支的全部参与人；
+- 已完成旅行不能创建变更；
+- `occurredAt`必须包含合法时区偏移；
+- 顺延等变更不得与受影响成员的返程分支时间重叠；
 - 未受影响的共同行程保持不变；
 - 新增费用只归属受影响成员；
+- 发布产生的新增费用同时写入`PlanVersion`快照和费用账本；
 - 个人预算超支时拒绝发布；
 - 阻塞冲突或未确认状态拒绝发布。
 

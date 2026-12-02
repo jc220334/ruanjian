@@ -1,4 +1,4 @@
-# API 契约 v0.3
+# API 契约 v0.5
 
 > 状态：C 第一阶段Mock接口已可实现
 >
@@ -1317,7 +1317,8 @@ X-Demo-Member-Id: member-a
 
 ## 17. 版本管理
 
-- 当前版本：`v0.3`
+- 当前版本：`v0.5`
+- 兼容基线：v0.3四页面字段保持向后兼容
 - 稳定业务规则：A确认内容及本文标注的稳定字段
 - 已实现Mock能力：固定五人数据、七个业务接口、权限和冲突确认
 - 待确认能力：见第15.2节
@@ -1343,3 +1344,79 @@ curl http://localhost:3000/api/trips/demo-five-person/final
 Invoke-RestMethod `
   -Uri "http://localhost:3000/api/trips/demo-five-person/plans"
 ```
+
+## 19. v0.5扩展接口
+
+### 19.1 费用账本
+
+```text
+GET    /api/trips/{tripId}/costs
+POST   /api/trips/{tripId}/costs
+PATCH  /api/trips/{tripId}/costs/{costId}
+DELETE /api/trips/{tripId}/costs/{costId}
+```
+
+详见[B005_COST_LEDGER.md](B005_COST_LEDGER.md)。
+
+### 19.2 交通与打车
+
+```text
+POST /api/trips/{tripId}/transport/search
+POST /api/trips/{tripId}/rides/quote
+POST /api/trips/{tripId}/rides/order-draft
+POST /api/trips/{tripId}/rides/order-confirm
+```
+
+交通查询请求：
+
+```json
+{
+  "origin": "北京",
+  "destination": "青岛",
+  "departDate": "2026-12-05",
+  "returnDate": "2026-12-06",
+  "passengers": 5,
+  "mode": "all"
+}
+```
+
+打车查询请求：
+
+```json
+{
+  "origin": "酒店",
+  "destination": "景点",
+  "passengerCount": 5,
+  "departAt": "2026-12-05T18:20:00+08:00"
+}
+```
+
+响应中的`excludedOptions`说明哪些车型因容量不足被排除，`optionDetails`提供分车列表和每人费用。
+
+确认叫车前必须使用`order-draft`返回的一次性令牌，并提交：
+
+```json
+{
+  "draftId": "ride-order-id",
+  "userConfirmationToken": "signed-token",
+  "confirmedPriceCents": 7200
+}
+```
+
+详见[B006_TRAVEL_ADAPTERS.md](B006_TRAVEL_ADAPTERS.md)。
+
+### 19.3 旅行变更与通知
+
+```text
+GET  /api/trips/{tripId}/changes
+POST /api/trips/{tripId}/changes
+GET  /api/trips/{tripId}/changes/{changeId}
+POST /api/trips/{tripId}/changes/{changeId}/confirm
+POST /api/trips/{tripId}/changes/{changeId}/publish
+GET  /api/trips/{tripId}/notifications
+POST /api/trips/{tripId}/notifications/{notificationId}/read
+```
+
+变更确认必须绑定具体`optionId`。已发布变更、未解决阻塞冲突、过期基准版本和与返程分支冲突的变更都不能发布。
+
+详见[B007_CHANGE_NOTIFICATIONS.md](B007_CHANGE_NOTIFICATIONS.md)。
