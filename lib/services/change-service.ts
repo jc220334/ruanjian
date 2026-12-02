@@ -1,0 +1,704 @@
+import { z } from "zod";
+
+import {
+  applyApprovedLiveChangeOption,
+  ChangeEventSchema,
+  getUrgencyResponsePolicy,
+  LiveChangeProposalSchema,
+  TripPlanSchema,
+  type ChangeEvent,
+  type LiveChangeProposal,
+  type LiveChangeOption,
+  type Member as ContractMember,
+  type TripPlan,
+} from "@/ai";
+import { prisma } from "@/lib/db";
+import { getActiveMemberContext } from "@/lib/db-services/member-service";
+import { MockServiceError } from "@/lib/mock-services/errors";
+import type {
+  AppNotification,
+  ChangeRecordView,
+  FinalTripPlan,
+} from "@/types/trip";
+
+export const createChangeSchema = z.object({
+  type: z.enum([
+    "weather_rain",
+    "transport_delay",
+    "attraction_closed",
+    "booking_canceled",
+    "member_delay",
+    "safety_alert",
+  ]),
+  urgency: z.enum([
+    "hours_away",
+    "within_2h",
+    "within_15m",
+    "safety_critical",
+  ]),
+  title: z.string().trim().min(1),
+  description: z.string().trim().min(1),
+  occurredAt: z.string().refine((value) => !Number.isNaN(Date.parse(value))),
+  impactedSegmentIds: z.array(z.string()).optional(),
+  impactedBranchIds: z.array(z.string()).optional(),
+  impactedMemberIds: z.array(z.string()).optional(),
+});
+
+export const confirmChangeSchema = z.object({
+  decision: z.enum(["accept", "decline"]),
+  comment: z.string().trim().optional(),
+});
+
+export const publishChangeSchema = z.object({
+  optionId: z.string().trim().min(1),
+  baseVersion: z.number().int().positive(),
+  userConfirmed: z.boolean(),
+});
+
+function parseJson<T>(value: string, label: string): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    throw new MockServiceError(500, "INTERNAL_ERROR", `${label}数据损坏`);
+  }
+}
+
+function toIso(date: Date): string {
+  return date.toISOString();
+}
+
+function shiftIsoTime(value: string, minutes: number): string {
+  return toIso(new Date(Date.parse(value) + minutes * 60_000));
+}
+
+function requireDatabaseMode() {
+  if (process.env.TRIP_DATA_MODE !== "db") {
+    throw new MockServiceError(
+      503,
+      "DATABASE_MODE_REQUIRED",
+      "旅行变更需要TRIP_DATA_MODE=db",
+    );
+  }
+}
+
+function buildEvent(params: {
+  input: z.infer<typeof createChangeSchema>;
+  tripId: string;
+  planId: string;
+  planVersion: number;
+  basePlan: TripPlan;
+}): ChangeEvent {
+  const segment =
+    (params.input.impactedSegmentIds?.[0]
+      ? params.basePlan.sharedSegments.find(
+          (item) => item.id === params.input.impactedSegmentIds?.[0],
+        )
+      : undefined) ?? params.basePlan.sharedSegments.at(-1);
+
+  if (!segment) {
+    throw new MockServiceError(
+      409,
+      "PLAN_NOT_SELECTED",
+      "当前方案没有可调整的行程段",
+    );
+  }
+
+  return ChangeEventSchema.parse({
+    id: `change-${crypto.randomUUID()}`,
+    tripId: params.tripId,
+    planId: params.planId,
+    planVersion: params.planVersion,
+    type: params.input.type,
+    urgency: params.input.urgency,
+    title: params.input.title,
+    description: params.input.description,
+    occurredAt: params.input.occurredAt,
+    impactedSegmentIds:
+      params.input.impactedSegmentIds?.length
+        ? params.input.impactedSegmentIds
+        : [segment.id],
+    impactedBranchIds: params.input.impactedBranchIds ?? [],
+    impactedMemberIds:
+      params.input.impactedMemberIds?.length
+        ? params.input.impactedMemberIds
+        : segment.participantIds,
+    requiresSafetyNotice: getUrgencyResponsePolicy(
+      params.input.urgency,
+    ).requiresSafetyBanner,
+    source: "mock",
+  });
+}
+
+function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
+  const segment =
+    basePlan.sharedSegments.find((item) =>
+      event.impactedSegmentIds.includes(item.id),
+    ) ?? basePlan.sharedSegments[0];
+  const common = {
+    impactedSegmentIds: [segment.id],
+    updatedBranches: [],
+    rideComparisons: [],
+    notifyMemberIds: event.impactedMemberIds,
+    requiresUserConfirmation: true as const,
+    confidence: "mock" as const,
+  };
+
+  const indoor: LiveChangeOption = {
+    id: "change-option-indoor",
+    title: "改到室内备选",
+    summary: "保留原时间，改到附近室内活动点。",
+    ...common,
+    updatedSegments: [
+      {
+        ...segment,
+        title: `${segment.title}（室内备选）`,
+        location: `${segment.location}附近室内活动点`,
+      },
+    ],
+    incrementalCostItems: [
+      {
+        id: `cost-${event.id}-indoor`,
+        title: "室内活动增项",
+        amountCents: 12000,
+        scope: "branch",
+        participantIds: event.impactedMemberIds,
+        source: "mock",
+      },
+    ],
+    incrementalTasks: [
+      {
+        id: `task-${event.id}-indoor`,
+        title: "确认室内活动入场",
+        ownerMemberId: event.impactedMemberIds[0],
+        dueAt: shiftIsoTime(event.occurredAt, 30),
+        status: "todo",
+      },
+    ],
+  };
+
+  const delay: LiveChangeOption = {
+    id: "change-option-delay",
+    title: "保留安排并顺延30分钟",
+    summary: "维持原计划，等待天气或交通条件改善。",
+    ...common,
+    updatedSegments: [
+      {
+        ...segment,
+        startAt: shiftIsoTime(segment.startAt, 30),
+        endAt: shiftIsoTime(segment.endAt, 30),
+      },
+    ],
+    incrementalCostItems: [],
+    incrementalTasks: [],
+  };
+
+  const policy = getUrgencyResponsePolicy(event.urgency);
+  return [indoor, delay].slice(0, policy.maxOptions);
+}
+
+function toChangeView(record: {
+  id: string;
+  tripId: string;
+  planId: string;
+  baseVersion: number;
+  proposalJson: string;
+  status: string;
+  selectedOptionId: string | null;
+  publishedVersion: number | null;
+  createdByMemberId: string;
+  createdAt: Date;
+  updatedAt: Date;
+  confirmations: Array<{
+    memberId: string;
+    decision: string;
+    comment: string | null;
+    updatedAt: Date;
+  }>;
+}): ChangeRecordView {
+  const stored = parseJson<{
+    event: ChangeEvent;
+    proposal: LiveChangeProposal;
+  }>(record.proposalJson, "变更方案");
+  const proposal = LiveChangeProposalSchema.parse(stored.proposal);
+  const event = ChangeEventSchema.parse(stored.event);
+
+  return {
+    id: record.id,
+    tripId: record.tripId,
+    planId: record.planId,
+    baseVersion: record.baseVersion,
+    event,
+    proposal,
+    status: record.status as ChangeRecordView["status"],
+    selectedOptionId: record.selectedOptionId,
+    publishedVersion: record.publishedVersion,
+    createdByMemberId: record.createdByMemberId,
+    confirmations: record.confirmations.map((item) => ({
+      memberId: item.memberId,
+      decision: item.decision as "accept" | "decline",
+      comment: item.comment,
+      updatedAt: item.updatedAt.toISOString(),
+    })),
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+async function loadChange(changeId: string, tripId: string) {
+  const record = await prisma.changeEventRecord.findFirst({
+    where: { id: changeId, tripId },
+    include: { confirmations: true },
+  });
+  if (!record) {
+    throw new MockServiceError(
+      404,
+      "CHANGE_NOT_FOUND",
+      "找不到该变更事件",
+    );
+  }
+  return record;
+}
+
+export async function createChange(
+  request: Request,
+  tripId: string,
+  rawInput: z.infer<typeof createChangeSchema>,
+): Promise<ChangeRecordView> {
+  requireDatabaseMode();
+  const context = await getActiveMemberContext(request, tripId);
+  const trip = await prisma.trip.findUnique({
+    where: { id: tripId },
+    include: { members: true },
+  });
+  if (!trip) {
+    throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
+  }
+  if (!trip.currentPlanId || trip.currentVersion === 0) {
+    throw new MockServiceError(
+      409,
+      "PLAN_NOT_SELECTED",
+      "请先发布旅行方案",
+    );
+  }
+  const version = await prisma.planVersion.findUnique({
+    where: {
+      tripId_version: {
+        tripId,
+        version: trip.currentVersion,
+      },
+    },
+  });
+  if (!version) {
+    throw new MockServiceError(
+      404,
+      "PLAN_NOT_FOUND",
+      "找不到当前方案版本",
+    );
+  }
+  const basePlan = TripPlanSchema.parse(
+    parseJson(version.snapshotJson, "当前方案"),
+  );
+  const event = buildEvent({
+    input: rawInput,
+    tripId,
+    planId: trip.currentPlanId,
+    planVersion: trip.currentVersion,
+    basePlan,
+  });
+  const options = buildOptions(event, basePlan);
+  const proposal = LiveChangeProposalSchema.parse({
+    eventId: event.id,
+    tripId,
+    basePlanVersion: trip.currentVersion,
+    proposedVersion: trip.currentVersion + 1,
+    urgency: event.urgency,
+    ...(getUrgencyResponsePolicy(event.urgency).requiresSafetyBanner
+      ? { safetyNotice: "请先确认集合点和现场安全，再执行调整。" }
+      : {}),
+    options,
+    dataConfidence: "mock",
+  });
+
+  const record = await prisma.$transaction(async (tx) => {
+    const created = await tx.changeEventRecord.create({
+      data: {
+        tripId,
+        planId: trip.currentPlanId!,
+        baseVersion: trip.currentVersion,
+        type: event.type,
+        urgency: event.urgency,
+        title: event.title,
+        description: event.description,
+        occurredAt: new Date(event.occurredAt),
+        impactedSegmentIdsJson: JSON.stringify(event.impactedSegmentIds),
+        impactedBranchIdsJson: JSON.stringify(event.impactedBranchIds),
+        impactedMemberIdsJson: JSON.stringify(event.impactedMemberIds),
+        proposalJson: JSON.stringify({
+          event,
+          proposal,
+        }),
+        createdByMemberId: context.member.id,
+      },
+      include: { confirmations: true },
+    });
+
+    await tx.notification.createMany({
+      data: event.impactedMemberIds.map((memberId) => ({
+        tripId,
+        memberId,
+        changeId: created.id,
+        kind: "change_proposed",
+        title: "旅行计划发生变化",
+        message: `${event.title}，请查看替代方案并确认。`,
+      })),
+    });
+
+    return created;
+  });
+
+  return toChangeView(record);
+}
+
+export async function listChanges(request: Request, tripId: string) {
+  requireDatabaseMode();
+  await getActiveMemberContext(request, tripId);
+  const records = await prisma.changeEventRecord.findMany({
+    where: { tripId },
+    include: { confirmations: true },
+    orderBy: { createdAt: "desc" },
+  });
+  return records.map(toChangeView);
+}
+
+export async function getChange(
+  request: Request,
+  tripId: string,
+  changeId: string,
+) {
+  requireDatabaseMode();
+  await getActiveMemberContext(request, tripId);
+  return toChangeView(await loadChange(changeId, tripId));
+}
+
+export async function confirmChange(
+  request: Request,
+  tripId: string,
+  changeId: string,
+  input: z.infer<typeof confirmChangeSchema>,
+) {
+  requireDatabaseMode();
+  const context = await getActiveMemberContext(request, tripId);
+  const record = await loadChange(changeId, tripId);
+  const stored = JSON.parse(record.proposalJson) as {
+    event: ChangeEvent;
+    proposal: unknown;
+  };
+
+  if (!stored.event.impactedMemberIds.includes(context.member.id)) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "该成员不在变更影响范围内",
+    );
+  }
+
+  await prisma.changeConfirmation.upsert({
+    where: {
+      changeId_memberId: {
+        changeId,
+        memberId: context.member.id,
+      },
+    },
+    create: {
+      tripId,
+      changeId,
+      memberId: context.member.id,
+      decision: input.decision,
+      comment: input.comment,
+    },
+    update: {
+      decision: input.decision,
+      comment: input.comment,
+    },
+  });
+
+  const confirmations = await prisma.changeConfirmation.findMany({
+    where: { changeId },
+  });
+  const declined = confirmations.some((item) => item.decision === "decline");
+  const accepted = new Set(
+    confirmations
+      .filter((item) => item.decision === "accept")
+      .map((item) => item.memberId),
+  );
+  const status = declined
+    ? "declined"
+    : stored.event.impactedMemberIds.every((memberId) =>
+          accepted.has(memberId),
+        )
+      ? "confirmed"
+      : accepted.size > 0
+        ? "partially_confirmed"
+        : "pending";
+
+  await prisma.changeEventRecord.update({
+    where: { id: changeId },
+    data: { status },
+  });
+
+  return toChangeView(await loadChange(changeId, tripId));
+}
+
+export async function publishChange(params: {
+  request: Request;
+  tripId: string;
+  changeId: string;
+  input: z.infer<typeof publishChangeSchema>;
+}) {
+  requireDatabaseMode();
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以发布变更版本",
+    );
+  }
+  if (!params.input.userConfirmed) {
+    throw new MockServiceError(
+      400,
+      "USER_CONFIRMATION_REQUIRED",
+      "发布变更前必须明确确认",
+    );
+  }
+
+  const record = await loadChange(params.changeId, params.tripId);
+  const stored = JSON.parse(record.proposalJson) as {
+    event: ChangeEvent;
+    proposal: ReturnType<typeof LiveChangeProposalSchema.parse>;
+  };
+  const confirmations = await prisma.changeConfirmation.findMany({
+    where: { changeId: params.changeId },
+  });
+  const accepted = new Set(
+    confirmations
+      .filter((item) => item.decision === "accept")
+      .map((item) => item.memberId),
+  );
+  if (
+    !stored.event.impactedMemberIds.every((memberId) =>
+      accepted.has(memberId),
+    )
+  ) {
+    throw new MockServiceError(
+      409,
+      "CHANGE_NOT_CONFIRMED",
+      "受影响成员尚未全部确认变更",
+    );
+  }
+  if (record.status !== "published" && record.status !== "confirmed") {
+    throw new MockServiceError(
+      409,
+      "CHANGE_NOT_CONFIRMED",
+      "变更尚未达到可发布状态",
+    );
+  }
+
+  const trip = await prisma.trip.findUnique({
+    where: { id: params.tripId },
+    include: { members: true },
+  });
+  if (!trip) {
+    throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
+  }
+  if (trip.currentVersion !== params.input.baseVersion) {
+    throw new MockServiceError(
+      409,
+      "VERSION_CONFLICT",
+      "方案已被更新，请加载最新版本后重试",
+      "baseVersion",
+    );
+  }
+
+  const version = await prisma.planVersion.findUnique({
+    where: {
+      tripId_version: {
+        tripId: params.tripId,
+        version: trip.currentVersion,
+      },
+    },
+  });
+  if (!version) {
+    throw new MockServiceError(
+      404,
+      "PLAN_NOT_FOUND",
+      "找不到当前方案版本",
+    );
+  }
+  const option = stored.proposal.options.find(
+    (item) => item.id === params.input.optionId,
+  );
+  if (!option) {
+    throw new MockServiceError(
+      404,
+      "CHANGE_OPTION_NOT_FOUND",
+      "找不到所选变更方案",
+    );
+  }
+  const basePlan = TripPlanSchema.parse(
+    JSON.parse(version.snapshotJson),
+  );
+  const members: ContractMember[] = trip.members.map((member) => ({
+    id: member.id,
+    name: member.name,
+    role: member.role === "organizer" ? "organizer" : "member",
+    maxBudgetCents: member.maxBudget,
+  }));
+
+  let updatedPlan: TripPlan;
+  try {
+    updatedPlan = applyApprovedLiveChangeOption({
+      basePlan,
+      members,
+      event: stored.event,
+      option,
+      userConfirmed: true,
+      tripStatus: trip.status as TripPlan["status"],
+      nextStatus: "confirmed",
+      failOnBudgetOverrun: true,
+    });
+  } catch (error) {
+    throw new MockServiceError(
+      409,
+      "CHANGE_NOT_APPLICABLE",
+      error instanceof Error ? error.message : "变更无法应用",
+    );
+  }
+
+  const publishedAt = new Date();
+  const newVersion = trip.currentVersion + 1;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.planVersion.updateMany({
+      where: { tripId: params.tripId, status: "published" },
+      data: { status: "superseded" },
+    });
+    await tx.planVersion.create({
+      data: {
+        tripId: params.tripId,
+        planId: record.planId,
+        version: newVersion,
+        status: "published",
+        snapshotJson: JSON.stringify({
+          ...updatedPlan,
+          status: "confirmed",
+          version: newVersion,
+          isDemo: false,
+        } satisfies FinalTripPlan),
+        publishedByMemberId: context.member.id,
+        publishedAt,
+      },
+    });
+    await tx.trip.update({
+      where: { id: params.tripId },
+      data: {
+        currentVersion: newVersion,
+        currentPlanId: record.planId,
+        publishedByMemberId: context.member.id,
+        publishedAt,
+        status: "confirmed",
+      },
+    });
+    await tx.changeEventRecord.update({
+      where: { id: params.changeId },
+      data: {
+        status: "published",
+        selectedOptionId: option.id,
+        publishedVersion: newVersion,
+      },
+    });
+    await tx.notification.createMany({
+      data: stored.event.impactedMemberIds.map((memberId) => ({
+        tripId: params.tripId,
+        memberId,
+        changeId: params.changeId,
+        kind: "change_published",
+        title: "旅行变更已发布",
+        message: `${option.title}，当前方案已更新到v${newVersion}。`,
+      })),
+    });
+  });
+
+  return {
+    change: toChangeView(await loadChange(params.changeId, params.tripId)),
+    plan: updatedPlan,
+    newVersion,
+  };
+}
+
+export async function listNotifications(
+  request: Request,
+  tripId: string,
+): Promise<AppNotification[]> {
+  requireDatabaseMode();
+  const context = await getActiveMemberContext(request, tripId);
+  const rows = await prisma.notification.findMany({
+    where: {
+      tripId,
+      memberId: context.member.id,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    tripId: row.tripId,
+    memberId: row.memberId,
+    changeId: row.changeId,
+    kind: row.kind,
+    title: row.title,
+    message: row.message,
+    readAt: row.readAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  }));
+}
+
+export async function markNotificationRead(
+  request: Request,
+  tripId: string,
+  notificationId: string,
+): Promise<AppNotification> {
+  requireDatabaseMode();
+  const context = await getActiveMemberContext(request, tripId);
+  const result = await prisma.notification.updateMany({
+    where: {
+      id: notificationId,
+      tripId,
+      memberId: context.member.id,
+    },
+    data: { readAt: new Date() },
+  });
+  if (result.count === 0) {
+    throw new MockServiceError(
+      404,
+      "NOTIFICATION_NOT_FOUND",
+      "找不到该通知",
+    );
+  }
+  const row = await prisma.notification.findUnique({
+    where: { id: notificationId },
+  });
+  if (!row) {
+    throw new MockServiceError(404, "NOTIFICATION_NOT_FOUND", "找不到该通知");
+  }
+  return {
+    id: row.id,
+    tripId: row.tripId,
+    memberId: row.memberId,
+    changeId: row.changeId,
+    kind: row.kind,
+    title: row.title,
+    message: row.message,
+    readAt: row.readAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}

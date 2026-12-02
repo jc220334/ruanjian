@@ -1,3 +1,8 @@
+import type {
+  ChangeEvent,
+  LiveChangeProposal,
+} from "@/ai";
+
 export const tripStatuses = [
   "draft",
   "collecting",
@@ -217,7 +222,13 @@ export type TravelSegment = {
   title: string;
   location: string;
   participantIds: string[];
-  status: "planned" | "confirmed" | "completed" | "canceled";
+  status:
+    | "planned"
+    | "confirmed"
+    | "completed"
+    | "canceled"
+    | "delayed"
+    | "replaced";
 };
 
 export type TravelBranch = {
@@ -233,7 +244,13 @@ export type TravelBranch = {
   startAt: string;
   endAt: string;
   detail: string;
-  status: "planned" | "confirmed" | "completed" | "canceled";
+  status:
+    | "planned"
+    | "confirmed"
+    | "completed"
+    | "canceled"
+    | "delayed"
+    | "replaced";
 };
 
 export type CostItem = {
@@ -292,6 +309,51 @@ export type UpdateCostInput = Partial<CreateCostInput>;
 export type CostMutationResult = {
   item: CostItem;
   ledger: CostLedgerResponse;
+};
+
+export const changeStatuses = [
+  "pending",
+  "partially_confirmed",
+  "confirmed",
+  "declined",
+  "published",
+] as const;
+
+export type ChangeStatus = (typeof changeStatuses)[number];
+
+export type ChangeConfirmationView = {
+  memberId: string;
+  decision: "accept" | "decline";
+  comment: string | null;
+  updatedAt: string;
+};
+
+export type ChangeRecordView = {
+  id: string;
+  tripId: string;
+  planId: string;
+  baseVersion: number;
+  event: ChangeEvent;
+  proposal: LiveChangeProposal;
+  status: ChangeStatus;
+  selectedOptionId: string | null;
+  publishedVersion: number | null;
+  createdByMemberId: string;
+  confirmations: ChangeConfirmationView[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AppNotification = {
+  id: string;
+  tripId: string;
+  memberId: string;
+  changeId: string | null;
+  kind: string;
+  title: string;
+  message: string;
+  readAt: string | null;
+  createdAt: string;
 };
 
 export type FinalTripPlan = {

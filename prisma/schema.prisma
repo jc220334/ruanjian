@@ -30,6 +30,9 @@ model Trip {
   versions              PlanVersion[]
   confirmations         ConflictConfirmation[]
   costItems             CostItem[]
+  changes               ChangeEventRecord[]
+  notifications         Notification[]
+  changeConfirmations   ChangeConfirmation[]
 
   @@index([createdAt])
 }
@@ -142,4 +145,62 @@ model CostItem {
 
   @@index([tripId, scope])
   @@index([tripId, createdAt])
+}
+
+model ChangeEventRecord {
+  id                     String               @id @default(cuid())
+  tripId                 String
+  planId                 String
+  baseVersion            Int
+  type                   String
+  urgency                String
+  title                  String
+  description            String
+  occurredAt             DateTime
+  impactedSegmentIdsJson String
+  impactedBranchIdsJson  String
+  impactedMemberIdsJson  String
+  proposalJson           String
+  status                 String               @default("pending")
+  selectedOptionId       String?
+  publishedVersion       Int?
+  createdByMemberId      String
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+  trip                   Trip                 @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  confirmations          ChangeConfirmation[]
+
+  @@index([tripId, createdAt])
+  @@index([tripId, status])
+}
+
+model ChangeConfirmation {
+  id        String            @id @default(cuid())
+  tripId    String
+  changeId  String
+  memberId  String
+  decision  String
+  comment   String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  trip      Trip              @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  change    ChangeEventRecord @relation(fields: [changeId], references: [id], onDelete: Cascade)
+
+  @@unique([changeId, memberId])
+  @@index([tripId, changeId])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  tripId    String
+  memberId  String
+  changeId  String?
+  kind      String
+  title     String
+  message   String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  trip      Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, memberId, createdAt])
 }

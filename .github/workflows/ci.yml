@@ -37,6 +37,9 @@ jobs:
       - name: Generate Prisma client
         run: pnpm db:generate
 
+      - name: Validate Prisma schema
+        run: pnpm exec prisma validate
+
       - name: Prepare test database
         run: pnpm db:push
 

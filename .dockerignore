@@ -1,0 +1,12 @@
+.git
+.github
+.next
+node_modules
+coverage
+.env
+.env.*
+!.env.example
+prisma/*.db
+prisma/*.db-journal
+*.log
+tsconfig.tsbuildinfo
