@@ -1421,3 +1421,49 @@ POST /api/trips/{tripId}/notifications/{notificationId}/read
 变更确认必须绑定具体`optionId`。已发布变更、未解决阻塞冲突、过期基准版本和与返程分支冲突的变更都不能发布。
 
 详见[B007_CHANGE_NOTIFICATIONS.md](B007_CHANGE_NOTIFICATIONS.md)。
+
+### 19.4 v0.4 B 端衔接补口
+
+#### 生成并保存候选方案
+
+```text
+POST /api/trips/{tripId}/ai/plans/generate
+```
+
+数据库模式下，接口在返回三套AI方案前，会按固定方案类型
+`safe`、`experience`、`budget`幂等保存到该旅行的候选列表。重复生成会更新
+同类候选，不会产生重复记录。
+
+响应增加：
+
+```json
+{
+  "savedToCandidates": true
+}
+```
+
+Mock模式不写数据库，因此返回`false`。保存候选方案不等于生成最终可执行
+行程，也不等于发布新版本；仍需完成最终行程生成、冲突检查和发起人确认。
+
+#### 发起人重新获取邀请链接
+
+```text
+GET /api/trips/{tripId}/invitation
+```
+
+仅接受携带有效成员Cookie的发起人请求。普通成员返回`403 FORBIDDEN`，
+缺少或过期会话返回`401 SESSION_INVALID`。
+
+成功响应：
+
+```json
+{
+  "tripId": "trip-id",
+  "shareToken": "opaque-token",
+  "invitePath": "/trips/trip-id/join?invite=opaque-token",
+  "isDemo": false
+}
+```
+
+邀请链接可重复使用且第一版不过期。前端应拼接当前站点Origin后复制：
+`${location.origin}${invitePath}`，不得把`shareToken`当成员身份使用。

@@ -409,6 +409,13 @@ export type InvitePreview = {
   isDemo: boolean;
 };
 
+export type OrganizerInviteLink = {
+  tripId: string;
+  shareToken: string;
+  invitePath: string;
+  isDemo: false;
+};
+
 export type JoinTripInput = {
   shareToken: string;
   name: string;
