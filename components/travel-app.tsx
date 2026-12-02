@@ -721,7 +721,7 @@ export function TravelApp({
                             {s.source.quote ?? "暂未提供原文"}
                           </blockquote>
                         </details>
-                        {(organizer || s.memberId === identity) && (
+                        {s.memberId === identity && (
                           <div className="actions">
                             <button
                               disabled={busy || s.status === "confirmed"}
