@@ -40,11 +40,11 @@ export function updateSignal(
     throw new MockServiceError(403, "FORBIDDEN", "当前成员不在旅行中");
   }
 
-  if (requester.role !== "organizer" && signal.memberId !== requesterId) {
+  if (signal.memberId !== requesterId) {
     throw new MockServiceError(
       403,
       "FORBIDDEN",
-      "只能修改与自己相关的信号",
+      "成员只能修改自己的信号，发起人也不能静默修改他人约束",
     );
   }
 

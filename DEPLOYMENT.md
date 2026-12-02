@@ -138,3 +138,5 @@ Invoke-RestMethod http://localhost:3000/api/health
 这些需要部署账号和主机信息后执行。
 
 Docker运行阶段会在`node scripts/start-production.mjs`中重新执行Prisma Client生成，避免镜像复制依赖后缺少生成的Prisma Client。
+
+健康检查在`TRIP_DATA_MODE=db`时会执行数据库查询；数据库不可用返回`503`和`database=unavailable`。生产环境缺少或使用占位`CONFIRMATION_TOKEN_SECRET`时，生产启动脚本会直接拒绝启动。

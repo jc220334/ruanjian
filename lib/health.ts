@@ -1,8 +1,9 @@
 export type HealthStatus = {
-  status: "ok";
+  status: "ok" | "degraded";
   service: "weekend-trip-assistant";
   version: string;
   timestamp: string;
+  database?: "ok" | "unavailable" | "not_required";
 };
 
 export function getHealthStatus(now: Date = new Date()): HealthStatus {

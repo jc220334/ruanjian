@@ -78,7 +78,9 @@ export function confirmConflict(
 
   conflict.resolutionStatus = allMembersAccepted
     ? "resolved"
-    : "partially_resolved";
+    : conflict.declinedByMemberIds.length > 0
+      ? "declined"
+      : "partially_resolved";
 
   return conflict;
 }

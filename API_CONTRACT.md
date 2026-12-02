@@ -1365,6 +1365,7 @@ POST /api/trips/{tripId}/transport/search
 POST /api/trips/{tripId}/rides/quote
 POST /api/trips/{tripId}/rides/order-draft
 POST /api/trips/{tripId}/rides/order-confirm
+GET  /api/trips/{tripId}/rides/orders/{orderId}
 ```
 
 交通查询请求：

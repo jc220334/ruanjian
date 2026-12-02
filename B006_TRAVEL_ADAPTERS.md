@@ -134,6 +134,8 @@ POST /api/trips/{tripId}/rides/quote
 - `sourceKind`；
 - `isDemo`。
 
+每个报价包含`quotedAt`、`quoteExpiresAt`和`quoteSource`。公共交通返回空深链接，并提供“调整集合地点或时间”的替代建议。
+
 ### 打车订单草稿
 
 ```text
@@ -205,6 +207,18 @@ status=matching
 ```
 
 但仍明确返回`dispatchPerformed=false`，不会真实派车。
+
+确认前会重新查询报价并校验：
+
+- 报价仍然存在；
+- 报价没有过期；
+- 当前价格与用户确认价格一致。
+
+### 查询打车订单草稿
+
+```text
+GET /api/trips/{tripId}/rides/orders/{orderId}
+```
 
 ## 6. Mock模式
 

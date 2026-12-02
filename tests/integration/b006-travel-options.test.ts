@@ -4,6 +4,7 @@ import { POST as confirmRideRoute } from "@/app/api/trips/[tripId]/rides/order-c
 import { POST as createRideDraftRoute } from "@/app/api/trips/[tripId]/rides/order-draft/route";
 import { POST as quoteRideRoute } from "@/app/api/trips/[tripId]/rides/quote/route";
 import { POST as searchTransportRoute } from "@/app/api/trips/[tripId]/transport/search/route";
+import { GET as getRideOrderRoute } from "@/app/api/trips/[tripId]/rides/orders/[orderId]/route";
 import { DEMO_TRIP_ID } from "@/lib/mock-data/five-person-trip";
 
 function request(
@@ -69,6 +70,9 @@ describe("B-006 travel and ride providers", () => {
           quoteId: string;
           vehicleType: string;
           maxPassengers: number;
+          quotedAt?: string;
+          quoteExpiresAt?: string;
+          quoteSource?: string;
         }>;
         optionDetails: Array<{
           quoteId: string;
@@ -80,11 +84,15 @@ describe("B-006 travel and ride providers", () => {
           }>;
         }>;
         excludedOptions: Array<{ vehicleType: string; reason: string }>;
+        bookingLinks: Array<{
+          quoteId: string | undefined;
+          url: string | null;
+        }>;
       };
     };
 
     expect(response.status).toBe(200);
-    expect(payload.data.quotes).toHaveLength(3);
+    expect(payload.data.quotes).toHaveLength(4);
     expect(
       payload.data.quotes.every((quote) => quote.maxPassengers >= 5),
     ).toBe(true);
@@ -107,6 +115,19 @@ describe("B-006 travel and ride providers", () => {
       true,
     );
     expect(twoCars?.perPersonEstimatedCents).toBeGreaterThan(0);
+    expect(
+      payload.data.quotes.every(
+        (quote) => quote.quotedAt && quote.quoteExpiresAt && quote.quoteSource,
+      ),
+    ).toBe(true);
+    const publicQuote = payload.data.quotes.find(
+      (quote) => quote.vehicleType === "公共交通组合",
+    );
+    expect(
+      payload.data.bookingLinks.find(
+        (link) => link.quoteId === publicQuote?.quoteId,
+      )?.url,
+    ).toBeNull();
   });
 
   it("creates a ride draft and requires a single-use user confirmation", async () => {
@@ -192,6 +213,28 @@ describe("B-006 travel and ride providers", () => {
     );
     expect(confirmPayload.data.order.confirmedAt).toBeTruthy();
 
+    const orderResponse = await getRideOrderRoute(
+      new Request(
+        `http://localhost/api/trips/${DEMO_TRIP_ID}/rides/orders/${draftPayload.data.order.orderId}`,
+        {
+          headers: {
+            "X-Demo-Member-Id": "member-a",
+          },
+        },
+      ),
+      {
+        params: Promise.resolve({
+          tripId: DEMO_TRIP_ID,
+          orderId: draftPayload.data.order.orderId,
+        }),
+      },
+    );
+    const orderPayload = (await orderResponse.json()) as {
+      data: { order: { status: string } };
+    };
+    expect(orderResponse.status).toBe(200);
+    expect(orderPayload.data.order.status).toBe("matching");
+
     const replayResponse = await confirmRideRoute(
       request(
         `/api/trips/${DEMO_TRIP_ID}/rides/order-confirm`,
@@ -238,8 +281,21 @@ describe("B-006 travel and ride providers", () => {
 
   it("filters vehicles that cannot hold seven or nine passengers", async () => {
     for (const [passengerCount, expectedVehicles, excludedVehicles] of [
-      [7, ["两辆标准轿车组合", "公共交通组合"], ["普通五座车", "七座商务车"]],
-      [9, ["公共交通组合"], ["普通五座车", "七座商务车", "两辆标准轿车组合"]],
+      [
+        7,
+        ["两辆标准轿车组合", "公共交通组合", "部分打车+公共交通"],
+        ["普通五座车", "七座商务车"],
+      ],
+      [
+        9,
+        ["公共交通组合", "部分打车+公共交通"],
+        ["普通五座车", "七座商务车", "两辆标准轿车组合"],
+      ],
+      [
+        21,
+        ["公共交通组合", "部分打车+公共交通"],
+        ["普通五座车", "七座商务车", "两辆标准轿车组合"],
+      ],
     ] as const) {
       const response = await quoteRideRoute(
         request(`/api/trips/${DEMO_TRIP_ID}/rides/quote`, {
@@ -322,5 +378,14 @@ describe("B-006 travel and ride providers", () => {
       tripContext,
     );
     expect(unknownResponse.status).toBe(400);
+
+    const missingQuoteResponse = await createRideDraftRoute(
+      request(`/api/trips/${DEMO_TRIP_ID}/rides/order-draft`, {
+        quoteId: "missing-quote",
+        passengerIds: ["member-a"],
+      }),
+      tripContext,
+    );
+    expect(missingQuoteResponse.status).toBe(404);
   });
 });

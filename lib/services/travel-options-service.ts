@@ -15,6 +15,7 @@ import {
 import {
   mockRideProvider,
   mockTransportProvider,
+  RideProviderError,
 } from "@/lib/providers";
 
 function requireMockTrip(tripId: string) {
@@ -128,6 +129,29 @@ export async function quoteRideOptions(params: {
                 estimatedPriceCents: 4000,
               },
             ]
+          : quote.vehicleType === "部分打车+公共交通"
+            ? [
+                {
+                  label: "打车车辆",
+                  vehicleType: "标准轿车",
+                  maxPassengers: 4,
+                  passengerIds: passengerIds.slice(0, 4),
+                  estimatedPriceCents: 3600,
+                },
+                {
+                  label: "公共交通",
+                  vehicleType: "公交或地铁",
+                  maxPassengers: Math.max(
+                    1,
+                    input.passengerCount - 4,
+                  ),
+                  passengerIds: passengerIds.slice(4),
+                  estimatedPriceCents: Math.max(
+                    0,
+                    quote.estimatedPriceCents - 3600,
+                  ),
+                },
+              ]
           : quote.vehicleType === "普通五座车"
             ? [
                 {
@@ -162,8 +186,22 @@ export async function quoteRideOptions(params: {
     excludedOptions: result.excludedOptions,
     bookingLinks: result.quotes.map((quote) => ({
       quoteId: quote.quoteId,
-      url: quote.quoteId ? provider.getBookingUrl(quote.quoteId) : null,
+      url:
+        quote.provider === "mock-public-transit" ||
+        quote.vehicleType === "公共交通组合"
+          ? null
+          : quote.quoteId
+            ? provider.getBookingUrl(quote.quoteId)
+            : null,
     })),
+    alternatives: [
+      {
+        type: "adjust_plan",
+        title: "调整集合地点或集合时间",
+        reason:
+          "如果当前车型不足或费用过高，可改到交通更方便的地点或错峰集合。",
+      },
+    ],
   };
 }
 
@@ -219,9 +257,30 @@ export async function createRideOrderDraft(params: {
       passengerIds: uniquePassengerIds,
     });
   } catch (error) {
+    if (
+      error instanceof RideProviderError &&
+      error.code === "QUOTE_NOT_FOUND"
+    ) {
+      throw new MockServiceError(
+        404,
+        "RIDE_QUOTE_NOT_FOUND",
+        error.message,
+        "quoteId",
+      );
+    }
+    if (
+      error instanceof RideProviderError &&
+      error.code === "CAPACITY_EXCEEDED"
+    ) {
+      throw new MockServiceError(
+        400,
+        "RIDE_CAPACITY_EXCEEDED",
+        error.message,
+      );
+    }
     throw new MockServiceError(
       400,
-      "RIDE_CAPACITY_EXCEEDED",
+      "RIDE_ORDER_INVALID",
       error instanceof Error ? error.message : "打车订单参数不合法",
     );
   }
@@ -290,6 +349,35 @@ export async function confirmRideOrder(params: {
   if (!existingOrder) {
     throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车草稿");
   }
+  const quote = await provider.getQuote(existingOrder.quoteId);
+  if (!quote) {
+    throw new MockServiceError(
+      409,
+      "RIDE_QUOTE_EXPIRED",
+      "打车报价已失效，请重新查询",
+    );
+  }
+  if (
+    quote.quoteExpiresAt &&
+    Date.parse(quote.quoteExpiresAt) <= Date.now()
+  ) {
+    throw new MockServiceError(
+      409,
+      "RIDE_QUOTE_EXPIRED",
+      "打车报价已过期，请重新确认价格",
+    );
+  }
+  if (
+    quote.estimatedPriceCents !== body.confirmedPriceCents ||
+    existingOrder.estimatedPriceCents !== body.confirmedPriceCents
+  ) {
+    throw new MockServiceError(
+      409,
+      "RIDE_PRICE_CHANGED",
+      "打车价格已变化，请重新确认",
+      "confirmedPriceCents",
+    );
+  }
   const order = await provider.confirmOrder(
     body.draftId,
     body.confirmedPriceCents,
@@ -307,5 +395,25 @@ export async function confirmRideOrder(params: {
     dispatchPerformed: false,
     message: "演示模式已校验用户确认，但未向真实打车平台派车。",
     requestId: `ride-confirm-${randomUUID()}`,
+  };
+}
+
+export async function getRideOrder(params: {
+  request: Request;
+  tripId: string;
+  orderId: string;
+}) {
+  requireMockTrip(params.tripId);
+  requireMockMember(params.request);
+  const provider = requireMockRideProvider();
+  const order = await provider.getOrder(params.orderId);
+  if (!order) {
+    throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车订单");
+  }
+  return {
+    tripId: params.tripId,
+    isDemo: true,
+    provider: provider.name,
+    order,
   };
 }

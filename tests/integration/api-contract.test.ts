@@ -178,6 +178,30 @@ describe("four-page mock API contract", () => {
     expect((await readError(response)).code).toBe("FORBIDDEN");
   });
 
+  it("does not allow the organizer to silently edit another member's hard constraint", async () => {
+    const response = await updateSignal(
+      jsonRequest(
+        "http://localhost/api/trips/demo-five-person/signals/signal-hard-arrival",
+        "PATCH",
+        {
+          action: "edit",
+          content: "周日21:00前到家即可",
+          hardness: "soft",
+        },
+        "member-a",
+      ),
+      {
+        params: Promise.resolve({
+          tripId: DEMO_TRIP_ID,
+          signalId: "signal-hard-arrival",
+        }),
+      },
+    );
+
+    expect(response.status).toBe(403);
+    expect((await readError(response)).code).toBe("FORBIDDEN");
+  });
+
   it("resolves the return conflict after both affected members accept", async () => {
     const first = await confirmConflict(
       jsonRequest(
@@ -218,6 +242,48 @@ describe("four-page mock API contract", () => {
     );
     const secondData = await readSuccess<{ conflict: ConsensusConflict }>(second);
     expect(secondData.conflict.resolutionStatus).toBe("resolved");
+  });
+
+  it("keeps a conflict declined when another member later accepts", async () => {
+    const decline = await confirmConflict(
+      jsonRequest(
+        "http://localhost/api/trips/demo-five-person/conflicts/conflict-return-time/confirm",
+        "POST",
+        {
+          memberId: "member-b",
+          decision: "decline",
+        },
+        "member-b",
+      ),
+      {
+        params: Promise.resolve({
+          tripId: DEMO_TRIP_ID,
+          conflictId: "conflict-return-time",
+        }),
+      },
+    );
+    const declined = await readSuccess<{ conflict: ConsensusConflict }>(decline);
+    expect(declined.conflict.resolutionStatus).toBe("declined");
+
+    const accept = await confirmConflict(
+      jsonRequest(
+        "http://localhost/api/trips/demo-five-person/conflicts/conflict-return-time/confirm",
+        "POST",
+        {
+          memberId: "member-c",
+          decision: "accept",
+        },
+        "member-c",
+      ),
+      {
+        params: Promise.resolve({
+          tripId: DEMO_TRIP_ID,
+          conflictId: "conflict-return-time",
+        }),
+      },
+    );
+    const afterAccept = await readSuccess<{ conflict: ConsensusConflict }>(accept);
+    expect(afterAccept.conflict.resolutionStatus).toBe("declined");
   });
 
   it("returns three plans with private-budget cost estimates", async () => {

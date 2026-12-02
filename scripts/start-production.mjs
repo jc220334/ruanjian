@@ -1,5 +1,23 @@
 import { spawnSync } from "node:child_process";
 
+try {
+  process.loadEnvFile(".env");
+} catch (error) {
+  if (error.code !== "ENOENT") {
+    throw error;
+  }
+}
+
+if (process.env.NODE_ENV === "production") {
+  const secret = process.env.CONFIRMATION_TOKEN_SECRET?.trim();
+  if (!secret || secret.length < 16 || secret === "change-this-in-production") {
+    console.error(
+      "CONFIRMATION_TOKEN_SECRET must be set to a non-placeholder value of at least 16 characters.",
+    );
+    process.exit(1);
+  }
+}
+
 function run(command, args) {
   const result = spawnSync(command, args, {
     stdio: "inherit",
