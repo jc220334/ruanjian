@@ -1,0 +1,69 @@
+import { z } from "zod";
+
+import {
+  apiError,
+  apiSuccess,
+  appendSetCookie,
+} from "@/lib/api-response";
+import { serializeMemberSessionCookie } from "@/lib/auth/session";
+import {
+  createMemberSession,
+  findExistingTripSession,
+} from "@/lib/db-services/member-service";
+import { handleRouteError } from "@/lib/route-error";
+
+const joinTripSchema = z.object({
+  shareToken: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(20),
+});
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ tripId: string }> },
+) {
+  let body: unknown;
+
+  try {
+    body = await request.json();
+  } catch {
+    return apiError(400, "INVALID_REQUEST", "请求体必须是合法JSON");
+  }
+
+  const parsed = joinTripSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return apiError(400, "INVALID_REQUEST", "加入旅行参数不合法");
+  }
+
+  try {
+    const { tripId } = await context.params;
+    const existing = await findExistingTripSession(request, tripId);
+
+    if (existing) {
+      return apiSuccess({
+        member: existing,
+        nextPage: `/trips/${tripId}/collaborate`,
+      });
+    }
+
+    const joined = await createMemberSession({
+      tripId,
+      shareToken: parsed.data.shareToken,
+      name: parsed.data.name,
+    });
+    const response = apiSuccess(
+      {
+        member: joined.member,
+        nextPage: `/trips/${tripId}/collaborate`,
+      },
+      201,
+    );
+
+    return appendSetCookie(
+      response,
+      serializeMemberSessionCookie(joined.token, joined.expiresAt),
+    );
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}

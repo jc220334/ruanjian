@@ -8,30 +8,99 @@ datasource db {
 }
 
 model Trip {
-  id          String   @id @default(cuid())
-  title       String
-  origin      String
-  destination String?
-  startAt     DateTime
-  endAt       DateTime
-  status      String   @default("draft")
-  shareToken  String   @unique
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  members     Member[]
+  id                    String                 @id @default(cuid())
+  title                 String
+  origin                String
+  destination           String?
+  destinationPreference String?
+  expectedMemberCount   Int                    @default(1)
+  startAt               DateTime
+  endAt                 DateTime
+  status                String                 @default("draft")
+  shareToken            String                 @unique
+  currentVersion        Int                    @default(0)
+  currentPlanId         String?
+  publishedByMemberId   String?
+  publishedAt           DateTime?
+  workspaceJson         String                 @default("{}")
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  members               Member[]
+  plans                 Plan[]
+  versions              PlanVersion[]
+  confirmations         ConflictConfirmation[]
 
   @@index([createdAt])
 }
 
 model Member {
-  id        String   @id @default(cuid())
+  id        String          @id @default(cuid())
   tripId    String
   name      String
-  role      String   @default("member")
+  role      String          @default("member")
   maxBudget Int?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  trip      Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  sessions  MemberSession[]
 
   @@index([tripId])
+}
+
+model MemberSession {
+  id        String    @id @default(cuid())
+  memberId  String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([memberId])
+}
+
+model Plan {
+  id               String        @id
+  tripId           String
+  type             String
+  title            String
+  payloadJson      String
+  finalPayloadJson String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  trip             Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  versions         PlanVersion[]
+
+  @@index([tripId])
+}
+
+model PlanVersion {
+  id                  String   @id @default(cuid())
+  tripId              String
+  planId              String
+  version             Int
+  status              String
+  snapshotJson        String
+  publishedByMemberId String
+  publishedAt         DateTime
+  createdAt           DateTime @default(now())
+  trip                Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  plan                Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, version])
+  @@index([tripId, status])
+}
+
+model ConflictConfirmation {
+  id         String   @id @default(cuid())
+  tripId     String
+  conflictId String
+  memberId   String
+  decision   String
+  comment    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  trip       Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, conflictId, memberId])
 }

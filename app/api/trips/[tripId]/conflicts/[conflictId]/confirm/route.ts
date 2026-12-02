@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { apiError, apiSuccess } from "@/lib/api-response";
+import {
+  confirmDatabaseConflict,
+  isDatabaseMode,
+} from "@/lib/db-services/trip-service";
 import { confirmConflict } from "@/lib/mock-services/conflict-service";
 import { handleRouteError } from "@/lib/route-error";
 
@@ -31,13 +35,20 @@ export async function POST(
   try {
     const { tripId, conflictId } = await context.params;
     return apiSuccess({
-      conflict: confirmConflict(
-        request,
-        tripId,
-        conflictId,
-        parsed.data.memberId,
-        parsed.data.decision,
-      ),
+      conflict: isDatabaseMode()
+        ? await confirmDatabaseConflict({
+            request,
+            tripId,
+            conflictId,
+            ...parsed.data,
+          })
+        : confirmConflict(
+            request,
+            tripId,
+            conflictId,
+            parsed.data.memberId,
+            parsed.data.decision,
+          ),
     });
   } catch (error) {
     return handleRouteError(error);

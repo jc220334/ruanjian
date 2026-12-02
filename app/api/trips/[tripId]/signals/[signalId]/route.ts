@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { apiError, apiSuccess } from "@/lib/api-response";
+import {
+  isDatabaseMode,
+  updateDatabaseSignal,
+} from "@/lib/db-services/trip-service";
 import { updateSignal } from "@/lib/mock-services/signal-service";
 import { handleRouteError } from "@/lib/route-error";
 
@@ -32,7 +36,14 @@ export async function PATCH(
   try {
     const { tripId, signalId } = await context.params;
     return apiSuccess({
-      signal: updateSignal(request, tripId, signalId, parsed.data),
+      signal: isDatabaseMode()
+        ? await updateDatabaseSignal({
+            request,
+            tripId,
+            signalId,
+            ...parsed.data,
+          })
+        : updateSignal(request, tripId, signalId, parsed.data),
     });
   } catch (error) {
     return handleRouteError(error);

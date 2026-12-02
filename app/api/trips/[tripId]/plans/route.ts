@@ -1,4 +1,6 @@
 import { apiSuccess } from "@/lib/api-response";
+import { getDatabasePlans } from "@/lib/db-services/plan-service";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { getPlans } from "@/lib/mock-services/plan-service";
 import { handleRouteError } from "@/lib/route-error";
 
@@ -8,7 +10,11 @@ export async function GET(
 ) {
   try {
     const { tripId } = await context.params;
-    return apiSuccess(getPlans(tripId));
+    return apiSuccess(
+      isDatabaseMode()
+        ? await getDatabasePlans({ request: _request, tripId })
+        : getPlans(tripId),
+    );
   } catch (error) {
     return handleRouteError(error);
   }

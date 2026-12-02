@@ -85,6 +85,45 @@ X-Demo-Member-Id: member-a
 
 普通成员可以传入`member-b`至`member-e`。Mock状态保存在服务进程内存中，重启服务后恢复初始数据。
 
+## 数据库模式与成员会话
+
+正式数据库模式使用：
+
+```env
+TRIP_DATA_MODE=db
+DATABASE_URL=file:./dev.db
+SESSION_COOKIE_SECURE=false
+```
+
+本地HTTP演示保持`SESSION_COOKIE_SECURE=false`；HTTPS生产环境必须配置为`true`。
+
+数据库模式已实现：
+
+```text
+GET    /api/trips/{tripId}/invitations/{shareToken}
+POST   /api/trips/{tripId}/members
+GET    /api/session?tripId={tripId}
+DELETE /api/session
+GET    /api/trips/{tripId}/versions
+```
+
+同时扩展了：
+
+```text
+GET  /api/trips/{tripId}/workspace   # 增加sharedState
+POST /api/trips/{tripId}/plans/{planId}/select
+                                     # 增加baseVersion
+GET  /api/trips/{tripId}/final       # 读取当前发布版本
+```
+
+数据库模式要求：
+
+- 创建旅行后通过HttpOnly Cookie保存发起人身份；
+- 分享链接仅用于加入，不作为成员身份；
+- 普通成员只能修改自己的信号；
+- 阻塞冲突未解决时不能发布方案；
+- 发布版本由`Trip.currentVersion`和`PlanVersion`共同维护。
+
 ## 环境变量
 
 复制 `.env.example` 创建 `.env`。不要在仓库中提交真实密钥。
