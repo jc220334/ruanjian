@@ -1,3 +1,8 @@
+import type {
+  ChangeEvent,
+  LiveChangeProposal,
+} from "@/ai";
+
 export const tripStatuses = [
   "draft",
   "collecting",
@@ -217,7 +222,13 @@ export type TravelSegment = {
   title: string;
   location: string;
   participantIds: string[];
-  status: "planned" | "confirmed" | "completed" | "canceled";
+  status:
+    | "planned"
+    | "confirmed"
+    | "completed"
+    | "canceled"
+    | "delayed"
+    | "replaced";
 };
 
 export type TravelBranch = {
@@ -233,17 +244,27 @@ export type TravelBranch = {
   startAt: string;
   endAt: string;
   detail: string;
-  status: "planned" | "confirmed" | "completed" | "canceled";
+  status:
+    | "planned"
+    | "confirmed"
+    | "completed"
+    | "canceled"
+    | "delayed"
+    | "replaced";
 };
 
 export type CostItem = {
   id: string;
   title: string;
+  category?: string;
   amountCents: number;
   scope: CostScope;
   participantIds: string[];
   payerId?: string;
   source: DataConfidence;
+  status?: "estimated" | "confirmed" | "paid";
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 export type MemberCostTotal = {
@@ -251,11 +272,96 @@ export type MemberCostTotal = {
   costCents: number;
 };
 
+export type MemberBudgetView = {
+  memberId: string;
+  maxBudgetCents: number | null;
+  sharedCents: number | null;
+  branchCents: number | null;
+  personalCents: number | null;
+  totalCents: number | null;
+  withinBudget: boolean;
+  budgetRiskStatus: BudgetStatus;
+  isRedactedForViewer: boolean;
+};
+
+export type CostLedgerResponse = {
+  tripId: string;
+  isDemo: boolean;
+  items: CostItem[];
+  teamTotalCents: number;
+  memberBudgets: MemberBudgetView[];
+  overBudgetMemberIds: string[];
+};
+
+export type CreateCostInput = {
+  title: string;
+  category?: string;
+  amountCents: number;
+  scope: CostScope;
+  participantIds: string[];
+  payerId?: string;
+  source?: DataConfidence;
+  status?: "estimated" | "confirmed" | "paid";
+};
+
+export type UpdateCostInput = Partial<CreateCostInput>;
+
+export type CostMutationResult = {
+  item: CostItem;
+  ledger: CostLedgerResponse;
+};
+
+export const changeStatuses = [
+  "pending",
+  "partially_confirmed",
+  "confirmed",
+  "declined",
+  "published",
+] as const;
+
+export type ChangeStatus = (typeof changeStatuses)[number];
+
+export type ChangeConfirmationView = {
+  memberId: string;
+  optionId: string;
+  decision: "accept" | "decline";
+  comment: string | null;
+  updatedAt: string;
+};
+
+export type ChangeRecordView = {
+  id: string;
+  tripId: string;
+  planId: string;
+  baseVersion: number;
+  event: ChangeEvent;
+  proposal: LiveChangeProposal;
+  status: ChangeStatus;
+  selectedOptionId: string | null;
+  publishedVersion: number | null;
+  createdByMemberId: string;
+  confirmations: ChangeConfirmationView[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AppNotification = {
+  id: string;
+  tripId: string;
+  memberId: string;
+  changeId: string | null;
+  kind: string;
+  title: string;
+  message: string;
+  readAt: string | null;
+  createdAt: string;
+};
+
 export type FinalTripPlan = {
   tripId: string;
   planId: string;
   title: string;
-  status: "confirmed";
+  status: TripStatus;
   version: number;
   isDemo: boolean;
   sharedSegments: TravelSegment[];

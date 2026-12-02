@@ -14,7 +14,12 @@
 - [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)：A 对硬约束、冲突、费用和方案发布的确认
 - [ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md)：A 已确认的 B-003 八条核心规则与待确认项
 - [ROLE_C_CONFIRMATION.md](ROLE_C_CONFIRMATION.md)：C 身份、加入页、共享状态和错误交互确认
-- [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)：B-003 邀请、会话、共享状态和版本冲突接口草案
+- [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)：B-003 邀请、会话、共享状态和版本冲突接口（核心后端已实现）
+- [B004_AI_RUNTIME.md](B004_AI_RUNTIME.md)：DeepSeek工具调用、Mock工具、安全护栏和Live密钥说明
+- [B005_COST_LEDGER.md](B005_COST_LEDGER.md)：费用账本、整数分分摊、权限和预算隐私
+- [B006_TRAVEL_ADAPTERS.md](B006_TRAVEL_ADAPTERS.md)：统一交通/打车Provider、五人容量和订单草稿
+- [B007_CHANGE_NOTIFICATIONS.md](B007_CHANGE_NOTIFICATIONS.md)：旅行变更、受影响成员确认、版本和通知
+- [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
 ---
 

@@ -1,12 +1,15 @@
 import { z } from "zod";
 
 import { apiError, apiSuccess } from "@/lib/api-response";
+import { publishDatabasePlan } from "@/lib/db-services/plan-service";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { selectPlan } from "@/lib/mock-services/plan-service";
 import { handleRouteError } from "@/lib/route-error";
 
 const selectPlanSchema = z.object({
   selectedByMemberId: z.string().trim().min(1),
   userConfirmed: z.boolean(),
+  baseVersion: z.number().int().nonnegative().optional(),
 });
 
 export async function POST(
@@ -38,13 +41,29 @@ export async function POST(
 
   try {
     const { tripId, planId } = await context.params;
+    if (isDatabaseMode()) {
+      if (parsed.data.baseVersion == null) {
+        return apiError(
+          400,
+          "INVALID_REQUEST",
+          "数据库模式发布方案时必须提供baseVersion",
+          "baseVersion",
+        );
+      }
+
+      return apiSuccess(
+        await publishDatabasePlan({
+          request,
+          tripId,
+          planId,
+          selectedByMemberId: parsed.data.selectedByMemberId,
+          baseVersion: parsed.data.baseVersion,
+        }),
+      );
+    }
+
     return apiSuccess(
-      selectPlan(
-        request,
-        tripId,
-        planId,
-        parsed.data.selectedByMemberId,
-      ),
+      selectPlan(request, tripId, planId, parsed.data.selectedByMemberId),
     );
   } catch (error) {
     return handleRouteError(error);

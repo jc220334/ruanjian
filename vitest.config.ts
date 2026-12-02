@@ -12,5 +12,9 @@ export default defineConfig({
     environment: "node",
     include: ["**/*.test.ts"],
     exclude: ["node_modules", ".next"],
+    env: {
+      DATABASE_URL: process.env.DATABASE_URL ?? "file:./dev.db",
+      TRIP_DATA_MODE: process.env.TRIP_DATA_MODE ?? "mock",
+    },
   },
 });

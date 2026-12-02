@@ -1,0 +1,483 @@
+import type { z } from "zod";
+
+import {
+  MEMBER_SESSION_COOKIE,
+  MEMBER_SESSION_MAX_AGE_SECONDS,
+} from "@/lib/auth/session";
+import { createOpaqueToken, hashOpaqueToken } from "@/lib/auth/token";
+import { prisma } from "@/lib/db";
+import { getActiveMemberContext } from "@/lib/db-services/member-service";
+import { MockServiceError } from "@/lib/mock-services/errors";
+import { createTripSchema } from "@/lib/mock-services/trip-service";
+import type {
+  ConsensusCard,
+  ConsensusConflict,
+  MemberSignal,
+  TripWorkspaceV04,
+} from "@/types/trip";
+
+type CreateTripInput = z.infer<typeof createTripSchema>;
+
+type StoredWorkspace = {
+  signals: MemberSignal[];
+  consensus: ConsensusCard;
+};
+
+function emptyConsensus(): ConsensusCard {
+  return {
+    agreed: [],
+    conflicts: [],
+    unknowns: [],
+  };
+}
+
+function parseWorkspaceJson(raw: string): StoredWorkspace {
+  try {
+    const parsed = JSON.parse(raw) as Partial<StoredWorkspace>;
+    return {
+      signals: Array.isArray(parsed.signals) ? parsed.signals : [],
+      consensus: parsed.consensus ?? emptyConsensus(),
+    };
+  } catch {
+    return {
+      signals: [],
+      consensus: emptyConsensus(),
+    };
+  }
+}
+
+function resolveConsensus(
+  consensus: ConsensusCard,
+  confirmations: Array<{
+    conflictId: string;
+    memberId: string;
+    decision: string;
+    updatedAt: Date;
+  }>,
+): ConsensusCard {
+  return {
+    ...consensus,
+    conflicts: consensus.conflicts.map((conflict) => {
+      const matching = confirmations.filter(
+        (item) => item.conflictId === conflict.id,
+      );
+      const confirmedByMemberIds = matching
+        .filter((item) => item.decision === "accept")
+        .map((item) => item.memberId);
+      const declinedByMemberIds = matching
+        .filter((item) => item.decision === "decline")
+        .map((item) => item.memberId);
+
+      let resolutionStatus: ConsensusConflict["resolutionStatus"] =
+        "unresolved";
+
+      if (declinedByMemberIds.length > 0) {
+        resolutionStatus = "declined";
+      } else if (
+        conflict.memberIds.length > 0 &&
+        conflict.memberIds.every((memberId) =>
+          confirmedByMemberIds.includes(memberId),
+        )
+      ) {
+        resolutionStatus = "resolved";
+      } else if (confirmedByMemberIds.length > 0) {
+        resolutionStatus = "partially_resolved";
+      }
+
+      return {
+        ...conflict,
+        resolutionStatus,
+        confirmedByMemberIds,
+        declinedByMemberIds,
+      };
+    }),
+  };
+}
+
+function latestDate(...dates: Date[]): Date {
+  return new Date(Math.max(...dates.map((date) => date.getTime())));
+}
+
+export async function createTripInDatabase(input: CreateTripInput): Promise<{
+  tripId: string;
+  memberId: string;
+  sessionToken: string;
+  sessionExpiresAt: Date;
+  shareToken: string;
+}> {
+  const shareToken = createOpaqueToken();
+  const sessionToken = createOpaqueToken();
+  const sessionExpiresAt = new Date(
+    Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
+  );
+
+  const result = await prisma.$transaction(async (tx) => {
+    const trip = await tx.trip.create({
+      data: {
+        title: input.title,
+        origin: input.origin,
+        destinationPreference: input.destinationPreference ?? null,
+        expectedMemberCount: input.expectedMemberCount,
+        startAt: new Date(input.startAt),
+        endAt: new Date(input.endAt),
+        status: "collecting",
+        shareToken,
+        workspaceJson: JSON.stringify({
+          signals: [],
+          consensus: emptyConsensus(),
+        } satisfies StoredWorkspace),
+      },
+    });
+
+    const organizer = await tx.member.create({
+      data: {
+        tripId: trip.id,
+        name: input.organizer.name,
+        role: "organizer",
+        maxBudget: input.organizer.maxBudgetCents,
+      },
+    });
+
+    const signals: MemberSignal[] = (input.initialConstraints ?? [])
+      .filter((constraint) => constraint.memberName === input.organizer.name)
+      .map((constraint, index) => ({
+        id: `signal-${organizer.id}-${index + 1}`,
+        memberId: organizer.id,
+        kind:
+          constraint.hardness === "hard"
+            ? "hard_constraint"
+            : "preference",
+        hardness: constraint.hardness,
+        status: "pending",
+        content: constraint.content,
+        source: {
+          type: "member_input",
+          label: "发起人填写",
+          quote: constraint.content,
+        },
+        updatedAt: new Date().toISOString(),
+      }));
+
+    const unresolvedInitialConstraints = (input.initialConstraints ?? [])
+      .filter((constraint) => constraint.memberName !== input.organizer.name)
+      .map((constraint, index) => ({
+        id: `initial-constraint-${index + 1}`,
+        question: `${constraint.memberName}加入后确认：${constraint.content}`,
+        affectedMemberIds: [],
+      }));
+
+    await tx.trip.update({
+      where: { id: trip.id },
+      data: {
+        workspaceJson: JSON.stringify({
+          signals,
+          consensus: {
+            agreed: input.sharedPreferences ?? [],
+            conflicts: [],
+            unknowns: unresolvedInitialConstraints,
+          },
+        } satisfies StoredWorkspace),
+      },
+    });
+
+    await tx.memberSession.create({
+      data: {
+        memberId: organizer.id,
+        tokenHash: hashOpaqueToken(sessionToken),
+        expiresAt: sessionExpiresAt,
+      },
+    });
+
+    return {
+      tripId: trip.id,
+      memberId: organizer.id,
+    };
+  });
+
+  return {
+    ...result,
+    sessionToken,
+    sessionExpiresAt,
+    shareToken,
+  };
+}
+
+export async function getInvitePreview(tripId: string, shareToken: string) {
+  const trip = await prisma.trip.findFirst({
+    where: {
+      id: tripId,
+      shareToken,
+    },
+    include: {
+      members: {
+        where: { role: "organizer" },
+        take: 1,
+      },
+    },
+  });
+
+  if (!trip) {
+    throw new MockServiceError(
+      404,
+      "TRIP_NOT_FOUND",
+      "邀请无效或旅行不存在",
+    );
+  }
+
+  return {
+    tripId: trip.id,
+    title: trip.title,
+    startAt: trip.startAt.toISOString(),
+    endAt: trip.endAt.toISOString(),
+    organizerName: trip.members[0]?.name ?? "发起人",
+    isDemo: false,
+  };
+}
+
+export async function getDatabaseWorkspace(
+  request: Request,
+  tripId: string,
+): Promise<TripWorkspaceV04> {
+  await getActiveMemberContext(request, tripId);
+  const trip = await prisma.trip.findUnique({
+    where: { id: tripId },
+    include: {
+      members: { orderBy: { createdAt: "asc" } },
+      confirmations: true,
+    },
+  });
+
+  if (!trip) {
+    throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行", "tripId");
+  }
+
+  const stored = parseWorkspaceJson(trip.workspaceJson);
+  const consensus = resolveConsensus(stored.consensus, trip.confirmations);
+  const unresolvedBlockingConflicts = consensus.conflicts.filter(
+    (conflict) =>
+      conflict.severity === "blocking" &&
+      conflict.resolutionStatus !== "resolved",
+  );
+  const pendingConflictMemberIds = Array.from(
+    new Set(
+      unresolvedBlockingConflicts.flatMap((conflict) =>
+        conflict.memberIds.filter(
+          (memberId) => !conflict.confirmedByMemberIds.includes(memberId),
+        ),
+      ),
+    ),
+  );
+  const latestUpdate = latestDate(
+    trip.updatedAt,
+    ...trip.confirmations.map((item) => item.updatedAt),
+  );
+
+  return {
+    trip: {
+      id: trip.id,
+      title: trip.title,
+      origin: trip.origin,
+      destinationPreference: trip.destinationPreference,
+      expectedMemberCount: trip.expectedMemberCount,
+      startAt: trip.startAt.toISOString(),
+      endAt: trip.endAt.toISOString(),
+      status: trip.status as TripWorkspaceV04["trip"]["status"],
+      isDemo: false,
+    },
+    members: trip.members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      role: member.role === "organizer" ? "organizer" : "member",
+      budgetStatus: member.maxBudget == null ? "not_shared" : "within",
+    })),
+    signals: stored.signals,
+    consensus,
+    nextPage: `/trips/${trip.id}/plans`,
+    sharedState: {
+      currentPlanId: trip.currentPlanId,
+      currentVersion: trip.currentVersion,
+      publishedByMemberId: trip.publishedByMemberId,
+      publishedAt: trip.publishedAt?.toISOString() ?? null,
+      lastUpdatedAt: latestUpdate.toISOString(),
+      pendingConflictMemberIds,
+      unresolvedBlockingConflictIds: unresolvedBlockingConflicts.map(
+        (conflict) => conflict.id,
+      ),
+    },
+  };
+}
+
+export async function updateDatabaseSignal(params: {
+  request: Request;
+  tripId: string;
+  signalId: string;
+  action: "confirm" | "edit" | "reject";
+  content?: string;
+  hardness?: "hard" | "soft" | "unknown";
+  reason?: string;
+}): Promise<MemberSignal> {
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  const trip = await prisma.trip.findUnique({
+    where: { id: params.tripId },
+  });
+
+  if (!trip) {
+    throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行", "tripId");
+  }
+
+  const stored = parseWorkspaceJson(trip.workspaceJson);
+  const signal = stored.signals.find((item) => item.id === params.signalId);
+
+  if (!signal) {
+    throw new MockServiceError(
+      404,
+      "SIGNAL_NOT_FOUND",
+      "找不到这条约束",
+      "signalId",
+    );
+  }
+
+  if (
+    context.member.role !== "organizer" &&
+    signal.memberId !== context.member.id
+  ) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只能修改与自己相关的信号",
+    );
+  }
+
+  if (context.member.role === "organizer" && signal.memberId !== context.member.id) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "发起人不能静默修改他人的硬约束",
+    );
+  }
+
+  if (params.action === "edit") {
+    if (!params.content?.trim()) {
+      throw new MockServiceError(
+        400,
+        "INVALID_REQUEST",
+        "修改信号时必须提供内容",
+        "content",
+      );
+    }
+    signal.content = params.content.trim();
+    if (params.hardness) {
+      signal.hardness = params.hardness;
+    }
+    signal.status = "confirmed";
+    signal.source = {
+      type: "user_correction",
+      label: "成员修改",
+      quote: signal.content,
+    };
+  } else if (params.action === "confirm") {
+    signal.status = "confirmed";
+  } else {
+    signal.status = "rejected";
+    signal.source = {
+      type: "user_correction",
+      label: "成员否定",
+      quote: params.reason,
+    };
+  }
+
+  signal.updatedAt = new Date().toISOString();
+
+  await prisma.trip.update({
+    where: { id: params.tripId },
+    data: {
+      workspaceJson: JSON.stringify({
+        ...stored,
+        signals: stored.signals,
+      } satisfies StoredWorkspace),
+    },
+  });
+
+  return signal;
+}
+
+export async function confirmDatabaseConflict(params: {
+  request: Request;
+  tripId: string;
+  conflictId: string;
+  memberId: string;
+  decision: "accept" | "decline";
+  comment?: string;
+}): Promise<ConsensusConflict> {
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  const trip = await prisma.trip.findUnique({
+    where: { id: params.tripId },
+    include: { confirmations: true },
+  });
+
+  if (!trip) {
+    throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行", "tripId");
+  }
+
+  if (context.member.id !== params.memberId) {
+    throw new MockServiceError(403, "FORBIDDEN", "不能代替其他成员确认冲突");
+  }
+
+  const stored = parseWorkspaceJson(trip.workspaceJson);
+  const conflict = stored.consensus.conflicts.find(
+    (item) => item.id === params.conflictId,
+  );
+
+  if (!conflict) {
+    throw new MockServiceError(
+      404,
+      "CONFLICT_NOT_FOUND",
+      "找不到该冲突",
+      "conflictId",
+    );
+  }
+
+  if (!conflict.memberIds.includes(params.memberId)) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "该成员不在冲突影响范围内",
+    );
+  }
+
+  await prisma.conflictConfirmation.upsert({
+    where: {
+      tripId_conflictId_memberId: {
+        tripId: params.tripId,
+        conflictId: params.conflictId,
+        memberId: params.memberId,
+      },
+    },
+    create: {
+      tripId: params.tripId,
+      conflictId: params.conflictId,
+      memberId: params.memberId,
+      decision: params.decision,
+      comment: params.comment,
+    },
+    update: {
+      decision: params.decision,
+      comment: params.comment,
+    },
+  });
+
+  const confirmations = await prisma.conflictConfirmation.findMany({
+    where: { tripId: params.tripId },
+  });
+  const hydrated = resolveConsensus(stored.consensus, confirmations);
+
+  return hydrated.conflicts.find(
+    (item) => item.id === params.conflictId,
+  )!;
+}
+
+export function isDatabaseMode(): boolean {
+  return process.env.TRIP_DATA_MODE === "db";
+}
+
+export const sessionCookieName = MEMBER_SESSION_COOKIE;

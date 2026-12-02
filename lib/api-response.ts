@@ -36,3 +36,11 @@ export function apiError(
     { status },
   );
 }
+
+export function appendSetCookie<T>(
+  response: NextResponse<T>,
+  cookie: string,
+): NextResponse<T> {
+  response.headers.append("Set-Cookie", cookie);
+  return response;
+}

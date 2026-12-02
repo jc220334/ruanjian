@@ -1,0 +1,85 @@
+import { getDatabaseWorkspace, isDatabaseMode } from "@/lib/db-services/trip-service";
+import { getWorkspace } from "@/lib/mock-services/trip-service";
+import type { TripWorkspaceV04 } from "@/types/trip";
+
+export type PlanAgentContext = {
+  tripId: string;
+  isDemo: boolean;
+  destination: string;
+  origin: string;
+  startAt: string;
+  endAt: string;
+  members: Array<{
+    id: string;
+    name: string;
+    role: string;
+    budgetStatus: string;
+  }>;
+  confirmedSignals: Array<{
+    id: string;
+    memberId: string;
+    kind: string;
+    hardness: string;
+    content: string;
+  }>;
+  agreed: string[];
+  conflicts: Array<{
+    id: string;
+    severity: string;
+    title: string;
+    resolutionStatus: string;
+  }>;
+  sharedState: TripWorkspaceV04["sharedState"];
+};
+
+export async function buildPlanAgentContext(
+  request: Request,
+  tripId: string,
+): Promise<PlanAgentContext> {
+  const workspace: TripWorkspaceV04 = isDatabaseMode()
+    ? await getDatabaseWorkspace(request, tripId)
+    : {
+        ...getWorkspace(tripId),
+        sharedState: {
+          currentPlanId: null,
+          currentVersion: 0,
+          publishedByMemberId: null,
+          publishedAt: null,
+          lastUpdatedAt: new Date().toISOString(),
+          pendingConflictMemberIds: [],
+          unresolvedBlockingConflictIds: [],
+        },
+      };
+
+  return {
+    tripId,
+    isDemo: workspace.trip.isDemo,
+    destination: workspace.trip.destinationPreference ?? "青岛",
+    origin: workspace.trip.origin,
+    startAt: workspace.trip.startAt,
+    endAt: workspace.trip.endAt,
+    members: workspace.members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      role: member.role,
+      budgetStatus: member.budgetStatus,
+    })),
+    confirmedSignals: workspace.signals
+      .filter((signal) => signal.status === "confirmed")
+      .map((signal) => ({
+        id: signal.id,
+        memberId: signal.memberId,
+        kind: signal.kind,
+        hardness: signal.hardness,
+        content: signal.content,
+      })),
+    agreed: workspace.consensus.agreed,
+    conflicts: workspace.consensus.conflicts.map((conflict) => ({
+      id: conflict.id,
+      severity: conflict.severity,
+      title: conflict.title,
+      resolutionStatus: conflict.resolutionStatus,
+    })),
+    sharedState: workspace.sharedState,
+  };
+}

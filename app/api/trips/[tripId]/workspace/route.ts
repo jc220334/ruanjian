@@ -1,4 +1,8 @@
 import { apiSuccess } from "@/lib/api-response";
+import {
+  getDatabaseWorkspace,
+  isDatabaseMode,
+} from "@/lib/db-services/trip-service";
 import { getWorkspace } from "@/lib/mock-services/trip-service";
 import { handleRouteError } from "@/lib/route-error";
 
@@ -8,7 +12,11 @@ export async function GET(
 ) {
   try {
     const { tripId } = await context.params;
-    return apiSuccess(getWorkspace(tripId));
+    return apiSuccess(
+      isDatabaseMode()
+        ? await getDatabaseWorkspace(_request, tripId)
+        : getWorkspace(tripId),
+    );
   } catch (error) {
     return handleRouteError(error);
   }

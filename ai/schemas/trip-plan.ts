@@ -118,7 +118,9 @@ export const RideQuoteSchema = z.object({
   estimatedDurationMinutes: PositiveIntSchema,
   pickupEtaMinutes: z.number().int().nonnegative().optional(),
   availability: AvailabilityLevelSchema,
+  quotedAt: IsoDateTimeWithTzSchema.optional(),
   quoteExpiresAt: IsoDateTimeWithTzSchema.optional(),
+  quoteSource: DataConfidenceSchema.optional(),
   cancellationPolicy: NonEmptyStringSchema.optional(),
   confidence: DataConfidenceSchema.default("mock"),
 });

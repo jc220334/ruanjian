@@ -1,6 +1,6 @@
 # API 契约 v0.4 草案
 
-> 状态：A已确认八条核心业务规则，接口尚未实现或冻结
+> 状态：A已确认八条核心规则，核心后端接口已实现，待C联调
 >
 > 稳定基线：[API_CONTRACT.md](API_CONTRACT.md) v0.3
 >
@@ -69,6 +69,19 @@ Set-Cookie: trip_member_session=<opaque-token>; HttpOnly; SameSite=Lax; Path=/
 - 退出时清空Cookie和服务端会话；
 - `shareToken`只用于加入旅行，不能直接作为成员身份；
 - 正式环境必须启用`Secure`。
+
+### 2.3 创建旅行扩展
+
+数据库模式的`POST /api/trips`在原有响应基础上增加：
+
+```json
+{
+  "shareToken": "opaque-share-token",
+  "isDemo": false
+}
+```
+
+并同时设置发起人的HttpOnly成员Cookie。`shareToken`只返回给发起人，用于生成邀请链接。
 
 ## 3. 邀请预览
 
@@ -393,6 +406,7 @@ GET /api/trips/{tripId}/versions
 | `404` | `PLAN_NOT_FOUND` | 方案不存在 |
 | `409` | `VERSION_CONFLICT` | 操作基准版本已过期 |
 | `409` | `UNRESOLVED_HARD_CONSTRAINT` | 阻塞冲突未解决 |
+| `409` | `TRIP_VERSION_LOCKED` | 旅行已完成，版本已锁定 |
 | `410` | `INVITE_EXPIRED` | 邀请已失效 |
 
 ## 11. C页面处理
@@ -411,10 +425,33 @@ GET /api/trips/{tripId}/versions
 
 ```text
 契约草案：已完成
-后端接口：待实现
-数据库模型：待实现
-C页面：可并行开发
+后端接口：核心链路已实现
+数据库模型：已实现
+C页面：可开始联调
 A业务规则：八条核心规则已确认
 ```
+
+已实现：
+
+- 邀请预览；
+- 成员加入和重复加入识别；
+- HttpOnly成员会话；
+- 当前身份读取和退出；
+- 持久化共享状态；
+- 成员权限校验；
+- 方案版本发布；
+- `baseVersion`版本冲突检测；
+- 当前最终版本读取；
+- 版本历史查询；
+- 数据库模式与Mock模式共存。
+
+待联调与后续增强：
+
+- C页面接入Cookie会话；
+- 真实方案生成写入`Plan`和`PlanPayload`；
+- 分享链接撤销和过期；
+- CSRF和更完整的会话安全策略；
+- 数据库迁移文件；
+- 生产HTTPS环境Cookie配置验证。
 
 不能修改v0.3已有字段含义。v0.4发布时只做向后兼容扩展。

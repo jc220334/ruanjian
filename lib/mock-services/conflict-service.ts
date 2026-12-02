@@ -55,30 +55,35 @@ export function confirmConflict(
   }
 
   if (decision === "decline") {
-    conflict.resolutionStatus = "declined";
     conflict.declinedByMemberIds = Array.from(
       new Set([...conflict.declinedByMemberIds, memberId]),
     );
     conflict.confirmedByMemberIds = conflict.confirmedByMemberIds.filter(
       (id) => id !== memberId,
     );
-    return conflict;
+  } else {
+    conflict.declinedByMemberIds = conflict.declinedByMemberIds.filter(
+      (id) => id !== memberId,
+    );
+    conflict.confirmedByMemberIds = Array.from(
+      new Set([...conflict.confirmedByMemberIds, memberId]),
+    );
   }
 
-  conflict.declinedByMemberIds = conflict.declinedByMemberIds.filter(
-    (id) => id !== memberId,
-  );
-  conflict.confirmedByMemberIds = Array.from(
-    new Set([...conflict.confirmedByMemberIds, memberId]),
-  );
-
-  const allMembersAccepted = conflict.memberIds.every((id) =>
-    conflict.confirmedByMemberIds.includes(id),
-  );
-
-  conflict.resolutionStatus = allMembersAccepted
-    ? "resolved"
-    : "partially_resolved";
+  if (conflict.declinedByMemberIds.length > 0) {
+    conflict.resolutionStatus = "declined";
+  } else if (
+    conflict.memberIds.length > 0 &&
+    conflict.memberIds.every((id) =>
+      conflict.confirmedByMemberIds.includes(id),
+    )
+  ) {
+    conflict.resolutionStatus = "resolved";
+  } else if (conflict.confirmedByMemberIds.length > 0) {
+    conflict.resolutionStatus = "partially_resolved";
+  } else {
+    conflict.resolutionStatus = "unresolved";
+  }
 
   return conflict;
 }
