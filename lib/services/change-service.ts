@@ -87,19 +87,100 @@ function buildEvent(params: {
   planId: string;
   planVersion: number;
   basePlan: TripPlan;
+  currentMemberIds: Set<string>;
 }): ChangeEvent {
-  const segment =
-    (params.input.impactedSegmentIds?.[0]
-      ? params.basePlan.sharedSegments.find(
-          (item) => item.id === params.input.impactedSegmentIds?.[0],
-        )
-      : undefined) ?? params.basePlan.sharedSegments.at(-1);
+  const requestedSegmentIds = Array.from(
+    new Set(params.input.impactedSegmentIds ?? []),
+  );
+  const requestedBranchIds = Array.from(
+    new Set(params.input.impactedBranchIds ?? []),
+  );
+  const segmentById = new Map(
+    params.basePlan.sharedSegments.map((segment) => [segment.id, segment]),
+  );
+  const branchById = new Map(
+    params.basePlan.branches.map((branch) => [branch.id, branch]),
+  );
 
-  if (!segment) {
+  const unknownSegmentIds = requestedSegmentIds.filter(
+    (id) => !segmentById.has(id),
+  );
+  if (unknownSegmentIds.length > 0) {
+    throw new MockServiceError(
+      400,
+      "INVALID_IMPACT_SCOPE",
+      `不存在的行程段：${unknownSegmentIds.join(", ")}`,
+      "impactedSegmentIds",
+    );
+  }
+
+  const unknownBranchIds = requestedBranchIds.filter(
+    (id) => !branchById.has(id),
+  );
+  if (unknownBranchIds.length > 0) {
+    throw new MockServiceError(
+      400,
+      "INVALID_IMPACT_SCOPE",
+      `不存在的行程分支：${unknownBranchIds.join(", ")}`,
+      "impactedBranchIds",
+    );
+  }
+
+  const defaultSegment = params.basePlan.sharedSegments.at(-1);
+  const impactedSegmentIds =
+    requestedSegmentIds.length > 0
+      ? requestedSegmentIds
+      : defaultSegment
+        ? [defaultSegment.id]
+        : [];
+
+  if (impactedSegmentIds.length === 0) {
     throw new MockServiceError(
       409,
       "PLAN_NOT_SELECTED",
       "当前方案没有可调整的行程段",
+    );
+  }
+
+  const requiredParticipantIds = Array.from(
+    new Set(
+      [
+        ...impactedSegmentIds.flatMap(
+          (id) => segmentById.get(id)?.participantIds ?? [],
+        ),
+        ...requestedBranchIds.flatMap(
+          (id) => branchById.get(id)?.participantIds ?? [],
+        ),
+      ],
+    ),
+  );
+  const requestedMemberIds = Array.from(
+    new Set(params.input.impactedMemberIds ?? []),
+  );
+  const unknownMemberIds = requestedMemberIds.filter(
+    (memberId) => !params.currentMemberIds.has(memberId),
+  );
+  if (unknownMemberIds.length > 0) {
+    throw new MockServiceError(
+      400,
+      "INVALID_IMPACT_SCOPE",
+      `不属于当前旅行的成员：${unknownMemberIds.join(", ")}`,
+      "impactedMemberIds",
+    );
+  }
+  const impactedMemberIds =
+    requestedMemberIds.length > 0
+      ? requestedMemberIds
+      : requiredParticipantIds;
+  const missingParticipantIds = requiredParticipantIds.filter(
+    (memberId) => !impactedMemberIds.includes(memberId),
+  );
+  if (missingParticipantIds.length > 0) {
+    throw new MockServiceError(
+      400,
+      "INVALID_IMPACT_SCOPE",
+      `受影响成员遗漏行程参与者：${missingParticipantIds.join(", ")}`,
+      "impactedMemberIds",
     );
   }
 
@@ -113,15 +194,9 @@ function buildEvent(params: {
     title: params.input.title,
     description: params.input.description,
     occurredAt: params.input.occurredAt,
-    impactedSegmentIds:
-      params.input.impactedSegmentIds?.length
-        ? params.input.impactedSegmentIds
-        : [segment.id],
-    impactedBranchIds: params.input.impactedBranchIds ?? [],
-    impactedMemberIds:
-      params.input.impactedMemberIds?.length
-        ? params.input.impactedMemberIds
-        : segment.participantIds,
+    impactedSegmentIds,
+    impactedBranchIds: requestedBranchIds,
+    impactedMemberIds,
     requiresSafetyNotice: getUrgencyResponsePolicy(
       params.input.urgency,
     ).requiresSafetyBanner,
@@ -304,6 +379,7 @@ export async function createChange(
     planId: trip.currentPlanId,
     planVersion: trip.currentVersion,
     basePlan,
+    currentMemberIds: new Set(trip.members.map((member) => member.id)),
   });
   const options = buildOptions(event, basePlan);
   const proposal = LiveChangeProposalSchema.parse({
@@ -389,6 +465,13 @@ export async function confirmChange(
   requireDatabaseMode();
   const context = await getActiveMemberContext(request, tripId);
   const record = await loadChange(changeId, tripId);
+  if (record.status === "published") {
+    throw new MockServiceError(
+      409,
+      "CHANGE_ALREADY_PUBLISHED",
+      "已发布的变更不能再修改确认状态",
+    );
+  }
   const stored = JSON.parse(record.proposalJson) as {
     event: ChangeEvent;
     proposal: unknown;
@@ -496,43 +579,18 @@ export async function publishChange(params: {
       "受影响成员尚未全部确认变更",
     );
   }
-  if (record.status !== "published" && record.status !== "confirmed") {
+  if (record.status === "published") {
+    throw new MockServiceError(
+      409,
+      "CHANGE_ALREADY_PUBLISHED",
+      "该变更已经发布，不能重复发布",
+    );
+  }
+  if (record.status !== "confirmed") {
     throw new MockServiceError(
       409,
       "CHANGE_NOT_CONFIRMED",
-      "变更尚未达到可发布状态",
-    );
-  }
-
-  const trip = await prisma.trip.findUnique({
-    where: { id: params.tripId },
-    include: { members: true },
-  });
-  if (!trip) {
-    throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
-  }
-  if (trip.currentVersion !== params.input.baseVersion) {
-    throw new MockServiceError(
-      409,
-      "VERSION_CONFLICT",
-      "方案已被更新，请加载最新版本后重试",
-      "baseVersion",
-    );
-  }
-
-  const version = await prisma.planVersion.findUnique({
-    where: {
-      tripId_version: {
-        tripId: params.tripId,
-        version: trip.currentVersion,
-      },
-    },
-  });
-  if (!version) {
-    throw new MockServiceError(
-      404,
-      "PLAN_NOT_FOUND",
-      "找不到当前方案版本",
+      "只有已确认的变更可以发布",
     );
   }
   const option = stored.proposal.options.find(
@@ -545,40 +603,100 @@ export async function publishChange(params: {
       "找不到所选变更方案",
     );
   }
-  const basePlan = TripPlanSchema.parse(
-    JSON.parse(version.snapshotJson),
-  );
-  const members: ContractMember[] = trip.members.map((member) => ({
-    id: member.id,
-    name: member.name,
-    role: member.role === "organizer" ? "organizer" : "member",
-    maxBudgetCents: member.maxBudget,
-  }));
 
-  let updatedPlan: TripPlan;
-  try {
-    updatedPlan = applyApprovedLiveChangeOption({
-      basePlan,
-      members,
-      event: stored.event,
-      option,
-      userConfirmed: true,
-      tripStatus: trip.status as TripPlan["status"],
-      nextStatus: "confirmed",
-      failOnBudgetOverrun: true,
+  const result = await prisma.$transaction(async (tx) => {
+    const currentChange = await tx.changeEventRecord.findUnique({
+      where: { id: params.changeId },
     });
-  } catch (error) {
-    throw new MockServiceError(
-      409,
-      "CHANGE_NOT_APPLICABLE",
-      error instanceof Error ? error.message : "变更无法应用",
+    if (!currentChange) {
+      throw new MockServiceError(
+        404,
+        "CHANGE_NOT_FOUND",
+        "找不到该变更事件",
+      );
+    }
+    if (currentChange.status === "published") {
+      throw new MockServiceError(
+        409,
+        "CHANGE_ALREADY_PUBLISHED",
+        "该变更已经发布，不能重复发布",
+      );
+    }
+    if (currentChange.status !== "confirmed") {
+      throw new MockServiceError(
+        409,
+        "CHANGE_NOT_CONFIRMED",
+        "只有已确认的变更可以发布",
+      );
+    }
+
+    const trip = await tx.trip.findUnique({
+      where: { id: params.tripId },
+      include: { members: true },
+    });
+    if (!trip) {
+      throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
+    }
+    if (trip.currentVersion !== params.input.baseVersion) {
+      throw new MockServiceError(
+        409,
+        "VERSION_CONFLICT",
+        "方案已被更新，请加载最新版本后重试",
+        "baseVersion",
+      );
+    }
+
+    const version = await tx.planVersion.findUnique({
+      where: {
+        tripId_version: {
+          tripId: params.tripId,
+          version: trip.currentVersion,
+        },
+      },
+    });
+    if (!version) {
+      throw new MockServiceError(
+        404,
+        "PLAN_NOT_FOUND",
+        "找不到当前方案版本",
+      );
+    }
+
+    const basePlan = TripPlanSchema.parse(
+      JSON.parse(version.snapshotJson),
     );
-  }
+    const members: ContractMember[] = trip.members.map((member) => ({
+      id: member.id,
+      name: member.name,
+      role: member.role === "organizer" ? "organizer" : "member",
+      maxBudgetCents: member.maxBudget,
+    }));
+    const nextStatus =
+      trip.status === "traveling" ? "traveling" : "confirmed";
 
-  const publishedAt = new Date();
-  const newVersion = trip.currentVersion + 1;
+    let updatedPlan: TripPlan;
+    try {
+      updatedPlan = applyApprovedLiveChangeOption({
+        basePlan,
+        members,
+        event: stored.event,
+        option,
+        userConfirmed: true,
+        tripStatus: trip.status as TripPlan["status"],
+        nextStatus,
+        failOnBudgetOverrun: true,
+      });
+    } catch (error) {
+      throw new MockServiceError(
+        409,
+        "CHANGE_NOT_APPLICABLE",
+        error instanceof Error ? error.message : "变更无法应用",
+      );
+    }
 
-  await prisma.$transaction(async (tx) => {
+    const publishedAt = new Date();
+    const newVersion = trip.currentVersion + 1;
+
     await tx.planVersion.updateMany({
       where: { tripId: params.tripId, status: "published" },
       data: { status: "superseded" },
@@ -591,7 +709,7 @@ export async function publishChange(params: {
         status: "published",
         snapshotJson: JSON.stringify({
           ...updatedPlan,
-          status: "confirmed",
+          status: nextStatus,
           version: newVersion,
           isDemo: false,
         } satisfies FinalTripPlan),
@@ -606,7 +724,7 @@ export async function publishChange(params: {
         currentPlanId: record.planId,
         publishedByMemberId: context.member.id,
         publishedAt,
-        status: "confirmed",
+        status: nextStatus,
       },
     });
     await tx.changeEventRecord.update({
@@ -627,12 +745,17 @@ export async function publishChange(params: {
         message: `${option.title}，当前方案已更新到v${newVersion}。`,
       })),
     });
+
+    return {
+      updatedPlan,
+      newVersion,
+    };
   });
 
   return {
     change: toChangeView(await loadChange(params.changeId, params.tripId)),
-    plan: updatedPlan,
-    newVersion,
+    plan: result.updatedPlan,
+    newVersion: result.newVersion,
   };
 }
 

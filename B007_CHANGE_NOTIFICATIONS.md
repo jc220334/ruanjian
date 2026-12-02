@@ -95,6 +95,14 @@ declined
 published
 ```
 
+发布约束：
+
+- 只有`confirmed`状态可以发布；
+- 已发布事件再次发布返回`409 CHANGE_ALREADY_PUBLISHED`；
+- 发布后不能再修改确认状态；
+- `baseVersion`校验在数据库事务内执行；
+- 旅行已处于`traveling`时，变更发布后保留`traveling`状态。
+
 ### 发起人发布新版本
 
 ```text
@@ -150,6 +158,9 @@ POST /api/trips/{tripId}/notifications/{notificationId}/read
 规则：
 
 - 只修改事件列出的受影响行程段；
+- `impactedSegmentIds`和`impactedBranchIds`必须真实存在于当前方案；
+- `impactedMemberIds`必须属于当前旅行并去重；
+- 受影响成员必须覆盖受影响行程段和分支的全部参与人；
 - 未受影响的共同行程保持不变；
 - 新增费用只归属受影响成员；
 - 个人预算超支时拒绝发布；
@@ -194,3 +205,12 @@ change_published
 - 普通成员禁止发布；
 - 通知只发给对应成员；
 - 通知已读。
+
+额外覆盖：
+
+- 三人旅行中仅两人受影响时，第三人无通知且不能确认；
+- 不存在行程段被拒绝；
+- 重复成员和重复行程段被去重；
+- 重复发布被拒绝；
+- 发布后确认被拒绝；
+- `traveling`状态在变更发布后保持。

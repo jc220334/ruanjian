@@ -360,7 +360,7 @@ export type FinalTripPlan = {
   tripId: string;
   planId: string;
   title: string;
-  status: "confirmed";
+  status: TripStatus;
   version: number;
   isDemo: boolean;
   sharedSegments: TravelSegment[];
