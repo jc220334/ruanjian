@@ -104,3 +104,22 @@ model ConflictConfirmation {
 
   @@unique([tripId, conflictId, memberId])
 }
+
+model AiRunRecord {
+  id                   String   @id @default(cuid())
+  tripId               String
+  stage                String
+  providerMode         String
+  model                String
+  promptVersion        String
+  toolCallsJson        String
+  blockedToolCallsJson String
+  validation           String
+  validationErrorsJson String
+  outputConfidence     String
+  usedFallback         Boolean  @default(false)
+  durationMs           Int
+  createdAt            DateTime @default(now())
+
+  @@index([tripId, createdAt])
+}
