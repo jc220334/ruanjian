@@ -12,7 +12,7 @@
 - [TASKS.md](TASKS.md)：三人 AI 协作分工、任务编号（`A/B/C`）、Sprint 节奏与 PR 规范
 - [API_CONTRACT.md](API_CONTRACT.md)：当前四页面联调 Mock API 契约（`v0.3`）
 - [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)：A 对硬约束、冲突、费用和方案发布的确认
-- [ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md)：B-003 成员、权限和版本规则确认草案
+- [ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md)：A 已确认的 B-003 八条核心规则与待确认项
 - [ROLE_C_CONFIRMATION.md](ROLE_C_CONFIRMATION.md)：C 身份、加入页、共享状态和错误交互确认
 - [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)：B-003 邀请、会话、共享状态和版本冲突接口草案
 
