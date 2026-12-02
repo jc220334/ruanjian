@@ -11,3 +11,4 @@ export * from "./live-change";
 export * from "./permissions";
 export * from "./plan-versions";
 export * from "./persistence";
+export * from "./ride-orders";

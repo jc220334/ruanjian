@@ -1,5 +1,6 @@
 import {
   type ChangeEvent,
+  type ConflictItem,
   type LiveChangeOption,
   type LiveChangeProposal,
   type Member,
@@ -7,6 +8,7 @@ import {
   type TripStatus,
   type UrgencyLevel,
 } from "../schemas";
+import { isConflictResolved } from "./consensus";
 import { computeCostLedger, type CostLedgerResult } from "./cost-ledger";
 import { validateRideCapacityAllocation } from "./tool-guardrails";
 
@@ -168,10 +170,13 @@ export function validateLiveChangeProposal(params: {
   };
 }
 
+export type BudgetGateScope = "impacted_only" | "whole_plan";
+
 export type LiveChangeApplicationReport = {
   updatedPlan: TripPlan;
   ledger: CostLedgerResult;
   overBudgetMemberIds: string[];
+  impactedOverBudgetMemberIds: string[];
   policy: UrgencyResponsePolicy;
 };
 
@@ -188,6 +193,8 @@ export function applyApprovedLiveChangeOptionWithReport(params: {
   tripStatus?: TripStatus;
   nextStatus?: Exclude<TripStatus, "completed">;
   failOnBudgetOverrun?: boolean;
+  budgetGateScope?: BudgetGateScope;
+  activeConflicts?: ConflictItem[];
   teamBudgetMaxCents?: number | null;
 }): LiveChangeApplicationReport {
   if (
@@ -198,6 +205,15 @@ export function applyApprovedLiveChangeOptionWithReport(params: {
   }
   if (!params.userConfirmed) {
     throw new Error("USER_CONFIRMATION_REQUIRED: 未经用户确认禁止生成新版本");
+  }
+
+  const unresolvedBlockingIds = (params.activeConflicts ?? [])
+    .filter((conflict) => conflict.severity === "blocking" && !isConflictResolved(conflict))
+    .map((conflict) => conflict.id);
+  if (unresolvedBlockingIds.length > 0) {
+    throw new Error(
+      `UNRESOLVED_BLOCKING_CONFLICT: 仍有未解决的阻塞冲突 (${unresolvedBlockingIds.join(", ")})`,
+    );
   }
 
   const policy = getUrgencyResponsePolicy(params.event.urgency);
@@ -236,9 +252,19 @@ export function applyApprovedLiveChangeOptionWithReport(params: {
     teamBudgetMaxCents: params.teamBudgetMaxCents,
   });
 
-  if (params.failOnBudgetOverrun && ledger.overBudgetMemberIds.length > 0) {
+  const impactedSet = new Set(params.event.impactedMemberIds);
+  const impactedOverBudgetMemberIds = ledger.overBudgetMemberIds.filter(
+    (memberId) => impactedSet.has(memberId),
+  );
+  const scope = params.budgetGateScope ?? "whole_plan";
+  const gatedOverBudgetIds =
+    scope === "impacted_only"
+      ? impactedOverBudgetMemberIds
+      : ledger.overBudgetMemberIds;
+
+  if (params.failOnBudgetOverrun && gatedOverBudgetIds.length > 0) {
     throw new Error(
-      `INVALID_BUDGET: 局部变更导致成员超出个人预算上限 (${ledger.overBudgetMemberIds.join(", ")})`,
+      `INVALID_BUDGET: 局部变更导致成员超出个人预算上限 (${gatedOverBudgetIds.join(", ")})`,
     );
   }
 
@@ -257,6 +283,7 @@ export function applyApprovedLiveChangeOptionWithReport(params: {
     updatedPlan,
     ledger,
     overBudgetMemberIds: ledger.overBudgetMemberIds,
+    impactedOverBudgetMemberIds,
     policy,
   };
 }
@@ -270,6 +297,8 @@ export function applyApprovedLiveChangeOption(params: {
   tripStatus?: TripStatus;
   nextStatus?: Exclude<TripStatus, "completed">;
   failOnBudgetOverrun?: boolean;
+  budgetGateScope?: BudgetGateScope;
+  activeConflicts?: ConflictItem[];
   teamBudgetMaxCents?: number | null;
 }): TripPlan {
   return applyApprovedLiveChangeOptionWithReport(params).updatedPlan;

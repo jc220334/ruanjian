@@ -1,4 +1,5 @@
 import {
+  ToolQuoteAttributionSchema,
   type AiCallableToolName,
   type DataConfidence,
   type RideOrder,
@@ -170,6 +171,22 @@ export function createAiToolDispatcher(params: {
               callCount,
             };
           }
+          const attribution = ToolQuoteAttributionSchema.safeParse({
+            confidence: offer.confidence,
+            quotedAt: offer.updatedAt,
+            provider: offer.provider,
+            ...(offer.quoteExpiresAt
+              ? { quoteExpiresAt: offer.quoteExpiresAt }
+              : {}),
+          });
+          if (!attribution.success) {
+            return {
+              ok: false,
+              code: "AI_PROVIDER_ERROR",
+              reason: "交通报价缺少合法来源或报价时间口径",
+              callCount,
+            };
+          }
         }
       }
 
@@ -198,6 +215,20 @@ export function createAiToolDispatcher(params: {
                 callCount,
               };
             }
+          }
+          const attribution = ToolQuoteAttributionSchema.safeParse({
+            confidence: q.confidence,
+            quotedAt: q.quotedAt,
+            provider: q.provider,
+            ...(q.quoteExpiresAt ? { quoteExpiresAt: q.quoteExpiresAt } : {}),
+          });
+          if (!attribution.success) {
+            return {
+              ok: false,
+              code: "AI_PROVIDER_ERROR",
+              reason: "打车报价缺少合法 quotedAt 或来源口径",
+              callCount,
+            };
           }
           if (/五座|5座|普通|sedan/i.test(q.vehicleType) && q.maxPassengers > 4) {
             const cap = validateRideCapacityAllocation({
