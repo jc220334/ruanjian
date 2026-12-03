@@ -1,0 +1,37 @@
+# 百度地图接入
+
+## 环境变量
+
+服务端AK仅写入本地或部署环境的 `.env`：
+
+```env
+MAP_API_KEY=服务端AK
+```
+
+浏览器端地图AK不能代替这个变量。当前接口只从服务端调用百度地图。
+
+## 地点搜索
+
+```text
+GET /api/maps/places?query=景点&region=青岛&page=0&pageSize=10
+```
+
+响应中的每个地点包含名称、地址、经纬度和分类。结果标记为
+`source=verified_live_api`，表示来自百度地图实时接口。
+
+## 地址转坐标
+
+```text
+GET /api/maps/geocode?address=北京市海淀区&city=北京市
+```
+
+## 安全边界
+
+- AK不出现在响应和日志中；
+- 前端不得直接请求百度地图服务端接口；
+- 超时时间为15秒；
+- 百度错误统一为`MAP_PROVIDER_ERROR`；
+- 未配置AK时返回`503 MAP_PROVIDER_CONFIG`；
+- 参数错误返回`400 INVALID_REQUEST`。
+
+当前接入地点搜索和地理编码。路线规划、周边检索和静态地图可在同一Provider中继续扩展。

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as generatePlansRoute } from "@/app/api/trips/[tripId]/ai/plans/generate/route";
 import { prisma } from "@/lib/db";
@@ -28,7 +28,12 @@ function completion(
   );
 }
 
+beforeEach(() => {
+  vi.stubEnv("DEEPSEEK_PROVIDER_MODE", "mock");
+});
+
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await prisma.aiRunRecord.deleteMany({
     where: { tripId: DEMO_TRIP_ID },
   });
