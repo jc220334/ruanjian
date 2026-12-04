@@ -10,6 +10,7 @@
 - [DEVELOPMENT.md](DEVELOPMENT.md)：本地环境要求、启动流程、测试与数据库脚本
 - [PROTOTYPE.md](PROTOTYPE.md)：第一版（MVP）技术架构、Mock 设计、规则引擎与验收标准
 - [TASKS.md](TASKS.md)：三人 AI 协作分工、任务编号（`A/B/C`）、Sprint 节奏与 PR 规范
+- [TASK2.md](TASK2.md)：真实业务闭环、比赛交付与 Task 2 分工
 - [API_CONTRACT.md](API_CONTRACT.md)：当前四页面联调 Mock API 契约（`v0.3`）
 - [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)：A 对硬约束、冲突、费用和方案发布的确认
 - [ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md)：A 已确认的 B-003 八条核心规则与待确认项
