@@ -13,6 +13,7 @@ import type {
   ConsensusCard,
   ConsensusConflict,
   MemberSignal,
+  OrganizerInviteLink,
   TripWorkspaceV04,
 } from "@/types/trip";
 
@@ -230,6 +231,30 @@ export async function getInvitePreview(tripId: string, shareToken: string) {
     startAt: trip.startAt.toISOString(),
     endAt: trip.endAt.toISOString(),
     organizerName: trip.members[0]?.name ?? "发起人",
+    isDemo: false,
+  };
+}
+
+export async function getOrganizerInviteLink(
+  request: Request,
+  tripId: string,
+): Promise<OrganizerInviteLink> {
+  const context = await getActiveMemberContext(request, tripId);
+
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以获取邀请链接",
+    );
+  }
+
+  return {
+    tripId,
+    shareToken: context.trip.shareToken,
+    invitePath: `/trips/${tripId}/join?invite=${encodeURIComponent(
+      context.trip.shareToken,
+    )}`,
     isDemo: false,
   };
 }

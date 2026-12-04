@@ -5,5 +5,10 @@ export default async function Page({
   params: Promise<{ tripId: string }>;
 }) {
   const { tripId } = await params;
-  return <MaterialImport tripId={tripId} />;
+  return (
+    <MaterialImport
+      tripId={tripId}
+      formal={process.env.TRIP_DATA_MODE === "db"}
+    />
+  );
 }

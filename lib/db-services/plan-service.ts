@@ -2,11 +2,13 @@ import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { getDatabaseWorkspace } from "@/lib/db-services/trip-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
+import type { DraftPlan } from "@/ai";
 import type {
   FinalTripPlan,
   PlanList,
   PlanSummary,
 } from "@/types/trip";
+import type { PlanAgentContext } from "@/lib/ai/plan-context";
 
 function parseJson<T>(value: string, field: string): T {
   try {
@@ -39,6 +41,113 @@ export async function getDatabasePlans(params: {
     ),
     nextPageAfterSelection: `/trips/${params.tripId}/plan`,
   };
+}
+
+function toCandidatePlanSummary(
+  plan: DraftPlan,
+  context: PlanAgentContext,
+): PlanSummary {
+  const fallbackMemberCostCents = Math.round(
+    (plan.estimatedPerPersonRangeCents.min +
+      plan.estimatedPerPersonRangeCents.max) /
+      2,
+  );
+  const generatedCosts = new Map(
+    (plan.memberCosts ?? []).map((item) => [item.memberId, item]),
+  );
+  const memberCosts = context.members.map((member) => {
+    const generated = generatedCosts.get(member.id);
+    return {
+      memberId: member.id,
+      estimatedCostCents:
+        generated?.estimatedCostCents ?? fallbackMemberCostCents,
+      budgetStatus:
+        generated?.budgetStatus ??
+        (member.budgetStatus as PlanSummary["memberCosts"][number]["budgetStatus"]),
+    };
+  });
+
+  return {
+    id: `ai-${context.tripId}-${plan.type}`,
+    type: plan.type,
+    title: plan.title,
+    destination: plan.destination,
+    summary: plan.summary,
+    estimatedTotalCostCents: plan.estimatedTotalCostCents,
+    estimatedPerPersonRangeCents: plan.estimatedPerPersonRangeCents,
+    memberCosts,
+    durationText: plan.durationText,
+    hardConstraintStatus: plan.hardConstraintStatus,
+    blockingConflictIds: plan.blockingConflictIds ?? [],
+    dataConfidence: plan.dataConfidence,
+    highlights: plan.highlights,
+    tradeoffs: plan.tradeoffs,
+    risks: plan.risks,
+    unknowns: plan.unknowns,
+  };
+}
+
+/**
+ * Persists a generated lineup into the trip's candidate list.
+ *
+ * Candidate IDs are deterministic per trip and plan type so regeneration
+ * replaces the previous candidate instead of duplicating it. This does not
+ * create a final executable itinerary or a published version.
+ */
+export async function saveGeneratedCandidatePlans(params: {
+  request: Request;
+  context: PlanAgentContext;
+  plans: DraftPlan[];
+}): Promise<PlanSummary[]> {
+  await getActiveMemberContext(params.request, params.context.tripId);
+
+  const summaries = params.plans.map((plan) =>
+    toCandidatePlanSummary(plan, params.context),
+  );
+
+  await prisma.$transaction(async (tx) => {
+    const trip = await tx.trip.findUnique({
+      where: { id: params.context.tripId },
+    });
+
+    if (!trip) {
+      throw new MockServiceError(
+        404,
+        "TRIP_NOT_FOUND",
+        "找不到该旅行",
+        "tripId",
+      );
+    }
+
+    for (const summary of summaries) {
+      const payloadJson = JSON.stringify(summary);
+      await tx.plan.upsert({
+        where: { id: summary.id },
+        create: {
+          id: summary.id,
+          tripId: params.context.tripId,
+          type: summary.type,
+          title: summary.title,
+          payloadJson,
+        },
+        update: {
+          type: summary.type,
+          title: summary.title,
+          payloadJson,
+          finalPayloadJson: null,
+        },
+      });
+    }
+
+    if (["draft", "collecting", "planning"].includes(trip.status)) {
+      await tx.trip.update({
+        where: { id: trip.id },
+        data: { status: "planning" },
+      });
+    }
+  });
+
+  return summaries;
 }
 
 export async function publishDatabasePlan(params: {

@@ -9,6 +9,21 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 describe("C web client", () => {
+  it("uses Cookie credentials without a demo header for member sessions", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ data: { memberId: "real" } })),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    await request("/api/session?tripId=real", "");
+    expect(fetcher.mock.calls[0][1]).toMatchObject({
+      credentials: "same-origin",
+    });
+    expect(fetcher.mock.calls[0][1].headers).not.toHaveProperty(
+      "X-Demo-Member-Id",
+    );
+  });
   it("isolates demo identities by trip and preserves cents", () => {
     expect(identityKey("one")).not.toBe(identityKey("two"));
     expect(money(10001)).toContain("100.01");
@@ -28,16 +43,14 @@ describe("C web client", () => {
   it("keeps version and business conflicts distinguishable", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              error: { code: "VERSION_CONFLICT", message: "新版本" },
-            }),
-            { status: 409 },
-          ),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: { code: "VERSION_CONFLICT", message: "新版本" },
+          }),
+          { status: 409 },
         ),
+      ),
     );
     await expect(request("/api/example", "member-a")).rejects.toMatchObject({
       status: 409,

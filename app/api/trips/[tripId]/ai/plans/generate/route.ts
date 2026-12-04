@@ -1,6 +1,8 @@
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { generatePlansWithTools } from "@/lib/ai/plan-generation-service";
 import { buildPlanAgentContext } from "@/lib/ai/plan-context";
+import { saveGeneratedCandidatePlans } from "@/lib/db-services/plan-service";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { handleRouteError } from "@/lib/route-error";
 
 export async function POST(
@@ -14,10 +16,20 @@ export async function POST(
     const result = await generatePlansWithTools({
       context: planContext,
     });
+    const savedToCandidates = isDatabaseMode();
+
+    if (savedToCandidates) {
+      await saveGeneratedCandidatePlans({
+        request,
+        context: planContext,
+        plans: result.plans,
+      });
+    }
 
     return apiSuccess({
       tripId,
       isDemo: planContext.isDemo,
+      savedToCandidates,
       plans: result.plans,
       toolObservations: result.toolLoop.observations,
       warnings: result.toolLoop.warnings,
