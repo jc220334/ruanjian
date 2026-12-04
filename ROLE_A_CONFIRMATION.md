@@ -81,5 +81,29 @@
 
 - **`API_CONTRACT.md v0.3` 稳定字段**：确认同意（并同步响应 B-003 草案中的成员加入与分享链接、硬约束权限保护、多版本切换锁定与预算脱敏策略）。
 - **固定 `tripId=demo-five-person`**：确认同意。
-- **第一版范围**：确认同意（仅覆盖需求输入、共识板与纠错、三方案对比与选择、最终行程四页闭环）。
+- **第一版范围**：确认同意（仅覆盖需求输入、共识板与纠错、三方案对比与选择、最终行程四页闭环，并预留行中局部变更与叫车确认接口）。
 - **时间与金额格式**：确认同意（时间使用带时区 ISO 8601 `+08:00`，金额使用整数“分”）。
+
+## 9. P0/P1 遗留规则最终拍板（2026-12-02 补充确认）
+
+针对 [API_CONTRACT.md](API_CONTRACT.md#L1251-L1260)、[ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md) 与 [ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md](ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md) 第 7 节遗留待确认项，A 正式拍板如下：
+
+1. **网约车报价与订单状态机规范（对应 `ai/schemas/trip-plan.ts`、`ai/rules/ride-orders.ts`）**：
+   - `RideQuote` 必须绑定 `quotedAt`（ISO 8601 带时区）、`quoteSource`（与 `confidence` 一致）及 `quoteExpiresAt`（默认 TTL 5 分钟）；`ToolQuoteAttributionSchema` 由 `ai/tools/dispatcher.ts` 在所有交通与打车工具返回时强制校验。
+   - `CreateRideOrderDraftInputSchema` 强制必填非重复 `passengerIds`，禁止服务端在未传乘客名单时静默代填全员。
+   - 订单状态机主干：`draft → waiting_for_user_confirmation → confirmed/matching → dispatching/driver_assigned → passenger_onboard → completed`（以及异常态 `quote_expired` / `no_driver` / `canceled_by_user` / `canceled_by_driver` / `failed`）。
+   - 进入确认前必须调用复价校验：报价丢失返回 `409 RIDE_QUOTE_NOT_FOUND`（或 `404`），过期返回 `409 RIDE_QUOTE_EXPIRED`（文案：“打车报价已过期，请重新报价后再确认”），价格变动返回 `409 RIDE_PRICE_CHANGED`（文案：“打车实时/演示价格已发生变化，请按最新报价重新确认”）。所有确认后有效订单必须同时写入 `userConfirmationToken`、`userConfirmedPriceCents` 与 `confirmedAt`；`completed` 状态必须写入 `finalSettledPriceCents`。
+
+2. **B-007 局部变更预算闸门口径（对应 `ai/rules/live-change.ts`）**：
+   - 确立双口径支撑：默认全案合规旅行中采用“整案预算闸门（`whole_plan`）”确保全员账本不超支；当已发布方案存在历史特例超支时，A 在规则层提供 `budgetGateScope: "impacted_only"`（仅阻断因本次变更导致超支的 `impactedMemberIds`），同时继续在报告中返回全量 `overBudgetMemberIds` 供透明提示。
+
+3. **方案发布后新增阻塞冲突口径**：
+   - 无论在首次发布还是行中变更发布前，只要当前旅行仍存在任意未解决 `blocking` 冲突，一律返回 `409 UNRESOLVED_BLOCKING_CONFLICT` 阻止发布新版本；新产生的阻塞冲突必须由受直接影响成员重新确认或修改原硬约束解除后才可继续发布。
+
+4. **分支方案被拒绝后的完整流程（对应 `API_CONTRACT.md` §15.2）**：
+   - 任一受影响成员拒绝分支冲突（`declined`）后，冲突状态保持 `declined` 且不可被他人接受覆盖；`selectPlan` 返回 `409 PLAN_NOT_SELECTABLE`；前端引导返回共识板修改约束或回到方案对比页切换其他不触发该冲突的候选方案；原拒绝者后续改为 `accept` 且所有受影响成员均接受后，冲突恢复 `resolved`。
+
+5. **个人预算上限 vs 个人预计费用的产品可见范围（对应 `API_CONTRACT.md` §15.2 & `ROLE_A_B003_CONFIRMATION.md` §7）**：
+   - **个人预算上限（`maxBudgetCents`）**：严格仅本人可见，团队共享响应与发起人视图永远脱敏（不返还金额，仅显示 `within / at_risk / over / not_shared`）。
+   - **个人预计旅行费用（`memberCosts.estimatedCostCents` / 账本分摊明细）**：第一版在团队方案对比与账本页公开用于共同确认分摊公允性；正式产品中支持成员在隐私开关中关闭个人消费明细对他人展示（默认保留风险状态）。
+

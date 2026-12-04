@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAiToolJsonSchemas,
   buildCoreJsonSchemas,
+  CreateRideOrderDraftInputSchema,
   CreateTripInputSchema,
   DEMO_CREATE_TRIP_INPUT,
   DEMO_FINAL_PLAN_CONTRACT,
@@ -14,7 +15,9 @@ import {
   LiveChangeProposalSchema,
   PlansResponseDataSchema,
   RideOrderSchema,
+  RideQuoteSchema,
   SignalPatchInputSchema,
+  ToolQuoteAttributionSchema,
   TripPlanSchema,
   WorkspaceResponseDataSchema,
 } from "../../ai";
@@ -200,22 +203,143 @@ describe("Role A Zod Schemas & JSON Schema Generation (A-001 / A-002)", () => {
     expect(unconfirmedMatchingRide.success).toBe(false);
   });
 
-  it("exports valid JSON Schemas for core domain models and callable AI tools", () => {
+  it("exports valid JSON Schemas for all 12 core domain models and callable AI tools", () => {
     const coreSchemas = buildCoreJsonSchemas();
     expect(Object.keys(coreSchemas)).toEqual(
       expect.arrayContaining([
         "TripBrief",
         "ConstraintCard",
-        "ExtractedGroupSignal",
-        "TripPlan",
+        "GroupSignal",
+        "DestinationCandidate",
+        "TravelBranch",
         "CostItem",
+        "TripPlan",
+        "LivePlan",
         "ChangeEvent",
+        "RideQuote",
+        "RideOrder",
+        "Task",
+        "ExtractedGroupSignal",
         "AiRun",
       ]),
     );
     for (const schema of Object.values(coreSchemas)) {
       expect(schema).toBeTypeOf("object");
     }
+
+    expect(
+      RideQuoteSchema.safeParse({
+        provider: "mock-ride",
+        vehicleType: "七座商务车",
+        maxPassengers: 6,
+        estimatedPriceCents: 7200,
+        currency: "CNY",
+        estimatedDurationMinutes: 18,
+        availability: "available",
+        quotedAt: "2026-12-06T12:00:00+08:00",
+        quoteExpiresAt: "2026-12-06T12:05:00+08:00",
+        quoteSource: "mock",
+        confidence: "mock",
+      }).success,
+    ).toBe(true);
+
+    // Mismatched quoteSource vs confidence or missing quotedAt fails
+    expect(
+      RideQuoteSchema.safeParse({
+        provider: "mock-ride",
+        vehicleType: "七座商务车",
+        maxPassengers: 6,
+        estimatedPriceCents: 7200,
+        currency: "CNY",
+        estimatedDurationMinutes: 18,
+        availability: "available",
+        quotedAt: "2026-12-06T12:00:00+08:00",
+        quoteSource: "live",
+        confidence: "mock",
+      }).success,
+    ).toBe(false);
+
+    // Confirmed ride order requires token, userConfirmedPriceCents, and confirmedAt
+    expect(
+      RideOrderSchema.safeParse({
+        orderId: "ride-003",
+        quoteId: "quote-003",
+        provider: "mock-ride",
+        vehicleType: "七座商务车",
+        maxPassengers: 6,
+        passengerIds: ["member-a", "member-b"],
+        estimatedPriceCents: 7200,
+        userConfirmedPriceCents: 7200,
+        finalSettledPriceCents: null,
+        status: "confirmed",
+        userConfirmationToken: "signed-token",
+        confirmedAt: "2026-12-06T12:01:00+08:00",
+        confidence: "mock",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      RideOrderSchema.safeParse({
+        orderId: "ride-004",
+        quoteId: "quote-004",
+        provider: "mock-ride",
+        vehicleType: "七座商务车",
+        maxPassengers: 6,
+        passengerIds: ["member-a", "member-b"],
+        estimatedPriceCents: 7200,
+        userConfirmedPriceCents: null,
+        finalSettledPriceCents: null,
+        status: "matching",
+        userConfirmationToken: "signed-token",
+        confirmedAt: "2026-12-06T12:01:00+08:00",
+        confidence: "mock",
+      }).success,
+    ).toBe(false);
+
+    // Completed ride order requires finalSettledPriceCents
+    expect(
+      RideOrderSchema.safeParse({
+        orderId: "ride-005",
+        quoteId: "quote-005",
+        provider: "mock-ride",
+        vehicleType: "七座商务车",
+        maxPassengers: 6,
+        passengerIds: ["member-a", "member-b"],
+        estimatedPriceCents: 7200,
+        userConfirmedPriceCents: 7200,
+        finalSettledPriceCents: null,
+        status: "completed",
+        userConfirmationToken: "signed-token",
+        confirmedAt: "2026-12-06T12:01:00+08:00",
+        confidence: "mock",
+      }).success,
+    ).toBe(false);
+
+    // Ride order draft requires explicit non-duplicate passengerIds
+    expect(
+      CreateRideOrderDraftInputSchema.safeParse({ quoteId: "q-1" }).success,
+    ).toBe(false);
+    expect(
+      CreateRideOrderDraftInputSchema.safeParse({
+        quoteId: "q-1",
+        passengerIds: ["member-a", "member-a"],
+      }).success,
+    ).toBe(false);
+    expect(
+      CreateRideOrderDraftInputSchema.safeParse({
+        quoteId: "q-1",
+        passengerIds: ["member-a", "member-b"],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      ToolQuoteAttributionSchema.safeParse({
+        confidence: "mock",
+        quotedAt: "2026-12-06T12:00:00+08:00",
+        provider: "mock-ride",
+        quoteExpiresAt: "2026-12-06T12:05:00+08:00",
+      }).success,
+    ).toBe(true);
 
     expect(
       SignalPatchInputSchema.safeParse({

@@ -108,23 +108,53 @@ export const TransportSelectionSchema = z
   });
 export type TransportSelection = z.infer<typeof TransportSelectionSchema>;
 
-export const RideQuoteSchema = z.object({
-  quoteId: NonEmptyStringSchema.optional(),
-  provider: NonEmptyStringSchema,
-  vehicleType: NonEmptyStringSchema,
-  maxPassengers: PositiveIntSchema,
-  estimatedPriceCents: CentsSchema,
-  currency: z.literal("CNY"),
-  estimatedDurationMinutes: PositiveIntSchema,
-  pickupEtaMinutes: z.number().int().nonnegative().optional(),
-  availability: AvailabilityLevelSchema,
-  quotedAt: IsoDateTimeWithTzSchema.optional(),
-  quoteExpiresAt: IsoDateTimeWithTzSchema.optional(),
-  quoteSource: DataConfidenceSchema.optional(),
-  cancellationPolicy: NonEmptyStringSchema.optional(),
-  confidence: DataConfidenceSchema.default("mock"),
-});
+export const RideQuoteSchema = z
+  .object({
+    quoteId: NonEmptyStringSchema.optional(),
+    provider: NonEmptyStringSchema,
+    vehicleType: NonEmptyStringSchema,
+    maxPassengers: PositiveIntSchema,
+    estimatedPriceCents: CentsSchema,
+    currency: z.literal("CNY"),
+    estimatedDurationMinutes: PositiveIntSchema,
+    pickupEtaMinutes: z.number().int().nonnegative().optional(),
+    availability: AvailabilityLevelSchema,
+    quotedAt: IsoDateTimeWithTzSchema,
+    quoteExpiresAt: IsoDateTimeWithTzSchema.optional(),
+    quoteSource: DataConfidenceSchema,
+    cancellationPolicy: NonEmptyStringSchema.optional(),
+    confidence: DataConfidenceSchema.default("mock"),
+  })
+  .superRefine((quote, ctx) => {
+    if (
+      quote.quoteExpiresAt &&
+      Date.parse(quote.quoteExpiresAt) <= Date.parse(quote.quotedAt)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["quoteExpiresAt"],
+        message: "quoteExpiresAt 必须晚于 quotedAt",
+      });
+    }
+    if (quote.quoteSource !== quote.confidence) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["quoteSource"],
+        message: `quoteSource (${quote.quoteSource}) 必须与 confidence (${quote.confidence}) 一致`,
+      });
+    }
+  });
 export type RideQuote = z.infer<typeof RideQuoteSchema>;
+
+const POST_CONFIRMATION_RIDE_STATUSES = new Set([
+  "confirmed",
+  "dispatching",
+  "matching",
+  "driver_assigned",
+  "driver_arriving",
+  "passenger_onboard",
+  "completed",
+]);
 
 export const RideOrderSchema = z
   .object({
@@ -140,9 +170,18 @@ export const RideOrderSchema = z
     status: RideOrderStatusSchema,
     userConfirmationToken: NonEmptyStringSchema.optional(),
     confirmedAt: IsoDateTimeWithTzSchema.optional(),
+    quoteExpiresAt: IsoDateTimeWithTzSchema.optional(),
+    repriceFailureReason: NonEmptyStringSchema.optional(),
     confidence: DataConfidenceSchema,
   })
   .superRefine((order, ctx) => {
+    if (new Set(order.passengerIds).size !== order.passengerIds.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["passengerIds"],
+        message: "乘车成员 passengerIds 不允许重复",
+      });
+    }
     if (order.passengerIds.length > order.maxPassengers) {
       ctx.addIssue({
         code: "custom",
@@ -150,15 +189,34 @@ export const RideOrderSchema = z
         message: `乘客人数 (${order.passengerIds.length}) 不允许超过车辆核载 (${order.maxPassengers})`,
       });
     }
-    const requiresUserConfirm =
-      order.status !== "draft" &&
-      order.status !== "waiting_for_user_confirmation" &&
-      order.status !== "failed";
-    if (requiresUserConfirm && !order.userConfirmationToken) {
+    if (POST_CONFIRMATION_RIDE_STATUSES.has(order.status)) {
+      if (!order.userConfirmationToken) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["userConfirmationToken"],
+          message: "已确认或派单中的网约车订单必须携带 userConfirmationToken",
+        });
+      }
+      if (order.userConfirmedPriceCents === null) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["userConfirmedPriceCents"],
+          message: "已确认或派单中的网约车订单必须记录 userConfirmedPriceCents",
+        });
+      }
+      if (!order.confirmedAt) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["confirmedAt"],
+          message: "已确认或派单中的网约车订单必须记录 confirmedAt",
+        });
+      }
+    }
+    if (order.status === "completed" && order.finalSettledPriceCents === null) {
       ctx.addIssue({
         code: "custom",
-        path: ["userConfirmationToken"],
-        message: "非草稿状态的网约车订单必须携带 userConfirmationToken",
+        path: ["finalSettledPriceCents"],
+        message: "已完成订单必须记录最终结算价 finalSettledPriceCents",
       });
     }
   });
@@ -303,6 +361,9 @@ export const TaskItemSchema = z.object({
   status: TaskStatusSchema,
 });
 export type TaskItem = z.infer<typeof TaskItemSchema>;
+
+export const TaskSchema = TaskItemSchema;
+export type Task = TaskItem;
 
 export const DraftPlanScoreSchema = z.object({
   hardViolationPenalty: z.number().nonnegative(),

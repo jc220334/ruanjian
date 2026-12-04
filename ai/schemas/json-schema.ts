@@ -18,13 +18,17 @@ import {
 } from "./trip-brief";
 import {
   CostItemSchema,
+  DestinationCandidateSchema,
   DraftPlanSchema,
   MemberBudgetVisibilityItemSchema,
   PlanVersionRecordSchema,
   RideOrderSchema,
   RideQuoteSchema,
+  TaskSchema,
+  TravelBranchSchema,
   TripPlanSchema,
 } from "./trip-plan";
+import { LivePlanSchema } from "./change-event";
 import { VisionModelRawResponseSchema } from "./vision";
 
 export const CORE_DOMAIN_SCHEMAS = {
@@ -32,13 +36,17 @@ export const CORE_DOMAIN_SCHEMAS = {
   CreateTripInput: CreateTripInputSchema,
   ShareInviteLink: ShareInviteLinkSchema,
   ConstraintCard: ConstraintCardSchema,
+  GroupSignal: ExtractedGroupSignalSchema,
   ExtractedGroupSignal: ExtractedGroupSignalSchema,
   WorkspaceSignal: WorkspaceSignalSchema,
   SignalExtractionOutput: SignalExtractionOutputSchema,
   SignalPatchInput: SignalPatchInputSchema,
   ConsensusBoard: ConsensusBoardSchema,
+  DestinationCandidate: DestinationCandidateSchema,
+  TravelBranch: TravelBranchSchema,
   DraftPlan: DraftPlanSchema,
   TripPlan: TripPlanSchema,
+  LivePlan: LivePlanSchema,
   PlanVersionRecord: PlanVersionRecordSchema,
   CostItem: CostItemSchema,
   MemberBudgetVisibilityItem: MemberBudgetVisibilityItemSchema,
@@ -46,6 +54,7 @@ export const CORE_DOMAIN_SCHEMAS = {
   RideOrder: RideOrderSchema,
   ChangeEvent: ChangeEventSchema,
   LiveChangeProposal: LiveChangeProposalSchema,
+  Task: TaskSchema,
   VisionModelRawResponse: VisionModelRawResponseSchema,
   AiRun: AiRunSchema,
 } as const;

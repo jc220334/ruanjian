@@ -11,9 +11,14 @@
 - [PROTOTYPE.md](PROTOTYPE.md)：第一版（MVP）技术架构、Mock 设计、规则引擎与验收标准
 - [TASKS.md](TASKS.md)：三人 AI 协作分工、任务编号（`A/B/C`）、Sprint 节奏与 PR 规范
 - [TASK2.md](TASK2.md)：真实业务闭环、比赛交付与 Task 2 分工
-- [API_CONTRACT.md](API_CONTRACT.md)：当前四页面联调 Mock API 契约（`v0.3`）
-- [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)：A 对硬约束、冲突、费用和方案发布的确认
-- [ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md)：A 已确认的 B-003 八条核心规则与待确认项
+- [API_CONTRACT.md](API_CONTRACT.md)：当前后端与页面联调 API 契约（`v0.5`）
+- [ROLE_A_P0_CHECKLIST.md](ROLE_A_P0_CHECKLIST.md)：A-001 一页 P0 流程与验收检查表
+- [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)：A 对硬约束、冲突、费用、状态机与方案发布的确认
+- [ROLE_A_B003_CONFIRMATION.md](ROLE_A_B003_CONFIRMATION.md)：A 对 B-003 权限、共享状态与版本规则的全量确认
+- [ROLE_A_V05_CONTRACT_REVIEW.md](ROLE_A_V05_CONTRACT_REVIEW.md)：A 对 API 契约 v0.4/v0.5 的审定与合入意见
+- [ROLE_A_AI_EVAL_REPORT.md](ROLE_A_AI_EVAL_REPORT.md)：A-007 5 阶段 45 例 AI 与规则评测报告
+- [ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md](ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md)：A 对 B-003 / B-006 / B-007 / B-008 的初验与二轮复验报告
+- [ROLE_A_PRODUCT_DEFENSE.md](ROLE_A_PRODUCT_DEFENSE.md)：A 主责的答辩产品说明与 5 分钟 Demo 讲稿
 - [ROLE_C_CONFIRMATION.md](ROLE_C_CONFIRMATION.md)：C 身份、加入页、共享状态和错误交互确认
 - [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)：B-003 邀请、会话、共享状态和版本冲突接口（核心后端已实现）
 - [B004_AI_RUNTIME.md](B004_AI_RUNTIME.md)：DeepSeek工具调用、Mock工具、安全护栏和Live密钥说明

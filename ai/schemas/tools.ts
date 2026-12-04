@@ -97,11 +97,21 @@ export const QuoteRideInputSchema = z.object({
 });
 export type QuoteRideInput = z.infer<typeof QuoteRideInputSchema>;
 
-export const CreateRideOrderDraftInputSchema = z.object({
-  quoteId: NonEmptyStringSchema,
-  passengerIds: z.array(NonEmptyStringSchema).min(1).optional(),
-  userConfirmed: z.literal(false).default(false),
-});
+export const CreateRideOrderDraftInputSchema = z
+  .object({
+    quoteId: NonEmptyStringSchema,
+    passengerIds: z.array(NonEmptyStringSchema).min(1),
+    userConfirmed: z.literal(false).default(false),
+  })
+  .superRefine((value, ctx) => {
+    if (new Set(value.passengerIds).size !== value.passengerIds.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["passengerIds"],
+        message: "乘车成员 passengerIds 不允许重复",
+      });
+    }
+  });
 export type CreateRideOrderDraftInput = z.infer<
   typeof CreateRideOrderDraftInputSchema
 >;
@@ -124,8 +134,15 @@ export const ToolQuoteAttributionSchema = z.object({
   confidence: DataConfidenceSchema,
   quotedAt: IsoDateTimeWithTzSchema,
   provider: NonEmptyStringSchema,
+  quoteExpiresAt: IsoDateTimeWithTzSchema.optional(),
 });
 export type ToolQuoteAttribution = z.infer<typeof ToolQuoteAttributionSchema>;
+
+export function validateToolQuoteAttribution(
+  input: unknown,
+): ToolQuoteAttribution {
+  return ToolQuoteAttributionSchema.parse(input);
+}
 
 export const AI_TOOL_INPUT_SCHEMAS = {
   search_transport: SearchTransportInputSchema,

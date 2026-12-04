@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   allocateCostItemCents,
   applyApprovedLiveChangeOption,
+  applyApprovedLiveChangeOptionWithReport,
   buildBudgetVisibilityView,
   canSelectAndPublishPlan,
+  canTransitionRideOrderStatus,
   computeCostLedger,
   DEMO_FINAL_PLAN_CONTRACT,
   DEMO_FIVE_MEMBERS,
@@ -18,6 +20,7 @@ import {
   isConflictResolved,
   partitionMemberSignals,
   validateLocalizedLiveChangePatch,
+  validateRideConfirmationReprice,
   validateThreePlanLineup,
   type ConflictItem,
 } from "../../ai";
@@ -262,5 +265,115 @@ describe("Role A Deterministic Rules: Consensus, Ledger, Plans & Live Change", (
       },
     });
     expect(invalidGlobalRewrite.valid).toBe(false);
+  });
+
+  it("enforces ride order state transitions, mandatory repricing, and live-change budget/conflict gates", () => {
+    expect(canTransitionRideOrderStatus("draft", "waiting_for_user_confirmation")).toBe(true);
+    expect(canTransitionRideOrderStatus("waiting_for_user_confirmation", "confirmed")).toBe(true);
+    expect(canTransitionRideOrderStatus("confirmed", "dispatching")).toBe(true);
+    expect(canTransitionRideOrderStatus("completed", "matching")).toBe(false);
+
+    const validReprice = validateRideConfirmationReprice({
+      quote: {
+        estimatedPriceCents: 7200,
+        quotedAt: "2026-12-06T12:00:00+08:00",
+        quoteExpiresAt: "2026-12-06T12:05:00+08:00",
+      },
+      draftEstimatedPriceCents: 7200,
+      userConfirmedPriceCents: 7200,
+      nowIso: "2026-12-06T12:02:00+08:00",
+    });
+    expect(validReprice.ok).toBe(true);
+
+    const expiredReprice = validateRideConfirmationReprice({
+      quote: {
+        estimatedPriceCents: 7200,
+        quotedAt: "2026-12-06T12:00:00+08:00",
+        quoteExpiresAt: "2026-12-06T12:05:00+08:00",
+      },
+      draftEstimatedPriceCents: 7200,
+      userConfirmedPriceCents: 7200,
+      nowIso: "2026-12-06T12:06:00+08:00",
+    });
+    expect(expiredReprice.ok).toBe(false);
+    if (!expiredReprice.ok) {
+      expect(expiredReprice.code).toBe("RIDE_QUOTE_EXPIRED");
+    }
+
+    const changedReprice = validateRideConfirmationReprice({
+      quote: {
+        estimatedPriceCents: 8000,
+        quotedAt: "2026-12-06T12:00:00+08:00",
+        quoteExpiresAt: "2026-12-06T12:05:00+08:00",
+      },
+      draftEstimatedPriceCents: 7200,
+      userConfirmedPriceCents: 7200,
+      nowIso: "2026-12-06T12:01:00+08:00",
+    });
+    expect(changedReprice.ok).toBe(false);
+    if (!changedReprice.ok) {
+      expect(changedReprice.code).toBe("RIDE_PRICE_CHANGED");
+    }
+
+    // Impacted-only budget gate allows unrelated baseline overrun while still reporting it
+    const tightMembers = DEMO_FIVE_MEMBERS.map((m) =>
+      m.id === "member-e" ? { ...m, maxBudgetCents: 1000 } : m,
+    );
+    const subsetEvent = {
+      ...DEMO_RAIN_CHANGE_EVENT,
+      impactedMemberIds: ["member-a", "member-b"],
+    };
+    const subsetOption = {
+      ...DEMO_RAIN_CHANGE_PROPOSAL.options[0],
+      updatedSegments: [
+        {
+          ...DEMO_RAIN_CHANGE_PROPOSAL.options[0].updatedSegments[0],
+          participantIds: ["member-a", "member-b"],
+        },
+      ],
+      incrementalCostItems: [
+        {
+          ...DEMO_RAIN_CHANGE_PROPOSAL.options[0].incrementalCostItems[0],
+          participantIds: ["member-a", "member-b"],
+        },
+      ],
+      rideComparisons: [],
+      notifyMemberIds: ["member-a", "member-b"],
+    };
+
+    const impactedOnlyReport = applyApprovedLiveChangeOptionWithReport({
+      basePlan: DEMO_FINAL_PLAN_CONTRACT,
+      members: tightMembers,
+      event: subsetEvent,
+      option: subsetOption,
+      userConfirmed: true,
+      failOnBudgetOverrun: true,
+      budgetGateScope: "impacted_only",
+    });
+    expect(impactedOnlyReport.overBudgetMemberIds).toContain("member-e");
+    expect(impactedOnlyReport.impactedOverBudgetMemberIds).toEqual([]);
+
+    expect(() =>
+      applyApprovedLiveChangeOptionWithReport({
+        basePlan: DEMO_FINAL_PLAN_CONTRACT,
+        members: tightMembers,
+        event: subsetEvent,
+        option: subsetOption,
+        userConfirmed: true,
+        failOnBudgetOverrun: true,
+        budgetGateScope: "whole_plan",
+      }),
+    ).toThrow(/INVALID_BUDGET/);
+
+    expect(() =>
+      applyApprovedLiveChangeOptionWithReport({
+        basePlan: DEMO_FINAL_PLAN_CONTRACT,
+        members: [...DEMO_FIVE_MEMBERS],
+        event: subsetEvent,
+        option: subsetOption,
+        userConfirmed: true,
+        activeConflicts: DEMO_WORKSPACE_DATA.consensus.conflicts,
+      }),
+    ).toThrow(/UNRESOLVED_BLOCKING_CONFLICT/);
   });
 });
