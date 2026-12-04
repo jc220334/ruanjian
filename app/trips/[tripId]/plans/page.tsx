@@ -1,3 +1,4 @@
+import { MemberWorkspace } from "@/components/member-workspace";
 import { TravelApp } from "@/components/travel-app";
 export default async function Page({
   params,
@@ -5,5 +6,9 @@ export default async function Page({
   params: Promise<{ tripId: string }>;
 }) {
   const { tripId } = await params;
-  return <TravelApp view="plans" tripId={tripId} />;
+  return process.env.TRIP_DATA_MODE === "db" ? (
+    <MemberWorkspace view="plans" tripId={tripId} />
+  ) : (
+    <TravelApp view="plans" tripId={tripId} />
+  );
 }
