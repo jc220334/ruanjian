@@ -13,6 +13,7 @@ import {
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { request, RequestError, dateTime, money } from "@/lib/web-client";
+import { createClientId } from "@/lib/client-id";
 import type {
   InvitePreview,
   MemberSession,
@@ -290,17 +291,17 @@ export function MemberWorkspace({
     e.preventDefault();
     if (!member || !workspace || !newConstraint.trim()) return;
     await act(async () => {
-      const sourceId = `member-input-${crypto.randomUUID()}`;
+      const sourceId = `member-input-${createClientId()}`;
       await api(`${prefix}/materials/apply`, {
         method: "POST",
         body: JSON.stringify({
-          idempotencyKey: `member-constraint-${crypto.randomUUID()}`,
+          idempotencyKey: `member-constraint-${createClientId()}`,
           expectedWorkspaceUpdatedAt:
             workspace.sharedState.lastUpdatedAt,
           retainRawMedia: false,
           decisions: [
             {
-              candidateId: `candidate-${crypto.randomUUID()}`,
+              candidateId: `candidate-${createClientId()}`,
               action: "confirm",
               targetMemberId: member.memberId,
               kind:

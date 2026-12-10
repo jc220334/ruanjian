@@ -5,6 +5,7 @@ import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
 import type { MaterialApplyItemDecision } from "@/ai";
 import type { TripWorkspaceV04 } from "@/types/trip";
 import { identityKey, request, RequestError } from "@/lib/web-client";
+import { createClientId } from "@/lib/client-id";
 
 export function MaterialReview({
   tripId,
@@ -83,7 +84,7 @@ export function MaterialReview({
       retainRawMedia: false,
     });
     if (retry.current?.body !== body)
-      retry.current = { body, key: crypto.randomUUID() };
+      retry.current = { body, key: createClientId() };
     try {
       const r = await request<{
         appliedSignalIds: string[];

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { FinalizePlanResult } from "@/ai";
 import type { TripWorkspaceV04 } from "@/types/trip";
 import { request } from "@/lib/web-client";
+import { createClientId } from "@/lib/client-id";
 type Preview = Extract<FinalizePlanResult, { ok: true }> & {
   previewNotice: string;
   finalizationId: string;
@@ -192,7 +193,7 @@ export function FinalDraftEditor({
             setBranches((old) => [
               ...old,
               {
-                id: crypto.randomUUID(),
+                id: createClientId(),
                 kind: "return_transport",
                 title: "待核对的个人返程",
                 participantIds: [memberIds[0]],

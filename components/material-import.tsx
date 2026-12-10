@@ -6,6 +6,7 @@ import { MaterialReview } from "@/components/material-review";
 import { useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
 import { request, identityKey } from "@/lib/web-client";
+import { createClientId } from "@/lib/client-id";
 
 type Upload = {
   sourceId: string;
@@ -48,7 +49,7 @@ export function MaterialImport({
           reader.readAsDataURL(file);
         });
         additions.push({
-          sourceId: crypto.randomUUID(),
+          sourceId: createClientId(),
           imageUri,
           mimeType: file.type,
           name: file.name,
