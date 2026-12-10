@@ -6,6 +6,12 @@ import {
 } from "@/lib/auth/session";
 import { createOpaqueToken, hashOpaqueToken } from "@/lib/auth/token";
 import {
+  buildConsensusBoard,
+  detectDeterministicConflicts,
+  mergeAndDeduplicateConflicts,
+  type Member as ContractMember,
+} from "@/ai";
+import {
   assertInviteTokenActive,
   createInviteTokenDates,
   getInviteTokenState,
@@ -438,6 +444,7 @@ export async function updateDatabaseSignal(params: {
   const context = await getActiveMemberContext(params.request, params.tripId);
   const trip = await prisma.trip.findUnique({
     where: { id: params.tripId },
+    include: { members: true },
   });
 
   if (!trip) {
@@ -507,12 +514,49 @@ export async function updateDatabaseSignal(params: {
 
   signal.updatedAt = new Date().toISOString();
 
+  const members: ContractMember[] = trip.members.map((member) => ({
+    id: member.id,
+    name: member.name,
+    role: member.role === "organizer" ? "organizer" : "member",
+    maxBudgetCents: member.maxBudget,
+  }));
+  const ruleConflicts = detectDeterministicConflicts({
+    members,
+    signals: stored.signals,
+  });
+  const priorById = new Map(
+    stored.consensus.conflicts.map((conflict) => [
+      conflict.id,
+      conflict,
+    ]),
+  );
+  const mergedConflicts = mergeAndDeduplicateConflicts(
+    ruleConflicts,
+    stored.consensus.conflicts,
+  ).map((conflict) => {
+    const prior = priorById.get(conflict.id);
+    return prior
+      ? {
+          ...conflict,
+          resolutionStatus: prior.resolutionStatus,
+          confirmedByMemberIds: prior.confirmedByMemberIds,
+          declinedByMemberIds: prior.declinedByMemberIds,
+        }
+      : conflict;
+  });
+  stored.consensus = buildConsensusBoard({
+    signals: stored.signals,
+    conflicts: mergedConflicts,
+    unknowns: stored.consensus.unknowns,
+  });
+
   await prisma.trip.update({
     where: { id: params.tripId },
     data: {
       workspaceJson: JSON.stringify({
         ...stored,
         signals: stored.signals,
+        consensus: stored.consensus,
       } satisfies StoredWorkspace),
     },
   });
