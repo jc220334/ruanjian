@@ -1503,3 +1503,17 @@ AI生成接口在数据库模式下保存三套候选。用户选择候选后调
 发起人仍需使用当前`baseVersion`、`userConfirmed=true`调用发布接口。
 
 完整规则与错误码见[B2_PLAN_FINALIZATION.md](B2_PLAN_FINALIZATION.md)。
+
+### 19.7 地图路线与额度
+
+```text
+POST /api/maps/routes
+GET  /api/maps/places?tripId=...
+GET  /api/maps/geocode?tripId=...
+```
+
+路线接口支持`driving`、`walking`、`riding`和`transit`，返回距离、
+耗时、路线步骤和坐标轨迹。所有地图接口均要求旅行成员身份，并执行分钟
+限流与每日额度。相同路线缓存命中不重复消耗供应商额度。
+
+完整请求与错误码见[B2_MAP_ROUTES.md](B2_MAP_ROUTES.md)。

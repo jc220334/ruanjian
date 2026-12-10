@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   geocodeBaiduAddress,
   MapProviderError,
+  searchBaiduRoutes,
   searchBaiduPlaces,
 } from "@/lib/providers";
 
@@ -96,6 +97,117 @@ describe("Baidu Map provider", () => {
     ).rejects.toMatchObject({
       code: "MAP_PROVIDER_ERROR",
       message: "AK校验失败",
+    });
+  });
+
+  it("normalizes driving routes, steps, and polyline points", async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        status: 0,
+        message: "ok",
+        result: {
+          routes: [
+            {
+              route_md5: "route-driving",
+              distance: 1900,
+              duration: 277,
+              traffic_condition: 1,
+              toll: 0,
+              steps: [
+                {
+                  distance: 900,
+                  duration: 120,
+                  instruction: "沿<b>东海西路</b>行驶900米",
+                  path: "120.3909,36.0689;120.3922,36.0691",
+                  start_location: { lng: "120.3909", lat: "36.0689" },
+                  end_location: { lng: "120.3922", lat: "36.0691" },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+
+    const result = await searchBaiduRoutes(
+      {
+        mode: "driving",
+        origin: { latitude: 36.068902, longitude: 120.39097 },
+        destination: { latitude: 36.062, longitude: 120.384 },
+      },
+      { apiKey: "test-server-key", fetchFn },
+    );
+
+    expect(result.routes[0]).toMatchObject({
+      id: "route-driving",
+      distanceMeters: 1900,
+      durationSeconds: 277,
+      durationMinutes: 5,
+    });
+    expect(result.routes[0]?.steps[0]?.instruction).toBe(
+      "沿东海西路行驶900米",
+    );
+    expect(result.routes[0]?.polyline).toHaveLength(2);
+  });
+
+  it("flattens nested transit steps and reports provider quota errors", async () => {
+    const transitFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        status: 0,
+        result: {
+          routes: [
+            {
+              distance: 1672,
+              duration: 1185,
+              line_price: [{ line_price: 2, line_type: 1 }],
+              steps: [
+                [
+                  {
+                    distance: 130,
+                    duration: 111,
+                    instruction: "步行130米",
+                  },
+                  {
+                    distance: 857,
+                    duration: 187,
+                    instruction: "乘317路经过1站",
+                  },
+                ],
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const transit = await searchBaiduRoutes(
+      {
+        mode: "transit",
+        city: "青岛市",
+        origin: { latitude: 36.068902, longitude: 120.39097 },
+        destination: { latitude: 36.062, longitude: 120.384 },
+      },
+      { apiKey: "test-server-key", fetchFn: transitFetch },
+    );
+    expect(transit.routes[0]?.steps).toHaveLength(2);
+    expect(transit.routes[0]?.fareCents).toBe(200);
+
+    const quotaFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        status: 4,
+        message: "访问额度已用完",
+      }),
+    );
+    await expect(
+      searchBaiduRoutes(
+        {
+          mode: "walking",
+          origin: { latitude: 36.068902, longitude: 120.39097 },
+          destination: { latitude: 36.062, longitude: 120.384 },
+        },
+        { apiKey: "test-server-key", fetchFn: quotaFetch },
+      ),
+    ).rejects.toMatchObject({
+      code: "MAP_PROVIDER_QUOTA_EXHAUSTED",
     });
   });
 });

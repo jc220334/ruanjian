@@ -51,6 +51,75 @@ const BaiduGeocodeResponseSchema = z
   })
   .passthrough();
 
+const BaiduRouteLocationSchema = z.object({
+  lat: z.coerce.number(),
+  lng: z.coerce.number(),
+});
+
+const OptionalBaiduNumberSchema = z.preprocess(
+  (value) => (value === "" || value == null ? undefined : value),
+  z.coerce.number().nonnegative().optional(),
+);
+
+const OptionalBaiduLinePriceSchema = z.preprocess(
+  (value) => (value === "" || value == null ? undefined : value),
+  z
+    .union([
+      z.coerce.number().nonnegative(),
+      z.array(
+        z
+          .object({
+            line_price: z.coerce.number().nonnegative(),
+          })
+          .passthrough(),
+      ),
+    ])
+    .optional(),
+);
+
+const BaiduRouteStepSchema = z
+  .object({
+    distance: z.coerce.number().nonnegative().default(0),
+    duration: z.coerce.number().nonnegative().default(0),
+    instruction: z.string().optional(),
+    path: z.string().optional(),
+    start_location: BaiduRouteLocationSchema.optional(),
+    end_location: BaiduRouteLocationSchema.optional(),
+  })
+  .passthrough();
+
+const BaiduRouteSchema = z
+  .object({
+    route_md5: z.string().optional(),
+    distance: z.coerce.number().nonnegative(),
+    duration: z.coerce.number().nonnegative(),
+    traffic_condition: OptionalBaiduNumberSchema,
+    toll: OptionalBaiduNumberSchema,
+    price: OptionalBaiduNumberSchema,
+    line_price: OptionalBaiduLinePriceSchema,
+    steps: z
+      .array(
+        z.union([
+          BaiduRouteStepSchema,
+          z.array(BaiduRouteStepSchema),
+        ]),
+      )
+      .default([]),
+  })
+  .passthrough();
+
+const BaiduRouteResponseSchema = z
+  .object({
+    status: z.number(),
+    message: z.string().optional(),
+    result: z
+      .object({
+        routes: z.array(BaiduRouteSchema).default([]),
+      })
+      .optional(),
+  })
+  .passthrough();
+
 export const BaiduPlaceSearchInputSchema = z.object({
   query: z.string().trim().min(1, "请输入地点关键词").max(80),
   region: z.string().trim().min(1, "请输入城市或地区").max(40),
@@ -63,10 +132,46 @@ export const BaiduGeocodeInputSchema = z.object({
   city: z.string().trim().max(40).optional(),
 });
 
+export const BaiduCoordinateInputSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
+
+export const BaiduRouteModeSchema = z.enum([
+  "driving",
+  "walking",
+  "riding",
+  "transit",
+]);
+
+export const BaiduRouteInputSchema = z
+  .object({
+    mode: BaiduRouteModeSchema,
+    origin: BaiduCoordinateInputSchema,
+    destination: BaiduCoordinateInputSchema,
+    city: z.string().trim().min(1).max(40).optional(),
+    originCity: z.string().trim().min(1).max(40).optional(),
+    destinationCity: z.string().trim().min(1).max(40).optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (
+      input.mode === "transit" &&
+      !(input.city || (input.originCity && input.destinationCity))
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["city"],
+        message: "公交路线必须提供city，或同时提供originCity和destinationCity",
+      });
+    }
+  });
+
 export type BaiduPlaceSearchInput = z.infer<
   typeof BaiduPlaceSearchInputSchema
 >;
 export type BaiduGeocodeInput = z.infer<typeof BaiduGeocodeInputSchema>;
+export type BaiduRouteInput = z.infer<typeof BaiduRouteInputSchema>;
 
 export type MapPlace = {
   id: string;
@@ -103,17 +208,74 @@ export type MapGeocodeResult = {
   metadata: MapQueryMetadata;
 };
 
+export type MapRouteStep = {
+  instruction: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  start: { latitude: number; longitude: number } | null;
+  end: { latitude: number; longitude: number } | null;
+};
+
+export type MapRouteOption = {
+  id: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  durationMinutes: number;
+  trafficCondition: number | null;
+  tollCents: number;
+  fareCents: number;
+  summary: string;
+  steps: MapRouteStep[];
+  polyline: Array<{ latitude: number; longitude: number }>;
+};
+
+export type MapRouteSearchResult = {
+  mode: BaiduRouteInput["mode"];
+  origin: BaiduRouteInput["origin"];
+  destination: BaiduRouteInput["destination"];
+  routes: MapRouteOption[];
+  metadata: MapQueryMetadata;
+};
+
 export class MapProviderError extends Error {
   constructor(
     public readonly code:
       | "MAP_PROVIDER_CONFIG"
       | "MAP_PROVIDER_ERROR"
+      | "MAP_PROVIDER_QUOTA_EXHAUSTED"
+      | "MAP_PROVIDER_TIMEOUT"
       | "MAP_INVALID_RESPONSE",
     message: string,
   ) {
     super(message);
     this.name = "MapProviderError";
   }
+}
+
+function normalizeInstruction(value: string | undefined): string {
+  return (value ?? "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function parsePath(
+  path: string | undefined,
+): Array<{ latitude: number; longitude: number }> {
+  if (!path) return [];
+  return path
+    .split(";")
+    .map((pair) => pair.split(","))
+    .filter((parts) => parts.length === 2)
+    .map(([lng, lat]) => ({
+      latitude: Number(lat),
+      longitude: Number(lng),
+    }))
+    .filter(
+      (point) =>
+        Number.isFinite(point.latitude) &&
+        Number.isFinite(point.longitude),
+    );
 }
 
 type BaiduMapOptions = {
@@ -152,10 +314,14 @@ async function requestBaiduMap(
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
-  } catch {
+  } catch (error) {
     throw new MapProviderError(
-      "MAP_PROVIDER_ERROR",
-      "百度地图服务连接失败，请稍后重试",
+      error instanceof Error && error.name === "TimeoutError"
+        ? "MAP_PROVIDER_TIMEOUT"
+        : "MAP_PROVIDER_ERROR",
+      error instanceof Error && error.name === "TimeoutError"
+        ? "百度地图服务请求超时"
+        : "百度地图服务连接失败，请稍后重试",
     );
   }
 
@@ -265,6 +431,110 @@ export async function geocodeBaiduAddress(
     precision: parsed.data.result.precise ?? null,
     confidence: parsed.data.result.confidence ?? null,
     level: parsed.data.result.level ?? null,
+    metadata: {
+      provider: "baidu",
+      source: "verified_live_api",
+      fetchedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export async function searchBaiduRoutes(
+  rawInput: BaiduRouteInput,
+  options: BaiduMapOptions = {},
+): Promise<MapRouteSearchResult> {
+  const input = BaiduRouteInputSchema.parse(rawInput);
+  const params: Record<string, string> = {
+    origin: `${input.origin.latitude},${input.origin.longitude}`,
+    destination: `${input.destination.latitude},${input.destination.longitude}`,
+  };
+
+  if (input.mode === "transit") {
+    const originCity = input.originCity ?? input.city!;
+    const destinationCity = input.destinationCity ?? input.city!;
+    params.city1 = originCity;
+    params.city2 = destinationCity;
+  }
+
+  const payload = await requestBaiduMap(
+    `/directionlite/v1/${input.mode}`,
+    params,
+    options,
+  );
+  const parsed = BaiduRouteResponseSchema.safeParse(payload);
+
+  if (!parsed.success) {
+    throw new MapProviderError(
+      "MAP_INVALID_RESPONSE",
+      "百度地图路线结果格式异常",
+    );
+  }
+  if (parsed.data.status === 4) {
+    throw new MapProviderError(
+      "MAP_PROVIDER_QUOTA_EXHAUSTED",
+      parsed.data.message || "百度地图接口额度不足",
+    );
+  }
+  if (parsed.data.status !== 0) {
+    throw new MapProviderError(
+      "MAP_PROVIDER_ERROR",
+      parsed.data.message || "百度地图路线查询失败",
+    );
+  }
+
+  const routes = (parsed.data.result?.routes ?? []).map((route, index) => {
+    const flatSteps = route.steps.flatMap((step) =>
+      Array.isArray(step) ? step : [step],
+    );
+    const steps: MapRouteStep[] = flatSteps.map((step) => ({
+      instruction:
+        normalizeInstruction(step.instruction) || "按路线继续行进",
+      distanceMeters: step.distance,
+      durationSeconds: step.duration,
+      start: step.start_location
+        ? {
+            latitude: step.start_location.lat,
+            longitude: step.start_location.lng,
+          }
+        : null,
+      end: step.end_location
+        ? {
+            latitude: step.end_location.lat,
+            longitude: step.end_location.lng,
+          }
+        : null,
+    }));
+    const polyline = flatSteps.flatMap((step) => parsePath(step.path));
+    const linePrice = Array.isArray(route.line_price)
+      ? route.line_price.reduce(
+          (sum, item) => sum + item.line_price,
+          0,
+        )
+      : route.line_price;
+    return {
+      id: route.route_md5 ?? `baidu-${input.mode}-${index + 1}`,
+      distanceMeters: route.distance,
+      durationSeconds: route.duration,
+      durationMinutes: Math.max(1, Math.ceil(route.duration / 60)),
+      trafficCondition: route.traffic_condition ?? null,
+      tollCents: route.toll == null ? 0 : Math.round(route.toll * 100),
+      fareCents:
+        route.price == null
+          ? linePrice == null
+            ? 0
+            : Math.round(linePrice * 100)
+          : Math.round(route.price * 100),
+      summary: steps.map((step) => step.instruction).slice(0, 3).join("；"),
+      steps,
+      polyline,
+    } satisfies MapRouteOption;
+  });
+
+  return {
+    mode: input.mode,
+    origin: input.origin,
+    destination: input.destination,
+    routes,
     metadata: {
       provider: "baidu",
       source: "verified_live_api",
