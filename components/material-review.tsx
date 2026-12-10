@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
 import type { MaterialApplyItemDecision } from "@/ai";
 import type { TripWorkspaceV04 } from "@/types/trip";
-import { identityKey, request, RequestError } from "@/lib/web-client";
+import {
+  identityKey,
+  parseBudgetCents,
+  request,
+  RequestError,
+} from "@/lib/web-client";
 import { createClientId } from "@/lib/client-id";
 
 export function MaterialReview({
@@ -32,6 +37,12 @@ export function MaterialReview({
         label: s.sourceType === "screenshot" ? "截图识别 · 待核对" : "材料原文",
         quote: s.evidence[0]?.quote,
         sourceId: s.evidence[0]?.sourceId,
+        ...(s.evidence[0]?.imageRegion
+          ? { imageRegion: s.evidence[0].imageRegion }
+          : {}),
+        ...(s.evidence[0]?.imageRegionScope
+          ? { imageRegionScope: s.evidence[0].imageRegionScope }
+          : {}),
       },
       evidence: s.evidence,
       confidence: s.confidence,
@@ -41,6 +52,25 @@ export function MaterialReview({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [done, setDone] = useState("");
+  // 预算输入框的展示值（元），按 candidateId 索引。
+  const [budgetInputs, setBudgetInputs] = useState<Record<string, string>>({});
+  const viewerRole = workspace?.members.find((m) => m.id === viewer)?.role;
+  const isOrganizer = viewerRole === "organizer";
+  /** 与后端 material-apply 权限规则保持一致，返回不可操作的原因。 */
+  function blockReason(d: MaterialApplyItemDecision): string | null {
+    if (!viewer) return "尚未识别当前成员身份";
+    if (d.targetMemberId === viewer) return null;
+    if (!isOrganizer)
+      return d.targetMemberId === null
+        ? "普通成员不能写入团队共性，请改为归属本人或由发起人确认"
+        : "只能由该成员本人核对";
+    if (
+      d.targetMemberId !== null &&
+      (d.hardness === "hard" || d.kind === "hard_constraint")
+    )
+      return "其他成员的硬约束必须由本人确认";
+    return null;
+  }
   const retry = useRef<{ body: string; key: string } | null>(null);
   const actor = () =>
     formal ? "" : (sessionStorage.getItem(identityKey(tripId)) ?? "");
@@ -51,13 +81,30 @@ export function MaterialReview({
         formal ? "" : (sessionStorage.getItem(identityKey(tripId)) ?? ""),
       );
       setWorkspace(w);
+      let me = "";
       if (formal) {
         const session = await request<{ member: { memberId: string } }>(
           `/api/session?tripId=${encodeURIComponent(tripId)}`,
           "",
         );
-        setViewer(session.member.memberId);
-      } else setViewer(sessionStorage.getItem(identityKey(tripId)) ?? "");
+        me = session.member.memberId;
+      } else me = sessionStorage.getItem(identityKey(tripId)) ?? "";
+      setViewer(me);
+      // 归属本人的预算项：尝试从原文预填金额，避免直接确认却没写入预算。
+      setDecisions((old) =>
+        old.map((d) => {
+          if (
+            d.kind !== "budget" ||
+            d.targetMemberId !== me ||
+            d.budgetMaxCents !== undefined
+          )
+            return d;
+          const cents = parseBudgetCents(
+            `${d.content} ${d.evidence[0]?.quote ?? ""}`,
+          );
+          return cents === undefined ? d : { ...d, budgetMaxCents: cents };
+        }),
+      );
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -80,7 +127,16 @@ export function MaterialReview({
     setError("");
     const body = JSON.stringify({
       expectedWorkspaceUpdatedAt: workspace.sharedState?.lastUpdatedAt,
-      decisions,
+      decisions: decisions.map((d) => {
+        // 预算只允许本人提交；非本人或未确认的项不带 budgetMaxCents。
+        const keepBudget =
+          d.kind === "budget" &&
+          d.targetMemberId === viewer &&
+          (d.action === "confirm" || d.action === "edit") &&
+          d.budgetMaxCents !== undefined;
+        const { budgetMaxCents, ...rest } = d;
+        return keepBudget ? { ...rest, budgetMaxCents } : rest;
+      }),
       retainRawMedia: false,
     });
     if (retry.current?.body !== body)
@@ -127,12 +183,25 @@ export function MaterialReview({
               <select
                 disabled={busy || !!done}
                 value={d.targetMemberId ?? ""}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextTarget = e.target.value || null;
+                  const prefill =
+                    d.kind === "budget" && nextTarget && nextTarget === viewer
+                      ? parseBudgetCents(
+                          `${d.content} ${d.evidence[0]?.quote ?? ""}`,
+                        )
+                      : undefined;
+                  setBudgetInputs((old) => ({
+                    ...old,
+                    [d.candidateId]:
+                      prefill !== undefined ? String(prefill / 100) : "",
+                  }));
                   change(i, {
-                    targetMemberId: e.target.value || null,
+                    targetMemberId: nextTarget,
                     action: "skip",
-                  })
-                }
+                    budgetMaxCents: prefill,
+                  });
+                }}
               >
                 <option value="">团队共性 / 待归属</option>
                 {workspace?.members.map((m) => (
@@ -155,22 +224,13 @@ export function MaterialReview({
                 }
               >
                 <option value="skip">忽略：本次不写入</option>
-                <option
-                  disabled={!!d.targetMemberId && d.targetMemberId !== viewer}
-                  value="confirm"
-                >
+                <option disabled={!!blockReason(d)} value="confirm">
                   确认原文理解
                 </option>
-                <option
-                  disabled={!!d.targetMemberId && d.targetMemberId !== viewer}
-                  value="edit"
-                >
+                <option disabled={!!blockReason(d)} value="edit">
                   修改后采用
                 </option>
-                <option
-                  disabled={!!d.targetMemberId && d.targetMemberId !== viewer}
-                  value="reject"
-                >
+                <option disabled={!!blockReason(d)} value="reject">
                   否定：保留出处
                 </option>
               </select>
@@ -187,21 +247,40 @@ export function MaterialReview({
               <label>
                 本人确认的预算上限（元）
                 <input
-                  disabled={busy || !!done}
+                  disabled={busy || !!done || d.targetMemberId !== viewer}
                   type="number"
                   min={0}
                   step="0.01"
-                  onChange={(e) =>
-                    change(i, {
-                      budgetMaxCents: e.target.value
-                        ? Math.round(Number(e.target.value) * 100)
-                        : null,
-                    })
+                  placeholder={
+                    d.targetMemberId !== viewer ? "仅归属本人时可填写" : ""
                   }
+                  value={
+                    budgetInputs[d.candidateId] ??
+                    (typeof d.budgetMaxCents === "number"
+                      ? String(d.budgetMaxCents / 100)
+                      : "")
+                  }
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setBudgetInputs((old) => ({
+                      ...old,
+                      [d.candidateId]: raw,
+                    }));
+                    const yuan = Number(raw);
+                    change(i, {
+                      budgetMaxCents:
+                        raw && Number.isFinite(yuan) && yuan >= 0
+                          ? Math.round(yuan * 100)
+                          : undefined,
+                    });
+                  }}
                 />
               </label>
             )}
           </div>
+          {blockReason(d) && (
+            <p className="hint">仅可忽略：{blockReason(d)}。</p>
+          )}
           <p className="hint">
             {d.hardness === "hard" ? "硬约束 · 必须本人复核" : "偏好 / 待澄清"}{" "}
             · 置信度 {Math.round((d.confidence ?? 0) * 100)}%

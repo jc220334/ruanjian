@@ -8,7 +8,26 @@ import type {
   MemberSession,
   TripWorkspaceV04,
 } from "@/types/trip";
-import { request, money, dateTime } from "@/lib/web-client";
+import {
+  request,
+  money,
+  dateTime,
+  LONG_REQUEST_TIMEOUT_MS,
+} from "@/lib/web-client";
+
+const statusLabel: Record<ChangeRecordView["status"], string> = {
+  pending: "等待确认",
+  partially_confirmed: "部分确认",
+  confirmed: "已全员确认",
+  declined: "有成员拒绝",
+  published: "已发布",
+};
+const urgencyLabel: Record<string, string> = {
+  hours_away: "数小时后",
+  within_2h: "2 小时内",
+  within_15m: "15 分钟内",
+  safety_critical: "安全紧急",
+};
 
 export function LiveChanges({
   tripId,
@@ -78,9 +97,10 @@ export function LiveChanges({
       const b = plan.branches.find((b) => b.id === id);
       await request(`${prefix}/changes`, "", {
         method: "POST",
+        timeoutMs: LONG_REQUEST_TIMEOUT_MS.changes,
         body: JSON.stringify({
           type: f.get("type"),
-          urgency: "hours_away",
+          urgency: f.get("urgency") || "hours_away",
           title: f.get("title"),
           description: f.get("description"),
           occurredAt: new Date().toISOString(),
@@ -116,6 +136,18 @@ export function LiveChanges({
                 <option value="weather_rain">降雨</option>
                 <option value="transport_delay">交通延误</option>
                 <option value="booking_canceled">预约取消</option>
+                <option value="attraction_closed">景点关闭</option>
+                <option value="member_delay">成员迟到</option>
+                <option value="safety_alert">安全预警</option>
+              </select>
+            </label>
+            <label>
+              紧急程度
+              <select name="urgency" defaultValue="hours_away">
+                <option value="hours_away">数小时后发生</option>
+                <option value="within_2h">2 小时内</option>
+                <option value="within_15m">15 分钟内</option>
+                <option value="safety_critical">安全紧急</option>
               </select>
             </label>
             <label>
@@ -150,8 +182,14 @@ export function LiveChanges({
       {changes.map((c) => (
         <article className="signal" key={c.id}>
           <h3>
-            {c.event.title} · {c.status}
+            {c.event.title} · {statusLabel[c.status] ?? c.status} ·{" "}
+            {urgencyLabel[c.event.urgency] ?? c.event.urgency}
           </h3>
+          {c.proposal.safetyNotice && (
+            <p role="alert" className="feedback error">
+              安全提示：{c.proposal.safetyNotice}
+            </p>
+          )}
           <p>{c.event.description}</p>
           <p>
             基于 v{c.baseVersion} · 受影响成员：
@@ -233,15 +271,30 @@ export function LiveChanges({
                     </div>
                   )}
                 {member.role === "organizer" && c.status !== "published" && (
-                  <button
-                    disabled={
-                      busy ||
-                      c.baseVersion !== workspace.sharedState.currentVersion
-                    }
-                    onClick={() => setConfirm({ change: c, optionId: o.id })}
-                  >
-                    准备发布变更
-                  </button>
+                  <>
+                    <button
+                      disabled={
+                        busy ||
+                        c.baseVersion !== workspace.sharedState.currentVersion ||
+                        c.status !== "confirmed" ||
+                        c.selectedOptionId !== o.id
+                      }
+                      onClick={() => setConfirm({ change: c, optionId: o.id })}
+                    >
+                      准备发布变更
+                    </button>
+                    {c.baseVersion !== workspace.sharedState.currentVersion ? (
+                      <p className="hint">
+                        该变更基于旧版本 v{c.baseVersion}，请重新报告变化。
+                      </p>
+                    ) : c.status !== "confirmed" ? (
+                      <p className="hint">
+                        需所有受影响成员接受此方案后才可发布。
+                      </p>
+                    ) : c.selectedOptionId !== o.id ? (
+                      <p className="hint">成员确认的是另一个方案。</p>
+                    ) : null}
+                  </>
                 )}
               </article>
             ))}

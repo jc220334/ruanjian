@@ -5,7 +5,11 @@ import Link from "next/link";
 import { MaterialReview } from "@/components/material-review";
 import { useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
-import { request, identityKey } from "@/lib/web-client";
+import {
+  request,
+  identityKey,
+  LONG_REQUEST_TIMEOUT_MS,
+} from "@/lib/web-client";
 import { createClientId } from "@/lib/client-id";
 
 type Upload = {
@@ -83,6 +87,7 @@ export function MaterialImport({
         identity ?? "",
         {
           method: "POST",
+          timeoutMs: LONG_REQUEST_TIMEOUT_MS.extract,
           body: JSON.stringify({
             knownMembers: context.members.map((m) => ({
               id: m.id,

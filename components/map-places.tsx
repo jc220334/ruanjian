@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
-import { dateTime, request } from "@/lib/web-client";
+import { dateTime, identityKey, request } from "@/lib/web-client";
 type Place = {
   name: string;
   address: string | null;
   latitude: number;
   longitude: number;
   id?: string;
+  /** 搜索该地点时使用的城市，用于公交路线的 city 参数。 */
+  city?: string;
 };
 type Weather = {
   location: { name: string };
@@ -48,6 +50,27 @@ type DisplayRoute = RouteResult & {
   metadata: { source: string; fetchedAt: string };
 };
 export const placeDraftKey = (tripId: string) => `weekend:places:${tripId}`;
+const regionDraftKey = (tripId: string) => `weekend:places-region:${tripId}`;
+/** 多段路线查询并发上限，避免触发地图 QPS / 分钟配额限制。 */
+const ROUTE_CONCURRENCY = 2;
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => worker()),
+  );
+  return results;
+}
 export function MapPlaces({ tripId }: { tripId: string }) {
   const [places, setPlaces] = useState<Place[]>([]),
     [selected, setSelected] = useState<Place[]>([]),
@@ -62,51 +85,75 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       Array<DisplayRoute & { fromName: string; toName: string }>
     >([]),
     [routeError, setRouteError] = useState("");
+  // 演示旅行需要携带演示身份头；正式旅行由 Cookie 识别，此值为空。
+  const actor = () => {
+    try {
+      return sessionStorage.getItem(identityKey(tripId)) ?? "";
+    } catch {
+      return "";
+    }
+  };
   useEffect(() => {
     try {
       const value = JSON.parse(
         sessionStorage.getItem(placeDraftKey(tripId)) ?? "[]",
       );
-      if (Array.isArray(value)) queueMicrotask(() => setSelected(value));
+      const savedRegion = sessionStorage.getItem(regionDraftKey(tripId)) ?? "";
+      queueMicrotask(() => {
+        if (Array.isArray(value)) setSelected(value);
+        if (savedRegion) setRegion(savedRegion);
+      });
     } catch {}
   }, [tripId]);
   async function search(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     const f = new FormData(e.currentTarget);
-    const nextRegion = String(f.get("region"));
+    const nextRegion = String(f.get("region") ?? "").trim();
     setBusy(true);
     setError("");
     setWeatherError("");
     try {
-      const r = await request<{
-        places: Place[];
-        metadata: { fetchedAt: string };
-      }>(
-        `/api/maps/places?tripId=${encodeURIComponent(tripId)}&query=${encodeURIComponent(String(f.get("query")))}&region=${encodeURIComponent(nextRegion)}`,
-        "",
-      );
-      setPlaces(r.places);
-      setUpdated(r.metadata.fetchedAt);
-      setRegion(nextRegion);
-    } catch (e) {
-      setError((e as Error).message);
+      try {
+        const r = await request<{
+          places: Place[];
+          metadata: { fetchedAt: string };
+        }>(
+          `/api/maps/places?tripId=${encodeURIComponent(tripId)}&query=${encodeURIComponent(String(f.get("query")))}&region=${encodeURIComponent(nextRegion)}`,
+          actor(),
+        );
+        setPlaces(r.places.map((p) => ({ ...p, city: nextRegion })));
+        setUpdated(r.metadata.fetchedAt);
+        setRegion(nextRegion);
+        sessionStorage.setItem(regionDraftKey(tripId), nextRegion);
+      } catch (e) {
+        setError((e as Error).message);
+      }
+      try {
+        const value = await request<Weather>(
+          `/api/weather?tripId=${encodeURIComponent(tripId)}&location=${encodeURIComponent(nextRegion)}`,
+          actor(),
+        );
+        setWeather(value);
+      } catch (e) {
+        setWeather(null);
+        setWeatherError((e as Error).message);
+      }
     } finally {
       setBusy(false);
     }
-    try {
-      const value = await request<Weather>(
-        `/api/weather?tripId=${encodeURIComponent(tripId)}&location=${encodeURIComponent(nextRegion)}`,
-        "",
-      );
-      setWeather(value);
-    } catch (e) {
-      setWeather(null);
-      setWeatherError((e as Error).message);
-    }
   }
   async function calculateRoute() {
+    if (busy) return;
     if (selected.length < 2) {
       setRouteError("请至少选择两个地点后再查询路线。");
+      return;
+    }
+    if (
+      routeMode === "transit" &&
+      selected.slice(0, -1).some((p) => !(p.city || region.trim()))
+    ) {
+      setRouteError("公共交通路线需要城市信息，请先在上方输入城市并搜索一次地点。");
       return;
     }
     setBusy(true);
@@ -114,19 +161,21 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setRoutes([]);
     try {
       const legs = selected.slice(0, -1);
-      const results = await Promise.all(
-        legs.map(async (origin, index) => {
+      const results = await mapWithConcurrency(
+        legs,
+        ROUTE_CONCURRENCY,
+        async (origin, index) => {
           const destination = selected[index + 1];
           const value = await request<RouteSearchResult>(
             "/api/maps/routes",
-            "",
+            actor(),
             {
               method: "POST",
               timeoutMs: 30000,
               body: JSON.stringify({
                 tripId,
                 mode: routeMode,
-                city: region || undefined,
+                city: origin.city || region.trim() || undefined,
                 origin: {
                   name: origin.name,
                   latitude: origin.latitude,
@@ -153,7 +202,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             fromName: origin.name,
             toName: destination.name,
           };
-        }),
+        },
       );
       setRoutes(results);
     } catch (e) {
@@ -186,7 +235,13 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         <div className="form-grid">
           <label>
             城市 / 地区
-            <input required name="region" placeholder="青岛" />
+            <input
+              required
+              name="region"
+              placeholder="青岛"
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+            />
           </label>
           <label>
             地点关键词
@@ -246,6 +301,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             </p>
             <button
               disabled={
+                busy ||
                 selected.length >= 12 ||
                 selected.some(
                   (s) =>
@@ -269,7 +325,10 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             <span>
               {p.name} · {p.address}
             </span>
-            <button onClick={() => save(selected.filter((_, j) => i !== j))}>
+            <button
+              disabled={busy}
+              onClick={() => save(selected.filter((_, j) => i !== j))}
+            >
               移除
             </button>
           </div>

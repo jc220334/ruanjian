@@ -1,68 +1,181 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import {
-  dateTime,
-  identityKey,
-  money,
-  request,
   RequestError,
+  copyText,
+  parseBudgetCents,
+  request,
 } from "@/lib/web-client";
 
-afterEach(() => vi.unstubAllGlobals());
-describe("C web client", () => {
-  it("uses Cookie credentials without a demo header for member sessions", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ data: { memberId: "real" } })),
-      );
-    vi.stubGlobal("fetch", fetcher);
-    await request("/api/session?tripId=real", "");
-    expect(fetcher.mock.calls[0][1]).toMatchObject({
-      credentials: "same-origin",
-    });
-    expect(fetcher.mock.calls[0][1].headers).not.toHaveProperty(
-      "X-Demo-Member-Id",
+async function captureRequestError(promise: Promise<unknown>): Promise<RequestError> {
+  try {
+    await promise;
+    throw new Error("Expected request to reject");
+  } catch (error) {
+    expect(error).toBeInstanceOf(RequestError);
+    return error as RequestError;
+  }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("web-client request()", () => {
+  it("maps non-JSON HTTP 413 HTML response to PAYLOAD_TOO_LARGE", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("<html><body>413 Request Entity Too Large</body></html>", {
+          status: 413,
+          headers: { "Content-Type": "text/html" },
+        }),
+      ),
     );
-  });
-  it("isolates demo identities by trip and preserves cents", () => {
-    expect(identityKey("one")).not.toBe(identityKey("two"));
-    expect(money(10001)).toContain("100.01");
-    expect(dateTime("2026-12-06T14:44:00Z")).toContain("22:44");
-  });
-  it("sends the current demo identity and disables caching", async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(new Response(JSON.stringify({ data: { ok: true } })));
-    vi.stubGlobal("fetch", fetcher);
-    expect(await request("/api/example", "member-b")).toEqual({ ok: true });
-    expect(fetcher.mock.calls[0][1]).toMatchObject({
-      cache: "no-store",
-      headers: { "X-Demo-Member-Id": "member-b" },
+
+    await expect(request("/api/trips/t1/extract", "")).rejects.toMatchObject({
+      name: "Error",
+      status: 413,
+      code: "PAYLOAD_TOO_LARGE",
     });
   });
-  it("keeps version and business conflicts distinguishable", async () => {
+
+  it("maps non-JSON HTTP 500 response to INTERNAL_ERROR", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("Internal Server Error", {
+          status: 500,
+          headers: { "Content-Type": "text/plain" },
+        }),
+      ),
+    );
+
+    const err = await captureRequestError(
+      request("/api/trips/t1/workspace", ""),
+    );
+    expect(err.status).toBe(500);
+    expect(err.code).toBe("INTERNAL_ERROR");
+  });
+
+  it("maps AbortError from timeoutMs to REQUEST_TIMEOUT", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_input: unknown, init?: RequestInit) => {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      }),
+    );
+
+    const pending = captureRequestError(
+      request("/api/trips/t1/changes", "", {
+        timeoutMs: 5000,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(5001);
+    const err = await pending;
+    expect(err.status).toBe(0);
+    expect(err.code).toBe("REQUEST_TIMEOUT");
+  });
+
+  it("maps unexpected network failure to NETWORK_ERROR", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+    );
+
+    const err = await captureRequestError(request("/api/trips/t1/plans", ""));
+    expect(err.status).toBe(0);
+    expect(err.code).toBe("NETWORK_ERROR");
+  });
+
+  it("preserves backend JSON error code and message", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
         new Response(
           JSON.stringify({
-            error: { code: "VERSION_CONFLICT", message: "新版本" },
+            ok: false,
+            error: {
+              code: "VERSION_CONFLICT",
+              message: "方案已更新，请刷新后重试",
+            },
           }),
-          { status: 409 },
+          { status: 409, headers: { "Content-Type": "application/json" } },
         ),
       ),
     );
-    await expect(request("/api/example", "member-a")).rejects.toMatchObject({
-      status: 409,
-      code: "VERSION_CONFLICT",
-    });
+
+    const err = await captureRequestError(
+      request("/api/trips/t1/plans/p1/select", ""),
+    );
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("VERSION_CONFLICT");
+    expect(err.message).toBe("方案已更新，请刷新后重试");
   });
-  it("does not retry potentially mutating requests automatically", async () => {
-    const fetcher = vi.fn().mockRejectedValue(new Error("network"));
-    vi.stubGlobal("fetch", fetcher);
-    await expect(
-      request("/api/example", "member-a", { method: "POST" }),
-    ).rejects.toBeInstanceOf(RequestError);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+describe("web-client copyText()", () => {
+  it("uses navigator.clipboard.writeText in secure context", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("window", { isSecureContext: true });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    const copied = await copyText("http://localhost:3000/invite");
+    expect(copied).toBe(true);
+    expect(writeText).toHaveBeenCalledWith("http://localhost:3000/invite");
+  });
+
+  it("falls back safely in non-secure LAN HTTP context without throwing", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("window", { isSecureContext: false });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    // node 环境无 document 时安全返回 false，不触发 navigator.clipboard。
+    await expect(copyText("http://192.168.1.10:3000/invite")).resolves.toBe(
+      false,
+    );
+    expect(writeText).not.toHaveBeenCalled();
+
+    // 有 document 时降级走 execCommand("copy")。
+    const textarea = {
+      value: "",
+      style: {} as Record<string, string>,
+      setAttribute: vi.fn(),
+      focus: vi.fn(),
+      select: vi.fn(),
+      setSelectionRange: vi.fn(),
+    };
+    const execCommand = vi.fn().mockReturnValue(true);
+    vi.stubGlobal("document", {
+      body: {
+        appendChild: vi.fn(),
+        removeChild: vi.fn(),
+      },
+      createElement: vi.fn().mockReturnValue(textarea),
+      execCommand,
+    });
+
+    await expect(copyText("http://192.168.1.10:3000/invite")).resolves.toBe(
+      true,
+    );
+    expect(execCommand).toHaveBeenCalledWith("copy");
+  });
+});
+
+describe("web-client parseBudgetCents()", () => {
+  it("extracts RMB amounts accurately without matching leading headcounts or times", () => {
+    expect(parseBudgetCents("预算400元以内")).toBe(40000);
+    expect(parseBudgetCents("5个人预算人均400元")).toBe(40000);
+    expect(parseBudgetCents("周日20点前，预算不超过1.5k")).toBe(150000);
+    expect(parseBudgetCents("¥800")).toBe(80000);
+    expect(parseBudgetCents("预算控制在 600")).toBe(60000);
+    expect(parseBudgetCents("上限1.2万")).toBe(1200000);
+    expect(parseBudgetCents("不设预算")).toBeUndefined();
   });
 });

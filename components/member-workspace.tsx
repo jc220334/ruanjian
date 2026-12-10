@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CostLedger } from "@/components/cost-ledger";
 import { LiveChanges } from "@/components/live-changes";
 import { FinalDraftEditor } from "@/components/final-draft-editor";
 import type { FinalizePlanResult } from "@/ai";
@@ -12,7 +13,14 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { request, RequestError, dateTime, money } from "@/lib/web-client";
+import {
+  request,
+  RequestError,
+  dateTime,
+  money,
+  copyText,
+  LONG_REQUEST_TIMEOUT_MS,
+} from "@/lib/web-client";
 import { createClientId } from "@/lib/client-id";
 import type {
   InvitePreview,
@@ -23,6 +31,7 @@ import type {
   MemberSignal,
   OrganizerInviteLink,
   ConstraintHardness,
+  CostLedgerResponse,
 } from "@/types/trip";
 
 type View = "new" | "join" | "collaborate" | "plans" | "plan" | "live";
@@ -34,10 +43,96 @@ type Version = {
   publishedByMemberId: string;
   publishedAt: string;
 };
+type FinalPreviewData = Extract<FinalizePlanResult, { ok: true }> & {
+  previewNotice: string;
+  finalizationId: string;
+};
 // This client never sends the demo identity header. Identity is resolved by the server Cookie.
 const api = <T,>(path: string, init?: RequestInit & { timeoutMs?: number }) =>
   request<T>(path, "", init);
 const inviteKey = (id: string) => `weekend:invite:${id}`;
+const previewDraftKey = (id: string) => `weekend:final-preview:${id}`;
+
+function savePreviewDraft(
+  tripId: string,
+  selected: { id: string; version: number },
+  finalPreview: FinalPreviewData,
+) {
+  try {
+    sessionStorage.setItem(
+      previewDraftKey(tripId),
+      JSON.stringify({ selected, finalPreview }),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadPreviewDraft(tripId: string): {
+  selected: { id: string; version: number };
+  finalPreview: FinalPreviewData;
+} | null {
+  try {
+    const raw = sessionStorage.getItem(previewDraftKey(tripId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      selected?: { id?: unknown; version?: unknown };
+      finalPreview?: FinalPreviewData;
+    };
+    if (
+      typeof parsed?.selected?.id === "string" &&
+      typeof parsed?.selected?.version === "number" &&
+      parsed?.finalPreview?.finalizationId
+    ) {
+      return {
+        selected: { id: parsed.selected.id, version: parsed.selected.version },
+        finalPreview: parsed.finalPreview,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearPreviewDraft(tripId: string) {
+  try {
+    sessionStorage.removeItem(previewDraftKey(tripId));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** 过滤并清洗地图选点草稿，只保留后端 /finalize 接受的字段。 */
+function parseSelectedPlacesDraft(tripId: string) {
+  try {
+    const raw = sessionStorage.getItem(`weekend:places:${tripId}`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>).name === "string" &&
+          String((item as Record<string, unknown>).name).trim().length > 0 &&
+          typeof (item as Record<string, unknown>).latitude === "number" &&
+          Number.isFinite((item as Record<string, unknown>).latitude) &&
+          typeof (item as Record<string, unknown>).longitude === "number" &&
+          Number.isFinite((item as Record<string, unknown>).longitude),
+      )
+      .slice(0, 12)
+      .map((item) => ({
+        name: String(item.name).trim().slice(0, 200),
+        address: String(item.address ?? "").slice(0, 500),
+        latitude: Number(item.latitude),
+        longitude: Number(item.longitude),
+      }));
+  } catch {
+    return [];
+  }
+}
 
 export function MemberWorkspace({
   view,
@@ -69,19 +164,19 @@ export function MemberWorkspace({
   const [newConstraint, setNewConstraint] = useState("");
   const [newConstraintHardness, setNewConstraintHardness] =
     useState<ConstraintHardness>("soft");
+  const [budgetDraft, setBudgetDraft] = useState("");
+  const [myBudgetCents, setMyBudgetCents] = useState<number | null | undefined>(
+    undefined,
+  );
   const [selected, setSelected] = useState<{
     id: string;
     version: number;
   } | null>(null);
   const [mine, setMine] = useState(false);
   const [previewDirty, setPreviewDirty] = useState(false);
-  const [finalPreview, setFinalPreview] = useState<
-    | (Extract<FinalizePlanResult, { ok: true }> & {
-        previewNotice: string;
-        finalizationId: string;
-      })
-    | null
-  >(null);
+  const [finalPreview, setFinalPreview] = useState<FinalPreviewData | null>(
+    null,
+  );
   const [generationNotes, setGenerationNotes] = useState<string[]>([]);
   const generation = useRef(0);
   const load = useCallback(async () => {
@@ -122,9 +217,39 @@ export function MemberWorkspace({
       if (sequence !== generation.current) return;
       setMember(session.member);
       setWorkspace(w);
+      if (view === "collaborate") {
+        try {
+          const ledger = await api<CostLedgerResponse>(`${prefix}/costs`);
+          if (sequence === generation.current) {
+            const mineBudget = ledger.memberBudgets.find(
+              (b) => b.memberId === session.member.memberId,
+            );
+            setMyBudgetCents(mineBudget ? mineBudget.maxBudgetCents : null);
+          }
+        } catch {
+          // 静默降级，不阻断共识板主流程加载
+        }
+      }
       if (view === "plans") {
         const value = await api<PlanList>(`${prefix}/plans`);
-        if (sequence === generation.current) setPlans(value);
+        if (sequence === generation.current) {
+          setPlans(value);
+          if (session.member.role === "organizer") {
+            const cached = loadPreviewDraft(tripId);
+            if (
+              cached &&
+              cached.selected.version === w.sharedState.currentVersion &&
+              value.plans.some((p) => p.id === cached.selected.id) &&
+              Boolean(cached.finalPreview?.finalizationId)
+            ) {
+              setSelected(cached.selected);
+              setFinalPreview(cached.finalPreview);
+              setPreviewDirty(false);
+            } else {
+              clearPreviewDraft(tripId);
+            }
+          }
+        }
       }
       if (view === "plan" || view === "live") {
         const [value, history] = await Promise.all([
@@ -145,6 +270,7 @@ export function MemberWorkspace({
           setPlans(null);
           setFinal(null);
           setVersions([]);
+          setMyBudgetCents(undefined);
         }
       }
     } finally {
@@ -171,13 +297,16 @@ export function MemberWorkspace({
       setError(e as RequestError);
       if ((e as RequestError).status === 401) {
         generation.current++;
+        clearPreviewDraft(tripId);
         setMember(null);
         setWorkspace(null);
         setPlans(null);
         setFinal(null);
         setVersions([]);
         setSelected(null);
+        setFinalPreview(null);
         setEditing(null);
+        setMyBudgetCents(undefined);
       }
     } finally {
       setBusy(false);
@@ -187,6 +316,12 @@ export function MemberWorkspace({
     (id ? workspace?.members.find((m) => m.id === id)?.name : null) ??
     "团队成员";
   const names = (ids: string[]) => ids.map(name).join("、");
+  // 后端阻塞原因里可能直接带成员 ID，展示前替换为昵称。
+  const readable = (text: string) =>
+    (workspace?.members ?? []).reduce(
+      (value, m) => value.split(m.id).join(m.name),
+      text,
+    );
   const organizer = member?.role === "organizer";
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -200,6 +335,8 @@ export function MemberWorkspace({
           "INVALID_DATE_RANGE",
           "返程时间必须晚于出发时间。",
         );
+      const organizerName = String(f.get("name") ?? "").trim();
+      const constraintText = String(f.get("constraint") ?? "").trim();
       const result = await api<{
         tripId: string;
         shareToken: string;
@@ -207,26 +344,29 @@ export function MemberWorkspace({
       }>("/api/trips", {
         method: "POST",
         body: JSON.stringify({
-          title: f.get("title"),
-          origin: f.get("origin"),
-          destinationPreference: f.get("destination"),
+          title: String(f.get("title") ?? "").trim(),
+          origin: String(f.get("origin") ?? "").trim(),
+          // 留空时不传，避免空字符串进入 AI 工具调用链。
+          destinationPreference:
+            String(f.get("destination") ?? "").trim() || undefined,
           expectedMemberCount: Number(f.get("count")),
           startAt: `${start}:00+08:00`,
           endAt: `${end}:00+08:00`,
           organizer: {
-            name: f.get("name"),
-            ...(String(f.get("budget"))
+            name: organizerName,
+            ...(String(f.get("budget") ?? "").trim()
               ? { maxBudgetCents: Math.round(Number(f.get("budget")) * 100) }
               : {}),
           },
-          sharedPreferences: String(f.get("preferences"))
+          sharedPreferences: String(f.get("preferences") ?? "")
             .split(/[，,、]/)
+            .map((s) => s.trim())
             .filter(Boolean),
-          initialConstraints: String(f.get("constraint")).trim()
+          initialConstraints: constraintText
             ? [
                 {
-                  memberName: f.get("name"),
-                  content: f.get("constraint"),
+                  memberName: organizerName,
+                  content: constraintText,
                   hardness: "hard",
                 },
               ]
@@ -257,14 +397,17 @@ export function MemberWorkspace({
       await api("/api/session", { method: "DELETE" });
       generation.current++;
       sessionStorage.removeItem(inviteKey(tripId));
+      clearPreviewDraft(tripId);
       setMember(null);
       setWorkspace(null);
       setPlans(null);
       setFinal(null);
       setVersions([]);
       setSelected(null);
+      setFinalPreview(null);
       setEditing(null);
       setDraft("");
+      setMyBudgetCents(undefined);
       setNotice("已退出成员身份。请使用邀请链接重新加入。");
     });
   }
@@ -334,6 +477,71 @@ export function MemberWorkspace({
       await load();
     });
   }
+  async function updateOwnBudget(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!member || !workspace) return;
+    const raw = budgetDraft.trim();
+    const yuan = raw ? Number(raw) : null;
+    if (yuan !== null && (!Number.isFinite(yuan) || yuan < 0)) {
+      setError(
+        new RequestError(400, "VALIDATION_ERROR", "预算请填写不小于 0 的金额。"),
+      );
+      return;
+    }
+    await act(async () => {
+      const sourceId = `member-budget-${createClientId()}`;
+      // 共识板和来源原文对全员可见，禁止把个人具体金额写入 content / quote。
+      const content =
+        yuan === null
+          ? "本人暂不设置个人预算上限"
+          : "本人已更新个人预算上限（具体金额仅本人可见）";
+      const applied = await api<{
+        updatedMemberBudgets?: Array<{
+          memberId: string;
+          maxBudgetCents: number | null;
+        }>;
+      }>(`${prefix}/materials/apply`, {
+        method: "POST",
+        body: JSON.stringify({
+          idempotencyKey: `member-budget-${createClientId()}`,
+          expectedWorkspaceUpdatedAt: workspace.sharedState.lastUpdatedAt,
+          retainRawMedia: false,
+          decisions: [
+            {
+              candidateId: `candidate-${createClientId()}`,
+              action: "confirm",
+              targetMemberId: member.memberId,
+              kind: "budget",
+              polarity: "neutral",
+              hardness: "soft",
+              content,
+              budgetMaxCents: yuan === null ? null : Math.round(yuan * 100),
+              confidence: 1,
+              source: {
+                type: "member_input",
+                label: "成员自行填写",
+                quote: content,
+                sourceId,
+              },
+              evidence: [{ sourceId, quote: content }],
+              securityFlags: [],
+            },
+          ],
+        }),
+      });
+      const updated = applied.updatedMemberBudgets?.find(
+        (b) => b.memberId === member.memberId,
+      );
+      if (updated) {
+        setMyBudgetCents(updated.maxBudgetCents);
+      }
+      setBudgetDraft("");
+      setNotice(
+        "已更新本人预算上限。如候选方案因预算无法发布，请重新生成最终行程预览。",
+      );
+      await load();
+    });
+  }
   async function publish() {
     if (!selected || !member) return;
     await act(async () => {
@@ -349,7 +557,9 @@ export function MemberWorkspace({
           }),
         },
       );
+      clearPreviewDraft(tripId);
       setSelected(null);
+      setFinalPreview(null);
       router.push(result.nextPage);
     });
   }
@@ -598,8 +808,12 @@ export function MemberWorkspace({
                         }
                         const absoluteInvite = `${location.origin}${invitation.invitePath}`;
                         setInviteUrl(absoluteInvite);
-                        await navigator.clipboard.writeText(absoluteInvite);
-                        setNotice("邀请链接已复制。");
+                        const copied = await copyText(absoluteInvite);
+                        setNotice(
+                          copied
+                            ? "邀请链接已复制。"
+                            : "邀请链接已生成，当前浏览器不支持自动复制，请在下方输入框中手动复制。",
+                        );
                       })
                     }
                   >
@@ -683,6 +897,33 @@ export function MemberWorkspace({
                       disabled={busy || !newConstraint.trim()}
                     >
                       {busy ? "正在保存…" : "添加本人约束"}
+                    </button>
+                  </form>
+                </section>
+                <section className="panel">
+                  <h2>我的预算上限</h2>
+                  <p className="hint">
+                    仅本人可修改，其他成员和发起人不可见也不可代改。若最终行程因超出预算无法发布，可在这里调整后重新生成预览。
+                    {myBudgetCents === undefined
+                      ? ""
+                      : myBudgetCents === null
+                        ? " 当前：未设置上限"
+                        : ` 当前：${money(myBudgetCents)}`}
+                  </p>
+                  <form onSubmit={(event) => void updateOwnBudget(event)}>
+                    <label>
+                      预算上限（元，留空表示不设上限）
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={budgetDraft}
+                        disabled={busy}
+                        onChange={(event) => setBudgetDraft(event.target.value)}
+                      />
+                    </label>
+                    <button className="primary" disabled={busy}>
+                      {busy ? "正在保存…" : "保存我的预算"}
                     </button>
                   </form>
                 </section>
@@ -843,6 +1084,7 @@ export function MemberWorkspace({
                       disabled={busy}
                       onClick={() =>
                         void act(async () => {
+                          clearPreviewDraft(tripId);
                           setSelected(null);
                           setFinalPreview(null);
                           const response = await api<{
@@ -855,7 +1097,7 @@ export function MemberWorkspace({
                             toolObservations: { toolName: string }[];
                           }>(`${prefix}/ai/plans/generate`, {
                             method: "POST",
-                            timeoutMs: 120000,
+                            timeoutMs: LONG_REQUEST_TIMEOUT_MS.plans,
                           });
                           setGenerationNotes([
                             `生成模式：${response.execution.providerMode}${response.execution.usedFallback ? " · 已降级" : ""}`,
@@ -924,24 +1166,23 @@ export function MemberWorkspace({
                           void act(async () => {
                             const version =
                               workspace!.sharedState.currentVersion;
-                            const raw = sessionStorage.getItem(
-                              `weekend:places:${tripId}`,
+                            const selectedPlaces =
+                              parseSelectedPlacesDraft(tripId);
+                            const r = await api<FinalPreviewData>(
+                              `${prefix}/plans/${p.id}/finalize`,
+                              {
+                                method: "POST",
+                                body: JSON.stringify({
+                                  baseVersion: version,
+                                  selectedPlaces,
+                                }),
+                              },
                             );
-                            const r = await api<
-                              Extract<FinalizePlanResult, { ok: true }> & {
-                                previewNotice: string;
-                                finalizationId: string;
-                              }
-                            >(`${prefix}/plans/${p.id}/finalize`, {
-                              method: "POST",
-                              body: JSON.stringify({
-                                baseVersion: version,
-                                selectedPlaces: raw ? JSON.parse(raw) : [],
-                              }),
-                            });
+                            const nextSelected = { id: p.id, version };
                             setFinalPreview(r);
                             setPreviewDirty(false);
-                            setSelected({ id: p.id, version });
+                            setSelected(nextSelected);
+                            savePreviewDraft(tripId, nextSelected, r);
                           })
                         }
                       >
@@ -992,14 +1233,23 @@ export function MemberWorkspace({
                     {finalPreview.confirmationSummary.blockingReasons.map(
                       (v) => (
                         <p role="alert" key={v}>
-                          {v}
+                          {readable(v)}
                         </p>
                       ),
                     )}
                     {!finalPreview.publishable && (
-                      <Link className="button" href={`${root}/collaborate`}>
-                        返回共识板处理阻塞项
-                      </Link>
+                      <>
+                        <Link className="button" href={`${root}/collaborate`}>
+                          返回共识板处理阻塞项
+                        </Link>
+                        {finalPreview.confirmationSummary.blockingReasons.some(
+                          (v) => v.includes("预算"),
+                        ) && (
+                          <p className="hint">
+                            存在超预算成员：请相关成员在共识板“我的预算上限”中确认或调整预算，然后重新生成最终行程预览。
+                          </p>
+                        )}
+                      </>
                     )}
                     <details>
                       <summary>核对风险、任务和价格来源</summary>
@@ -1032,6 +1282,7 @@ export function MemberWorkspace({
                       onSaved={(value) => {
                         setFinalPreview(value);
                         setPreviewDirty(false);
+                        savePreviewDraft(tripId, selected, value);
                       }}
                     />
                     {previewDirty && (
@@ -1046,7 +1297,15 @@ export function MemberWorkspace({
                   基于版本 v{selected.version}。仅发布行程，不购票、支付或派车。
                 </p>
                 <div className="actions">
-                  <button disabled={busy} onClick={() => setSelected(null)}>
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      clearPreviewDraft(tripId);
+                      setSelected(null);
+                      setFinalPreview(null);
+                      setPreviewDirty(false);
+                    }}
+                  >
                     取消
                   </button>
                   <button
@@ -1137,6 +1396,14 @@ export function MemberWorkspace({
                       </p>
                     ))}
                 </section>
+                {view === "plan" && workspace && (
+                  <CostLedger
+                    tripId={tripId}
+                    member={member}
+                    workspace={workspace}
+                    mine={mine}
+                  />
+                )}
                 <section className="panel">
                   <h2>任务与风险</h2>
                   {final.tasks.map((t) => (

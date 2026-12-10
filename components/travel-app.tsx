@@ -15,6 +15,7 @@ import {
   identityKey,
   money,
   dateTime,
+  copyText,
 } from "@/lib/web-client";
 import type {
   TripWorkspace,
@@ -620,10 +621,13 @@ export function TravelApp({
                     <button
                       onClick={() =>
                         void act(async () => {
-                          await navigator.clipboard.writeText(
-                            `${location.origin}${root}/join?invite=demo-five-person`,
+                          const link = `${location.origin}${root}/join?invite=demo-five-person`;
+                          const copied = await copyText(link);
+                          setNotice(
+                            copied
+                              ? "演示邀请链接已复制。"
+                              : `当前浏览器不支持自动复制，请手动复制：${link}`,
                           );
-                          setNotice("演示邀请链接已复制。");
                         })
                       }
                     >
