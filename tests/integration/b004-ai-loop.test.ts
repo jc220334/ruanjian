@@ -30,6 +30,7 @@ function completion(
 
 beforeEach(() => {
   vi.stubEnv("DEEPSEEK_PROVIDER_MODE", "mock");
+  vi.stubEnv("WEATHER_PROVIDER_MODE", "mock");
 });
 
 afterEach(async () => {

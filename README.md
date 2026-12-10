@@ -29,6 +29,7 @@
 - [B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)：材料确认后写回共识板的接口、权限与幂等规则
 - [B2_PLAN_FINALIZATION.md](B2_PLAN_FINALIZATION.md)：AI候选持久化、最终行程生成与发布顺序
 - [B2_MAP_ROUTES.md](B2_MAP_ROUTES.md)：百度路线规划、成员鉴权、限流与缓存
+- [B2_WEATHER.md](B2_WEATHER.md)：百度真实天气、行政区映射、缓存和AI工具接入
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
 ---

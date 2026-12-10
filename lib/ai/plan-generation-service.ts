@@ -132,7 +132,11 @@ export async function generatePlansWithTools(params: {
   const config: TextProviderConfig =
     params.config ??
     readTextProviderConfigFromEnv(process.env);
-  const handlers = createMockToolHandlers(params.context);
+  const handlers = createMockToolHandlers(params.context, {
+    liveWeather:
+      config.mode === "live" &&
+      process.env.WEATHER_PROVIDER_MODE === "live",
+  });
   let usedFallback = false;
   let toolLoop: ToolLoopResult;
 

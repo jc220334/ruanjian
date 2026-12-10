@@ -37,6 +37,15 @@ POST /api/maps/routes
 支持驾车、步行、骑行和公交。详细请求、响应、鉴权和额度规则见
 [B2_MAP_ROUTES.md](B2_MAP_ROUTES.md)。
 
+## 天气
+
+```text
+GET /api/weather?tripId=trip-id&districtId=370200
+```
+
+百度天气需要行政区编码，也可以传常用城市名称。详细配置和字段见
+[B2_WEATHER.md](B2_WEATHER.md)。
+
 ## 安全边界
 
 - AK不出现在响应和日志中；

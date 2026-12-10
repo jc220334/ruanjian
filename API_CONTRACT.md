@@ -1517,3 +1517,16 @@ GET  /api/maps/geocode?tripId=...
 限流与每日额度。相同路线缓存命中不重复消耗供应商额度。
 
 完整请求与错误码见[B2_MAP_ROUTES.md](B2_MAP_ROUTES.md)。
+
+### 19.8 真实天气
+
+```text
+GET /api/weather?tripId=...&districtId=370200
+GET /api/weather?tripId=...&location=青岛&startDate=...&endDate=...
+```
+
+天气接口使用百度天气服务，返回当前天气、逐日/逐小时预报、生活指数和预警。
+结果标记为`weather_forecast`与`estimated`，不得描述为确定事实。接口复用
+地图成员鉴权、限流和每日额度，默认缓存20分钟。
+
+完整字段与错误码见[B2_WEATHER.md](B2_WEATHER.md)。
