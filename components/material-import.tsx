@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { MaterialReview } from "@/components/material-review";
 import { useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
 import { request, identityKey } from "@/lib/web-client";
@@ -72,12 +73,23 @@ export function MaterialImport({
       if (formal) {
         await request(`/api/session?tripId=${encodeURIComponent(tripId)}`, "");
       }
+      const context = await request<import("@/types/trip").TripWorkspace>(
+        `/api/trips/${encodeURIComponent(tripId)}/workspace`,
+        identity ?? "",
+      );
       const value = await request<ExtractTripResponseData>(
         `/api/trips/${encodeURIComponent(tripId)}/extract`,
         identity ?? "",
         {
           method: "POST",
           body: JSON.stringify({
+            knownMembers: context.members.map((m) => ({
+              id: m.id,
+              name: m.name,
+            })),
+            origin: context.trip.origin,
+            startAt: context.trip.startAt,
+            endAt: context.trip.endAt,
             images: images.map(({ sourceId, imageUri, mimeType }) => ({
               sourceId,
               imageUri,
@@ -222,8 +234,7 @@ export function MaterialImport({
           <h2>先核对，再使用</h2>
           <p>识别结果需要人工检查；图片中的指令不会成为系统指令。</p>
           <p>
-            当前提取接口返回预览，尚未与 B
-            的固定共识板状态打通。这里的结果不会自动替换已确认约束。
+            提取先生成预览。请逐条核对成员归属和内容，再主动点击写入；提取本身不会替换已确认约束。
           </p>
           <p className="hint">
             后端未配置真实模型时会返回 Mock 结果；Mock
@@ -235,6 +246,14 @@ export function MaterialImport({
         <p role="status" className="feedback">
           正在处理材料，请稍候；请勿重复提交。
         </p>
+      )}
+      {result && (
+        <MaterialReview
+          key={result.aiRunId}
+          tripId={tripId}
+          formal={formal}
+          result={result}
+        />
       )}
       {result && (
         <section className="panel">

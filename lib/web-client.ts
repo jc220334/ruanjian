@@ -30,13 +30,14 @@ export function dateTime(value: string) {
 export async function request<T>(
   path: string,
   memberId: string,
-  options: RequestInit = {},
+  options: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const { timeoutMs = 20000, ...fetchOptions } = options;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(path, {
-      ...options,
+      ...fetchOptions,
       cache: "no-store",
       credentials: "same-origin",
       signal: controller.signal,

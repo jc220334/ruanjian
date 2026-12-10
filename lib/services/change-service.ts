@@ -14,6 +14,7 @@ import {
   type TripPlan,
 } from "@/ai";
 import { prisma } from "@/lib/db";
+import { generateLiveChangeProposal } from "@/lib/ai/live-change-generation";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import type {
@@ -31,18 +32,14 @@ export const createChangeSchema = z.object({
     "member_delay",
     "safety_alert",
   ]),
-  urgency: z.enum([
-    "hours_away",
-    "within_2h",
-    "within_15m",
-    "safety_critical",
-  ]),
+  urgency: z.enum(["hours_away", "within_2h", "within_15m", "safety_critical"]),
   title: z.string().trim().min(1),
   description: z.string().trim().min(1),
   occurredAt: IsoDateTimeWithTzSchema,
   impactedSegmentIds: z.array(z.string()).optional(),
   impactedBranchIds: z.array(z.string()).optional(),
   impactedMemberIds: z.array(z.string()).optional(),
+  source: z.enum(["live", "cached", "estimated", "mock"]).default("estimated"),
 });
 
 export const confirmChangeSchema = z.object({
@@ -79,8 +76,10 @@ function intervalsOverlap(
   startB: string,
   endB: string,
 ): boolean {
-  return Date.parse(startA) < Date.parse(endB) &&
-    Date.parse(startB) < Date.parse(endA);
+  return (
+    Date.parse(startA) < Date.parse(endB) &&
+    Date.parse(startB) < Date.parse(endA)
+  );
 }
 
 function validateOptionTimeConflicts(
@@ -137,19 +136,18 @@ function getUnresolvedBlockingConflictIds(
         }>;
       };
     };
-    conflicts = (parsed.consensus?.conflicts ?? [])
-      .filter(
-        (
-          item,
-        ): item is {
-          id: string;
-          severity: string;
-          memberIds: string[];
-        } =>
-          typeof item.id === "string" &&
-          typeof item.severity === "string" &&
-          Array.isArray(item.memberIds),
-      );
+    conflicts = (parsed.consensus?.conflicts ?? []).filter(
+      (
+        item,
+      ): item is {
+        id: string;
+        severity: string;
+        memberIds: string[];
+      } =>
+        typeof item.id === "string" &&
+        typeof item.severity === "string" &&
+        Array.isArray(item.memberIds),
+    );
   } catch {
     return [];
   }
@@ -168,9 +166,7 @@ function getUnresolvedBlockingConflictIds(
           .filter((item) => item.decision === "accept")
           .map((item) => item.memberId),
       );
-      return !conflict.memberIds.every((memberId) =>
-        accepted.has(memberId),
-      );
+      return !conflict.memberIds.every((memberId) => accepted.has(memberId));
     })
     .map((conflict) => conflict.id);
 }
@@ -234,11 +230,13 @@ function buildEvent(params: {
   const impactedSegmentIds =
     requestedSegmentIds.length > 0
       ? requestedSegmentIds
-      : defaultSegment
-        ? [defaultSegment.id]
-        : [];
+      : requestedBranchIds.length > 0
+        ? []
+        : defaultSegment
+          ? [defaultSegment.id]
+          : [];
 
-  if (impactedSegmentIds.length === 0) {
+  if (impactedSegmentIds.length === 0 && requestedBranchIds.length === 0) {
     throw new MockServiceError(
       409,
       "PLAN_NOT_SELECTED",
@@ -247,16 +245,14 @@ function buildEvent(params: {
   }
 
   const requiredParticipantIds = Array.from(
-    new Set(
-      [
-        ...impactedSegmentIds.flatMap(
-          (id) => segmentById.get(id)?.participantIds ?? [],
-        ),
-        ...requestedBranchIds.flatMap(
-          (id) => branchById.get(id)?.participantIds ?? [],
-        ),
-      ],
-    ),
+    new Set([
+      ...impactedSegmentIds.flatMap(
+        (id) => segmentById.get(id)?.participantIds ?? [],
+      ),
+      ...requestedBranchIds.flatMap(
+        (id) => branchById.get(id)?.participantIds ?? [],
+      ),
+    ]),
   );
   const requestedMemberIds = Array.from(
     new Set(params.input.impactedMemberIds ?? []),
@@ -273,9 +269,7 @@ function buildEvent(params: {
     );
   }
   const impactedMemberIds =
-    requestedMemberIds.length > 0
-      ? requestedMemberIds
-      : requiredParticipantIds;
+    requestedMemberIds.length > 0 ? requestedMemberIds : requiredParticipantIds;
   const missingParticipantIds = requiredParticipantIds.filter(
     (memberId) => !impactedMemberIds.includes(memberId),
   );
@@ -304,11 +298,70 @@ function buildEvent(params: {
     requiresSafetyNotice: getUrgencyResponsePolicy(
       params.input.urgency,
     ).requiresSafetyBanner,
-    source: "mock",
+    source: params.input.source,
   });
 }
 
 function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
+  const confidence =
+    event.source === "mock" ? ("mock" as const) : ("estimated" as const);
+  // A personal delay must never fall back to changing the whole group's last segment.
+  if (
+    event.impactedSegmentIds.length === 0 &&
+    event.impactedBranchIds.length > 0
+  ) {
+    const branches = basePlan.branches.filter((b) =>
+      event.impactedBranchIds.includes(b.id),
+    );
+    const options: LiveChangeOption[] = [0, 30].map((minutes) => ({
+      id: `change-option-branch-${minutes}`,
+      title: minutes
+        ? "个人分支顺延30分钟（待核对）"
+        : "保留个人时间，人工核对替代安排",
+      summary:
+        "仅调整受影响个人分支。原订单保留，实际替代交通与价格需本人另行核对。",
+      impactedSegmentIds: [],
+      updatedSegments: [],
+      updatedBranches: branches.map((b) => ({
+        ...b,
+        title: `${b.title}（待重新核对）`,
+        startAt: shiftIsoTime(b.startAt, minutes),
+        endAt: shiftIsoTime(b.endAt, minutes),
+        detail: `${b.detail}；${event.title}，请本人核对替代安排`,
+        status: "planned",
+      })),
+      incrementalCostItems: [],
+      incrementalTasks: [],
+      rideComparisons: [],
+      notifyMemberIds: event.impactedMemberIds,
+      requiresUserConfirmation: true,
+      confidence,
+    }));
+    return options.filter((o) => {
+      const timeline = [
+        ...basePlan.sharedSegments,
+        ...basePlan.branches.filter(
+          (b) => !event.impactedBranchIds.includes(b.id),
+        ),
+        ...o.updatedBranches,
+      ];
+      return event.impactedMemberIds.every((id) => {
+        const own = timeline
+          .filter((s) => s.participantIds.includes(id))
+          .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+        return own.every(
+          (s, i) =>
+            i === 0 ||
+            !intervalsOverlap(
+              own[i - 1].startAt,
+              own[i - 1].endAt,
+              s.startAt,
+              s.endAt,
+            ),
+        );
+      });
+    });
+  }
   const segment =
     basePlan.sharedSegments.find((item) =>
       event.impactedSegmentIds.includes(item.id),
@@ -319,7 +372,7 @@ function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
     rideComparisons: [],
     notifyMemberIds: event.impactedMemberIds,
     requiresUserConfirmation: true as const,
-    confidence: "mock" as const,
+    confidence,
   };
 
   const indoor: LiveChangeOption = {
@@ -341,7 +394,7 @@ function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
         amountCents: 12000,
         scope: "branch",
         participantIds: event.impactedMemberIds,
-        source: "mock",
+        source: confidence,
       },
     ],
     incrementalTasks: [
@@ -403,6 +456,7 @@ function toChangeView(record: {
   const stored = parseJson<{
     event: ChangeEvent;
     proposal: LiveChangeProposal;
+    generation?: ChangeRecordView["generation"];
   }>(record.proposalJson, "变更方案");
   const proposal = LiveChangeProposalSchema.parse(stored.proposal);
   const event = ChangeEventSchema.parse(stored.event);
@@ -418,6 +472,7 @@ function toChangeView(record: {
     selectedOptionId: record.selectedOptionId,
     publishedVersion: record.publishedVersion,
     createdByMemberId: record.createdByMemberId,
+    ...(stored.generation ? { generation: stored.generation } : {}),
     confirmations: record.confirmations.map((item) => ({
       memberId: item.memberId,
       optionId: item.optionId,
@@ -436,11 +491,7 @@ async function loadChange(changeId: string, tripId: string) {
     include: { confirmations: true },
   });
   if (!record) {
-    throw new MockServiceError(
-      404,
-      "CHANGE_NOT_FOUND",
-      "找不到该变更事件",
-    );
+    throw new MockServiceError(404, "CHANGE_NOT_FOUND", "找不到该变更事件");
   }
   return record;
 }
@@ -448,7 +499,7 @@ async function loadChange(changeId: string, tripId: string) {
 export async function createChange(
   request: Request,
   tripId: string,
-  rawInput: z.infer<typeof createChangeSchema>,
+  rawInput: z.input<typeof createChangeSchema>,
 ): Promise<ChangeRecordView> {
   requireDatabaseMode();
   const parsedInput = createChangeSchema.safeParse(rawInput);
@@ -478,11 +529,7 @@ export async function createChange(
     );
   }
   if (!trip.currentPlanId || trip.currentVersion === 0) {
-    throw new MockServiceError(
-      409,
-      "PLAN_NOT_SELECTED",
-      "请先发布旅行方案",
-    );
+    throw new MockServiceError(409, "PLAN_NOT_SELECTED", "请先发布旅行方案");
   }
   const version = await prisma.planVersion.findUnique({
     where: {
@@ -493,11 +540,7 @@ export async function createChange(
     },
   });
   if (!version) {
-    throw new MockServiceError(
-      404,
-      "PLAN_NOT_FOUND",
-      "找不到当前方案版本",
-    );
+    throw new MockServiceError(404, "PLAN_NOT_FOUND", "找不到当前方案版本");
   }
   const basePlan = TripPlanSchema.parse(
     parseJson(version.snapshotJson, "当前方案"),
@@ -518,7 +561,7 @@ export async function createChange(
       "没有不与成员返程分支冲突的可用变更方案",
     );
   }
-  const proposal = LiveChangeProposalSchema.parse({
+  const fallbackProposal = LiveChangeProposalSchema.parse({
     eventId: event.id,
     tripId,
     basePlanVersion: trip.currentVersion,
@@ -528,8 +571,25 @@ export async function createChange(
       ? { safetyNotice: "请先确认集合点和现场安全，再执行调整。" }
       : {}),
     options,
-    dataConfidence: "mock",
+    dataConfidence:
+      event.source === "mock" ? "mock" : "estimated",
   });
+  const aiResult = await generateLiveChangeProposal({
+    event,
+    basePlan,
+  });
+  const proposal = aiResult.ok ? aiResult.proposal : fallbackProposal;
+  const generation: ChangeRecordView["generation"] = aiResult.ok
+    ? {
+        providerMode: "live",
+        model: aiResult.model,
+        usedFallback: false,
+      }
+    : {
+        providerMode: "mock-fallback",
+        usedFallback: true,
+        reason: aiResult.reason,
+      };
 
   const record = await prisma.$transaction(async (tx) => {
     const created = await tx.changeEventRecord.create({
@@ -548,6 +608,7 @@ export async function createChange(
         proposalJson: JSON.stringify({
           event,
           proposal,
+          generation,
         }),
         createdByMemberId: context.member.id,
       },
@@ -563,6 +624,23 @@ export async function createChange(
         title: "旅行计划发生变化",
         message: `${event.title}，请查看替代方案并确认。`,
       })),
+    });
+
+    await tx.aiRunRecord.create({
+      data: {
+        tripId,
+        stage: "live-change",
+        providerMode: generation.providerMode,
+        model: generation.model ?? "deterministic-fallback",
+        promptVersion: "a-live-change-v2.0.0",
+        toolCallsJson: "[]",
+        blockedToolCallsJson: "[]",
+        validation: "passed",
+        validationErrorsJson: "[]",
+        outputConfidence: proposal.dataConfidence,
+        usedFallback: generation.usedFallback,
+        durationMs: aiResult.ok ? aiResult.durationMs : 0,
+      },
     });
 
     return created;
@@ -614,11 +692,7 @@ export async function confirmChange(
   };
 
   if (!stored.event.impactedMemberIds.includes(context.member.id)) {
-    throw new MockServiceError(
-      403,
-      "FORBIDDEN",
-      "该成员不在变更影响范围内",
-    );
+    throw new MockServiceError(403, "FORBIDDEN", "该成员不在变更影响范围内");
   }
   const selectedOption = stored.proposal.options.find(
     (option) => option.id === input.optionId,
@@ -662,8 +736,7 @@ export async function confirmChange(
     const acceptedForOption = new Set(
       confirmations
         .filter(
-          (item) =>
-            item.decision === "accept" && item.optionId === option.id,
+          (item) => item.decision === "accept" && item.optionId === option.id,
         )
         .map((item) => item.memberId),
     );
@@ -699,11 +772,7 @@ export async function publishChange(params: {
   requireDatabaseMode();
   const context = await getActiveMemberContext(params.request, params.tripId);
   if (context.member.role !== "organizer") {
-    throw new MockServiceError(
-      403,
-      "FORBIDDEN",
-      "只有发起人可以发布变更版本",
-    );
+    throw new MockServiceError(403, "FORBIDDEN", "只有发起人可以发布变更版本");
   }
   if (!params.input.userConfirmed) {
     throw new MockServiceError(
@@ -731,9 +800,7 @@ export async function publishChange(params: {
       .map((item) => item.memberId),
   );
   if (
-    !stored.event.impactedMemberIds.every((memberId) =>
-      accepted.has(memberId),
-    )
+    !stored.event.impactedMemberIds.every((memberId) => accepted.has(memberId))
   ) {
     throw new MockServiceError(
       409,
@@ -779,11 +846,7 @@ export async function publishChange(params: {
       where: { id: params.changeId },
     });
     if (!currentChange) {
-      throw new MockServiceError(
-        404,
-        "CHANGE_NOT_FOUND",
-        "找不到该变更事件",
-      );
+      throw new MockServiceError(404, "CHANGE_NOT_FOUND", "找不到该变更事件");
     }
     if (currentChange.status === "published") {
       throw new MockServiceError(
@@ -819,15 +882,13 @@ export async function publishChange(params: {
       );
     }
 
-    const blockingConfirmations =
-      await tx.conflictConfirmation.findMany({
-        where: { tripId: params.tripId },
-      });
-    const unresolvedBlockingConflictIds =
-      getUnresolvedBlockingConflictIds(
-        trip.workspaceJson,
-        blockingConfirmations,
-      );
+    const blockingConfirmations = await tx.conflictConfirmation.findMany({
+      where: { tripId: params.tripId },
+    });
+    const unresolvedBlockingConflictIds = getUnresolvedBlockingConflictIds(
+      trip.workspaceJson,
+      blockingConfirmations,
+    );
     if (unresolvedBlockingConflictIds.length > 0) {
       throw new MockServiceError(
         409,
@@ -846,24 +907,17 @@ export async function publishChange(params: {
       },
     });
     if (!version) {
-      throw new MockServiceError(
-        404,
-        "PLAN_NOT_FOUND",
-        "找不到当前方案版本",
-      );
+      throw new MockServiceError(404, "PLAN_NOT_FOUND", "找不到当前方案版本");
     }
 
-    const basePlan = TripPlanSchema.parse(
-      JSON.parse(version.snapshotJson),
-    );
+    const basePlan = TripPlanSchema.parse(JSON.parse(version.snapshotJson));
     const members: ContractMember[] = trip.members.map((member) => ({
       id: member.id,
       name: member.name,
       role: member.role === "organizer" ? "organizer" : "member",
       maxBudgetCents: member.maxBudget,
     }));
-    const nextStatus =
-      trip.status === "traveling" ? "traveling" : "confirmed";
+    const nextStatus = trip.status === "traveling" ? "traveling" : "confirmed";
     const timeConflicts = validateOptionTimeConflicts(
       basePlan,
       stored.event,
@@ -892,8 +946,7 @@ export async function publishChange(params: {
         scope: cost.scope as TripPlan["costItems"][number]["scope"],
         participantIds: JSON.parse(cost.participantIdsJson) as string[],
         ...(cost.payerId ? { payerId: cost.payerId } : {}),
-        source:
-          cost.source as TripPlan["costItems"][number]["source"],
+        source: cost.source as TripPlan["costItems"][number]["source"],
       });
     }
     const planForApply: TripPlan = {
@@ -1055,11 +1108,7 @@ export async function markNotificationRead(
     data: { readAt: new Date() },
   });
   if (result.count === 0) {
-    throw new MockServiceError(
-      404,
-      "NOTIFICATION_NOT_FOUND",
-      "找不到该通知",
-    );
+    throw new MockServiceError(404, "NOTIFICATION_NOT_FOUND", "找不到该通知");
   }
   const row = await prisma.notification.findUnique({
     where: { id: notificationId },

@@ -16,6 +16,60 @@ if (process.env.NODE_ENV === "production") {
     );
     process.exit(1);
   }
+
+  const errors = [];
+  if (process.env.TRIP_DATA_MODE !== "db") {
+    errors.push("TRIP_DATA_MODE must be db for production");
+  }
+  if (process.env.SESSION_COOKIE_SECURE !== "true") {
+    errors.push("SESSION_COOKIE_SECURE must be true for HTTPS");
+  }
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+  if (
+    process.env.ALLOW_INSECURE_HTTP !== "true" &&
+    !appUrl.startsWith("https://")
+  ) {
+    errors.push(
+      "NEXT_PUBLIC_APP_URL must use HTTPS unless ALLOW_INSECURE_HTTP=true",
+    );
+  }
+  if (!process.env.DATABASE_URL?.trim()) {
+    errors.push("DATABASE_URL is required");
+  }
+  if (!process.env.MAP_API_KEY?.trim()) {
+    errors.push("MAP_API_KEY is required for production map features");
+  }
+  if (
+    process.env.WEATHER_PROVIDER_MODE === "live" &&
+    !(
+      process.env.WEATHER_API_KEY?.trim() ||
+      process.env.MAP_API_KEY?.trim()
+    )
+  ) {
+    errors.push("WEATHER_API_KEY or MAP_API_KEY is required for live weather");
+  }
+  if (
+    process.env.DEEPSEEK_PROVIDER_MODE === "live" &&
+    !process.env.DEEPSEEK_API_KEY?.trim()
+  ) {
+    errors.push("DEEPSEEK_API_KEY is required when DeepSeek mode is live");
+  }
+  for (const name of [
+    "AI_RATE_LIMIT_PER_MINUTE",
+    "AI_DAILY_QUOTA",
+    "MAP_RATE_LIMIT_PER_MINUTE",
+    "MAP_DAILY_QUOTA",
+  ]) {
+    const value = Number(process.env[name]);
+    if (!Number.isInteger(value) || value <= 0) {
+      errors.push(`${name} must be a positive integer`);
+    }
+  }
+  if (errors.length > 0) {
+    console.error("Production configuration validation failed:");
+    for (const error of errors) console.error(`- ${error}`);
+    process.exit(1);
+  }
 }
 
 function run(command, args) {

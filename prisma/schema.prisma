@@ -18,6 +18,9 @@ model Trip {
   endAt                 DateTime
   status                String                 @default("draft")
   shareToken            String                 @unique
+  shareTokenCreatedAt   DateTime               @default(now())
+  shareTokenExpiresAt   DateTime?
+  shareTokenRevokedAt   DateTime?
   currentVersion        Int                    @default(0)
   currentPlanId         String?
   publishedByMemberId   String?

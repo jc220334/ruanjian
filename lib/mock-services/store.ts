@@ -20,6 +20,11 @@ export type MockTripState = {
   finalPlans: Record<string, FinalTripPlan>;
   selectedPlanId: string | null;
   costItems: CostItem[];
+  memberBudgets: Record<string, number | null>;
+  materialApplication: {
+    idempotencyKeys: string[];
+    lastUpdatedAt: string | null;
+  };
 };
 
 type MockGlobal = typeof globalThis & {
@@ -33,6 +38,16 @@ function createInitialState(): MockTripState {
     finalPlans: demoFinalPlans,
     selectedPlanId: null,
     costItems: structuredClone(demoFinalPlans["plan-experience"].costItems),
+    memberBudgets: Object.fromEntries(
+      demoMembers.map((member) => [
+        member.id,
+        member.maxBudgetCents ?? null,
+      ]),
+    ),
+    materialApplication: {
+      idempotencyKeys: [],
+      lastUpdatedAt: null,
+    },
   });
 }
 
@@ -52,7 +67,11 @@ export function resetMockStore(): void {
 }
 
 export function getMockMembers(): MemberSummary[] {
-  return demoMembers;
+  const state = getMockStore();
+  return demoMembers.map((member) => ({
+    ...member,
+    maxBudgetCents: state.memberBudgets[member.id] ?? null,
+  }));
 }
 
 export function getRequestMemberId(request: Request): string {

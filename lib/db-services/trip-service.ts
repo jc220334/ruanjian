@@ -5,6 +5,11 @@ import {
   MEMBER_SESSION_MAX_AGE_SECONDS,
 } from "@/lib/auth/session";
 import { createOpaqueToken, hashOpaqueToken } from "@/lib/auth/token";
+import {
+  assertInviteTokenActive,
+  createInviteTokenDates,
+  getInviteTokenState,
+} from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
@@ -22,6 +27,10 @@ type CreateTripInput = z.infer<typeof createTripSchema>;
 type StoredWorkspace = {
   signals: MemberSignal[];
   consensus: ConsensusCard;
+  materialApplication?: {
+    idempotencyKeys: string[];
+    lastUpdatedAt: string | null;
+  };
 };
 
 function emptyConsensus(): ConsensusCard {
@@ -38,6 +47,7 @@ function parseWorkspaceJson(raw: string): StoredWorkspace {
     return {
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       consensus: parsed.consensus ?? emptyConsensus(),
+      materialApplication: parsed.materialApplication,
     };
   } catch {
     return {
@@ -107,6 +117,9 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
   shareToken: string;
 }> {
   const shareToken = createOpaqueToken();
+  const inviteDates = createInviteTokenDates();
+  const shareTokenCreatedAt = inviteDates.createdAt;
+  const shareTokenExpiresAt = inviteDates.expiresAt;
   const sessionToken = createOpaqueToken();
   const sessionExpiresAt = new Date(
     Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
@@ -123,6 +136,8 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
         endAt: new Date(input.endAt),
         status: "collecting",
         shareToken,
+        shareTokenCreatedAt,
+        shareTokenExpiresAt,
         workspaceJson: JSON.stringify({
           signals: [],
           consensus: emptyConsensus(),
@@ -224,6 +239,7 @@ export async function getInvitePreview(tripId: string, shareToken: string) {
       "邀请无效或旅行不存在",
     );
   }
+  assertInviteTokenActive(trip);
 
   return {
     tripId: trip.id,
@@ -249,12 +265,83 @@ export async function getOrganizerInviteLink(
     );
   }
 
+  const status = getInviteTokenState(context.trip);
   return {
     tripId,
     shareToken: context.trip.shareToken,
+    invitePath:
+      status === "active"
+        ? `/trips/${tripId}/join?invite=${encodeURIComponent(
+            context.trip.shareToken,
+          )}`
+        : null,
+    expiresAt: context.trip.shareTokenExpiresAt?.toISOString() ?? null,
+    status,
+    isDemo: false,
+  };
+}
+
+export async function rotateOrganizerInviteLink(
+  request: Request,
+  tripId: string,
+): Promise<OrganizerInviteLink> {
+  const context = await getActiveMemberContext(request, tripId);
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以重新生成邀请链接",
+    );
+  }
+
+  const shareToken = createOpaqueToken();
+  const inviteDates = createInviteTokenDates();
+  const shareTokenCreatedAt = inviteDates.createdAt;
+  const shareTokenExpiresAt = inviteDates.expiresAt;
+  await prisma.trip.update({
+    where: { id: tripId },
+    data: {
+      shareToken,
+      shareTokenCreatedAt,
+      shareTokenExpiresAt,
+      shareTokenRevokedAt: null,
+    },
+  });
+  return {
+    tripId,
+    shareToken,
     invitePath: `/trips/${tripId}/join?invite=${encodeURIComponent(
-      context.trip.shareToken,
+      shareToken,
     )}`,
+    expiresAt: shareTokenExpiresAt.toISOString(),
+    status: "active",
+    isDemo: false,
+  };
+}
+
+export async function revokeOrganizerInviteLink(
+  request: Request,
+  tripId: string,
+): Promise<OrganizerInviteLink> {
+  const context = await getActiveMemberContext(request, tripId);
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以撤销邀请链接",
+    );
+  }
+  const revokedAt = new Date();
+  await prisma.trip.update({
+    where: { id: tripId },
+    data: { shareTokenRevokedAt: revokedAt },
+  });
+  return {
+    tripId,
+    shareToken: context.trip.shareToken,
+    invitePath: null,
+    expiresAt: context.trip.shareTokenExpiresAt?.toISOString() ?? null,
+    status: "revoked",
     isDemo: false,
   };
 }
@@ -296,6 +383,13 @@ export async function getDatabaseWorkspace(
     trip.updatedAt,
     ...trip.confirmations.map((item) => item.updatedAt),
   );
+  const materialUpdatedAt = stored.materialApplication?.lastUpdatedAt
+    ? new Date(stored.materialApplication.lastUpdatedAt)
+    : null;
+  const effectiveUpdatedAt =
+    materialUpdatedAt && materialUpdatedAt.getTime() > latestUpdate.getTime()
+      ? materialUpdatedAt
+      : latestUpdate;
 
   return {
     trip: {
@@ -323,7 +417,7 @@ export async function getDatabaseWorkspace(
       currentVersion: trip.currentVersion,
       publishedByMemberId: trip.publishedByMemberId,
       publishedAt: trip.publishedAt?.toISOString() ?? null,
-      lastUpdatedAt: latestUpdate.toISOString(),
+      lastUpdatedAt: effectiveUpdatedAt.toISOString(),
       pendingConflictMemberIds,
       unresolvedBlockingConflictIds: unresolvedBlockingConflicts.map(
         (conflict) => conflict.id,

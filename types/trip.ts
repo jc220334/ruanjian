@@ -1,7 +1,4 @@
-import type {
-  ChangeEvent,
-  LiveChangeProposal,
-} from "@/ai";
+import type { ChangeEvent, LiveChangeProposal } from "@/ai";
 
 export const tripStatuses = [
   "draft",
@@ -24,6 +21,7 @@ export const signalKinds = [
   "budget",
   "availability",
   "inspiration",
+  "commitment",
   "question",
 ] as const;
 
@@ -43,6 +41,7 @@ export const signalSourceTypes = [
   "screenshot",
   "ocr",
   "user_correction",
+  "form",
 ] as const;
 
 export type SignalSourceType = (typeof signalSourceTypes)[number];
@@ -80,8 +79,7 @@ export const hardConstraintStatuses = [
   "failed",
 ] as const;
 
-export type HardConstraintStatus =
-  (typeof hardConstraintStatuses)[number];
+export type HardConstraintStatus = (typeof hardConstraintStatuses)[number];
 
 export const dataConfidences = ["live", "cached", "estimated", "mock"] as const;
 
@@ -123,35 +121,58 @@ export type PublicMemberSummary = Pick<
   "id" | "name" | "role" | "budgetStatus"
 >;
 
-export type SignalSource = {
-  type: SignalSourceType;
-  label: string;
-  quote?: string;
+export type SignalEvidence = {
+  sourceId: string;
+  messageId?: string;
+  quote: string;
+  sentAt?: string;
   imageRegion?: {
     x: number;
     y: number;
     width: number;
     height: number;
   };
+  imageRegionScope?: "exact_bbox" | "estimated_bbox" | "full_image";
+  bubbleSide?: "left" | "right" | "header" | "unknown";
+};
+
+export type SignalSource = {
+  type: SignalSourceType;
+  label: string;
+  quote?: string;
+  sourceId?: string;
+  imageRegion?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  imageRegionScope?: "exact_bbox" | "estimated_bbox" | "full_image";
 };
 
 export type MemberSignal = {
   id: string;
-  memberId: string;
+  memberId: string | null;
   kind: SignalKind;
+  polarity?: "positive" | "negative" | "neutral";
   hardness: ConstraintHardness;
   status: SignalStatus;
+  confidence?: number;
   content: string;
   source: SignalSource;
-  updatedAt: string;
+  evidence?: SignalEvidence[];
+  updatedAt?: string;
 };
 
 export type ConsensusConflict = {
   id: string;
   severity: ConflictSeverity;
+  detectedBy?: "rule" | "model";
+  reasonCode?: string;
   title: string;
   description: string;
   memberIds: string[];
+  signalIds?: string[];
   resolutionStatus: ConflictResolutionStatus;
   confirmedByMemberIds: string[];
   declinedByMemberIds: string[];
@@ -165,6 +186,10 @@ export type UnknownItem = {
 
 export type ConsensusCard = {
   agreed: string[];
+  agreedItems?: Array<{
+    text: string;
+    memberIds: string[];
+  }>;
   conflicts: ConsensusConflict[];
   unknowns: UnknownItem[];
 };
@@ -265,6 +290,15 @@ export type CostItem = {
   status?: "estimated" | "confirmed" | "paid";
   createdAt?: string;
   updatedAt?: string;
+  quotedAt?: string;
+  bookingUrl?: string;
+  provenance?: {
+    sourceKind: string;
+    observedAt: string;
+    requiresUserRecheck: boolean;
+    recheckReason?: string;
+    deepLinkUrl?: string;
+  };
 };
 
 export type MemberCostTotal = {
@@ -340,6 +374,12 @@ export type ChangeRecordView = {
   selectedOptionId: string | null;
   publishedVersion: number | null;
   createdByMemberId: string;
+  generation?: {
+    providerMode: "live" | "mock-fallback";
+    model?: string;
+    usedFallback: boolean;
+    reason?: string;
+  };
   confirmations: ChangeConfirmationView[];
   createdAt: string;
   updatedAt: string;
@@ -364,6 +404,7 @@ export type FinalTripPlan = {
   status: TripStatus;
   version: number;
   isDemo: boolean;
+  dataConfidence?: DataConfidence;
   sharedSegments: TravelSegment[];
   branches: TravelBranch[];
   costItems: CostItem[];
@@ -412,7 +453,9 @@ export type InvitePreview = {
 export type OrganizerInviteLink = {
   tripId: string;
   shareToken: string;
-  invitePath: string;
+  invitePath: string | null;
+  expiresAt: string | null;
+  status: "active" | "expired" | "revoked";
   isDemo: false;
 };
 

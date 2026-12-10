@@ -26,6 +26,14 @@
 - [B005_COST_LEDGER.md](B005_COST_LEDGER.md)：费用账本、整数分分摊、权限和预算隐私
 - [B006_TRAVEL_ADAPTERS.md](B006_TRAVEL_ADAPTERS.md)：统一交通/打车Provider、五人容量和订单草稿
 - [B007_CHANGE_NOTIFICATIONS.md](B007_CHANGE_NOTIFICATIONS.md)：旅行变更、受影响成员确认、版本和通知
+- [B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)：材料确认后写回共识板的接口、权限与幂等规则
+- [B2_PLAN_FINALIZATION.md](B2_PLAN_FINALIZATION.md)：AI候选持久化、最终行程生成与发布顺序
+- [B2_MAP_ROUTES.md](B2_MAP_ROUTES.md)：百度路线规划、成员鉴权、限流与缓存
+- [B2_WEATHER.md](B2_WEATHER.md)：百度真实天气、行政区映射、缓存和AI工具接入
+- [B2_CHANGE_AI.md](B2_CHANGE_AI.md)：真实旅行变更、DeepSeek方案生成与规则降级
+- [B2_INVITES.md](B2_INVITES.md)：真实成员邀请、有效期、轮换和撤销
+- [B2_PRODUCTION_SECURITY.md](B2_PRODUCTION_SECURITY.md)：AI额度、安全响应头和生产启动检查
+- [FINAL_INTEGRATION.md](FINAL_INTEGRATION.md)：C页面与B真实服务的最终合并说明
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
 ---

@@ -1467,3 +1467,86 @@ GET /api/trips/{tripId}/invitation
 
 邀请链接可重复使用且第一版不过期。前端应拼接当前站点Origin后复制：
 `${location.origin}${invitePath}`，不得把`shareToken`当成员身份使用。
+
+### 19.5 材料确认后写回
+
+```text
+POST /api/trips/{tripId}/materials/apply
+```
+
+该接口只接受用户已经确认、修改、否定或跳过后的提取信号。数据库模式会在
+单个事务中保存信号、证据、冲突、共识和本人预算，并使用
+`idempotencyKey` 保证重复提交不会产生重复记录。
+
+关键规则：
+
+- 普通成员只能写入自己的信号；
+- 发起人不能代写其他成员硬约束；
+- 个人预算金额只返回给本人；
+- `expectedWorkspaceUpdatedAt` 过期时返回
+  `409 MATERIAL_APPLY_CONFLICT`；
+- 原始截图不持久化到服务器。
+
+完整请求、响应和C端联调顺序见[B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)。
+### 19.6 候选方案与最终行程
+
+```text
+POST /api/trips/{tripId}/ai/plans/generate
+GET  /api/trips/{tripId}/plans
+POST /api/trips/{tripId}/plans/{planId}/finalize
+POST /api/trips/{tripId}/plans/{planId}/select
+```
+
+AI生成接口在数据库模式下保存三套候选。用户选择候选后调用`finalize`
+生成完整最终行程并写入`Plan.finalPayloadJson`，但不会自动发布。
+发起人仍需使用当前`baseVersion`、`userConfirmed=true`调用发布接口。
+
+完整规则与错误码见[B2_PLAN_FINALIZATION.md](B2_PLAN_FINALIZATION.md)。
+
+### 19.7 地图路线与额度
+
+```text
+POST /api/maps/routes
+GET  /api/maps/places?tripId=...
+GET  /api/maps/geocode?tripId=...
+```
+
+路线接口支持`driving`、`walking`、`riding`和`transit`，返回距离、
+耗时、路线步骤和坐标轨迹。所有地图接口均要求旅行成员身份，并执行分钟
+限流与每日额度。相同路线缓存命中不重复消耗供应商额度。
+
+完整请求与错误码见[B2_MAP_ROUTES.md](B2_MAP_ROUTES.md)。
+
+### 19.8 真实天气
+
+```text
+GET /api/weather?tripId=...&districtId=370200
+GET /api/weather?tripId=...&location=青岛&startDate=...&endDate=...
+```
+
+天气接口使用百度天气服务，返回当前天气、逐日/逐小时预报、生活指数和预警。
+结果标记为`weather_forecast`与`estimated`，不得描述为确定事实。接口复用
+地图成员鉴权、限流和每日额度，默认缓存20分钟。
+
+完整字段与错误码见[B2_WEATHER.md](B2_WEATHER.md)。
+
+### 19.9 变更、邀请与生产额度
+
+```text
+GET    /api/trips/{tripId}/invitation
+POST   /api/trips/{tripId}/invitation
+DELETE /api/trips/{tripId}/invitation
+GET    /api/trips/{tripId}/changes
+POST   /api/trips/{tripId}/changes
+POST   /api/trips/{tripId}/changes/{changeId}/confirm
+POST   /api/trips/{tripId}/changes/{changeId}/publish
+```
+
+邀请默认7天有效，支持发起人轮换和撤销。旅行变更可由DeepSeek生成
+`LiveChangeProposal`，失败时使用确定性方案降级。
+
+AI、地图和天气接口均有成员鉴权、分钟限流与每日额度。详见：
+
+- [B2_CHANGE_AI.md](B2_CHANGE_AI.md)
+- [B2_INVITES.md](B2_INVITES.md)
+- [B2_PRODUCTION_SECURITY.md](B2_PRODUCTION_SECURITY.md)
