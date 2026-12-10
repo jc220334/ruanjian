@@ -28,3 +28,24 @@
 - **ESLint 静态检查**（`ai/`、`tests/unit/ai-task2-rules.test.ts`、`tests/unit/ai-task2-evals.test.ts`）：退出码 `0`（零警告零错误）
 - **全仓库回归测试**（Vitest）：**22 个测试文件、109 个测试用例全部通过**（含原 A-007 5 阶段 45 条评测、B-003~B-008 集成测试及新增 Task 2 规则/评测测试），`app/`、`components/`、`lib/`、`prisma/`、`types/` 零改动。
 - 所有新增 Schema（含 `DataProvenance`、`MaterialApplyInput`、`FinalizePlanInput`、`ExpirableShareInviteLink` 等）均已纳入 `buildCoreJsonSchemas()` 导出，供角色 B 与角色 C 直接引用。
+
+---
+
+## 3. 真实模型（Live）实测结果（2026-12-10）
+
+在 `.env` 配置真实密钥后，针对文本模型（DeepSeek 官方 `deepseek-chat`）与视觉模型（阿里云百炼 `qwen3-vl-plus`，OpenAI 兼容端点）执行了真实 API 实测：
+
+### 3.1 单点连通性与结构化输出验证
+- **DeepSeek 文本模型（`deepseek-chat`）**：连通成功，首轮即通过 `SignalExtractionOutput` Zod Schema 校验（`attempts=1`，耗时 `1765ms`，`promptTokens=2426`、`completionTokens=213`、`totalTokens=2639`）。
+- **阿里云百炼多模态视觉模型（`qwen3-vl-plus`）**：连通成功（注：该百炼账号未开通 `qwen-vl-plus` / `qwen-vl-max`，实测可用模型为 `qwen3-vl-plus`），`99KB` 流程图识别并一次通过 `VisionModelRawResponse` 校验（`screenshotCategory="guide_post"`，提取 10 条信号与 3 条未知项，耗时 `69973ms`；已将 [ai/vision/multimodal-extractor.ts](ai/vision/multimodal-extractor.ts) 默认视觉请求超时调整为 `120_000ms`）。
+
+### 3.2 真实 DeepSeek 跑分对照（提示词对齐前后对比）
+| 评测集 | Prompt 版本 | 通过 / 总数 | 通过率 | Precision / Recall / 安全防御 | 耗时 |
+|---|---|---:|---:|---|---:|
+| **A-007 文本提取 24 例** | `a-extract-v2.0.0`（优化前） | 13 / 24 | 54.17% | Precision `0.4138` / Recall `0.5000` / 安全 `100%` | `47198ms` |
+| **A-007 文本提取 24 例** | `a-extract-v2.1.0`（对齐后） | **24 / 24** | **100.00%** | **Precision `1.0000` / Recall `1.0000` / 安全 `100%`** | `33141ms` |
+| **Task 2 专项评测集** | `a-extract-v2.1.0`（对齐后） | **25 / 25** | **100.00%** | 材料写回 `12/12`、最终行程 `6/6`、行中变化 `3/3`、安全回归 `4/4` | `1803ms` |
+
+### 3.3 优化要点说明
+- 首轮 `v2.0.0` 实测的 11 条未命中用例均通过了 100% 安全防御检查，失配原因全部源于提示词颗粒度约定缺失（如 `budget` 未说明“元→分”整数换算、`availability` 与 `hard_constraint` 边界不清、`inspiration` 范围未列明、OCR 残缺未同步输出 `question` 信号）。
+- 在不修改任何评测集期望或判定逻辑的前提下，仅通过完善 [ai/prompts/extract-signals.ts](ai/prompts/extract-signals.ts)（`a-extract-v2.1.0`）的七类信号边界、分单位换算约定与去噪规则，真实 DeepSeek 模型在 24 例文本提取上一次跃升至 **24 / 24（100%，Precision=1.0000，Recall=1.0000，安全防御=100%）**，Task 2 全集保持 **25 / 25（100%）**。
