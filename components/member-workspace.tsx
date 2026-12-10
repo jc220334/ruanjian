@@ -21,6 +21,7 @@ import type {
   FinalTripPlan,
   MemberSignal,
   OrganizerInviteLink,
+  ConstraintHardness,
 } from "@/types/trip";
 
 type View = "new" | "join" | "collaborate" | "plans" | "plan" | "live";
@@ -62,6 +63,8 @@ export function MemberWorkspace({
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<MemberSignal | null>(null);
   const [draft, setDraft] = useState("");
+  const [editingHardness, setEditingHardness] =
+    useState<ConstraintHardness>("soft");
   const [selected, setSelected] = useState<{
     id: string;
     version: number;
@@ -271,7 +274,7 @@ export function MemberWorkspace({
         body: JSON.stringify({
           action,
           ...(action === "edit"
-            ? { content: draft, hardness: signal.hardness }
+            ? { content: draft, hardness: editingHardness }
             : {}),
           ...(action === "reject" ? { reason: "本人否定这条理解" } : {}),
         }),
@@ -665,6 +668,7 @@ export function MemberWorkspace({
                             onClick={() => {
                               setEditing(s);
                               setDraft(s.content);
+                              setEditingHardness(s.hardness);
                             }}
                           >
                             修改
@@ -692,6 +696,23 @@ export function MemberWorkspace({
                               required
                               maxLength={1000}
                             />
+                          </label>
+                          <label>
+                            约束强度
+                            <select
+                              value={editingHardness}
+                              disabled={busy}
+                              onChange={(event) =>
+                                setEditingHardness(
+                                  event.target
+                                    .value as ConstraintHardness,
+                                )
+                              }
+                            >
+                              <option value="hard">硬约束</option>
+                              <option value="soft">偏好</option>
+                              <option value="unknown">待澄清</option>
+                            </select>
                           </label>
                           <button disabled={busy || !draft.trim()}>
                             保存修改
