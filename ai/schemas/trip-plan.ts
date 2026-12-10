@@ -19,6 +19,7 @@ import {
   TransportModeSchema,
   TripStatusSchema,
 } from "./common";
+import { DataProvenanceSchema } from "./provenance";
 
 export const DestinationCandidateSchema = z.object({
   name: NonEmptyStringSchema,
@@ -273,6 +274,12 @@ export const CostItemSchema = z.object({
   participantIds: z.array(NonEmptyStringSchema).min(1),
   payerId: NonEmptyStringSchema.optional(),
   source: DataConfidenceSchema,
+  quotedAt: IsoDateTimeWithTzSchema.optional(),
+  provenance: DataProvenanceSchema.optional(),
+  bookingUrl: z.string().url().optional(),
+  ledgerAdjustmentKind: z
+    .enum(["original", "incremental", "refund_pending", "offset"])
+    .optional(),
 });
 export type CostItem = z.infer<typeof CostItemSchema>;
 

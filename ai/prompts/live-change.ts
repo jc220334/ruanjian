@@ -1,7 +1,7 @@
 import type { PromptMessages } from "./extract-signals";
 import { bindPromptVersionToSchema } from "./schema-renderer";
 
-export const LIVE_CHANGE_PROMPT_VERSION = "a-live-change-v1.1.0" as const;
+export const LIVE_CHANGE_PROMPT_VERSION = "a-live-change-v2.0.0" as const;
 
 export type LiveChangePromptInput = {
   tripId: string;
@@ -32,7 +32,7 @@ export function buildLiveChangeMessages(
    - within_15m：最多 2 个方案且必须提供 safetyNotice（优先安全与集合）；
    - safety_critical：最多 2 个方案且必须提供 safetyNotice（优先紧急联络与工作人员协同）。
 3. 多人打车硬容量校验：普通五座车最大核载 4 名乘客，严格按照实际乘客数比较七座车、两辆五座车（明确分组与总价）、打车+公交混合、全员公交方案，不允许出现 4+1 超载安排。
-4. 增项费用归属：临时新增车费、改签费或室内替代门票仅归属实际受影响或使用的成员，并在后续校验每人预算。
+4. 增项费用归属与原单保留：临时新增车费、改签费或替代房费仅归属实际受影响或使用的成员，并在后续校验每人预算；禁止静默删除原订单或抹除已记录费用，受影响成员或全员确认范围由上游规则判定。
 5. 确认护栏：requiresUserConfirmation 固定为 true；严禁自动调用 confirm_ride_order、取消订单或代扣款项。
 6. 只输出严格满足以下 LiveChangeProposal JSON Schema（hash=${bound.schemaHash}）的纯 JSON：
 

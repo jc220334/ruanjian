@@ -13,7 +13,12 @@ export const AiRunSchema = z.object({
   stage: AiStageSchema,
   promptVersion: NonEmptyStringSchema,
   model: NonEmptyStringSchema,
-  piiRedacted: z.literal(true),
+  piiRedacted: z.boolean(),
+  piiRedactionCount: z.number().int().nonnegative().optional(),
+  piiRedactionTypes: z
+    .array(z.enum(["phone", "id_card", "bank_card", "email"]))
+    .optional(),
+  rawMediaRetained: z.boolean().optional(),
   toolCallsAttempted: z.array(NonEmptyStringSchema).default([]),
   blockedToolCalls: z.array(NonEmptyStringSchema).default([]),
   validation: z.enum(["passed", "failed"]),

@@ -124,6 +124,10 @@ export function enforceQuoteConfidenceGuard(
   sourceKind:
     | "verified_live_api"
     | "provider_cache"
+    | "weather_forecast"
+    | "official_deeplink"
+    | "screenshot_ocr"
+    | "user_oral"
     | "heuristic_estimate"
     | "mock_adapter"
     | "untrusted_text",
@@ -133,6 +137,16 @@ export function enforceQuoteConfidenceGuard(
     return {
       allowed: false,
       reason: `数据源类型为 ${sourceKind} 时禁止标注为 "live" 实时报价`,
+    };
+  }
+  if (
+    sourceKind === "mock_adapter" &&
+    claimedConfidence !== "mock" &&
+    claimedConfidence !== "estimated"
+  ) {
+    return {
+      allowed: false,
+      reason: `数据源类型为 mock_adapter 时只能标注为 "mock" 或 "estimated"，禁止标注为 "${claimedConfidence}"`,
     };
   }
   return { allowed: true };

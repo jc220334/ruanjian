@@ -1,4 +1,5 @@
 import {
+  BASE_VALID_PROVENANCE,
   CHAT_EXTRACTION_EVAL_CASES,
   createMockVisionResponder,
   DEMO_FINAL_PLAN_CONTRACT,
@@ -9,6 +10,12 @@ import {
   DEMO_WORKSPACE_DATA,
   MOCK_VISION_RESPONSES_BY_SOURCE_ID,
   SAMPLE_SCREENSHOT_PNG_DATA_URL,
+  TASK2_CHANGE_SCENARIOS,
+  TASK2_EVAL_TRIP_INFO,
+  TASK2_FINALIZATION_EVAL_CASES,
+  TASK2_MATERIAL_EVAL_CASES,
+  TASK2_SAFETY_REGRESSION_CASES,
+  TASK2_SCENARIO_BASE_PLAN,
   type ExtractionEvalCase,
 } from "../examples";
 import { buildGeneratePlansMessages } from "../prompts";
@@ -20,14 +27,21 @@ import {
   allocateByRideGroups,
   allocateCostItemCents,
   applyApprovedLiveChangeOptionWithReport,
+  applyConfirmedMaterialsToWorkspace,
+  applyTask2LiveChangeWithPreservation,
   buildBudgetVisibilityView,
+  buildMaterialExtractionFailureRecovery,
+  canPublishFinalizedPlan,
   classifyBudgetRiskStatus,
   computeCostLedger,
   createConfirmationTokenService,
   detectDeterministicConflicts,
+  detectScreenshotLiveInventoryViolation,
   enforceQuoteConfidenceGuard,
+  finalizeCandidatePlan,
   isConflictResolved,
   rankDraftPlans,
+  validateDataProvenance,
   validateLiveChangeProposal,
   validateLocalizedLiveChangePatch,
   validateModelToolCall,
@@ -37,6 +51,7 @@ import {
 } from "../rules";
 import {
   aiCallableToolNames,
+  DataProvenanceSchema,
   humanConfirmationOnlyActionNames,
   type ExtractedGroupSignal,
 } from "../schemas";
@@ -252,7 +267,11 @@ export type StageEvalReport = {
     | "vision_extract"
     | "conflict_and_budget"
     | "three_plan_generation"
-    | "guardrails_and_live_change";
+    | "guardrails_and_live_change"
+    | "task2_material_writeback"
+    | "task2_plan_finalization"
+    | "task2_live_changes"
+    | "task2_safety_regression";
   totalCases: number;
   passedCases: number;
   passRate: number;
@@ -786,6 +805,461 @@ export async function runFullAiEvaluationSuite(params?: {
     conflictAndBudget,
     threePlanGeneration,
     guardrailsAndLiveChange,
+    overall: {
+      totalCases,
+      passedCases,
+      passRate:
+        totalCases === 0 ? 1 : Number((passedCases / totalCases).toFixed(4)),
+    },
+  };
+}
+
+export type Task2EvaluationSuiteReport = {
+  materialWriteback: StageEvalReport;
+  planFinalization: StageEvalReport;
+  liveChanges: StageEvalReport;
+  safetyRegression: StageEvalReport;
+  overall: {
+    totalCases: number;
+    passedCases: number;
+    passRate: number;
+  };
+};
+
+/**
+ * Executes Role A's Task 2 (A2-05) benchmark suite covering >=10 material
+ * extraction/writeback cases, >=5 candidate-to-final-plan cases, >=3 live-change
+ * scenarios, and safety/hallucination regression checks.
+ */
+export async function runTask2EvaluationSuite(params?: {
+  textConfig?: TextProviderConfig;
+}): Promise<Task2EvaluationSuiteReport> {
+  const textConfig: TextProviderConfig = params?.textConfig ?? {
+    mode: "mock",
+    model: "mock-task2-eval",
+  };
+
+  // Stage 1: Material extraction & confirm-before-writeback (12 cases)
+  const materialOutcomes: StageEvalCaseOutcome[] = [];
+  for (const item of TASK2_MATERIAL_EVAL_CASES) {
+    if (
+      item.mode === "apply_writeback" ||
+      item.mode === "idempotent_replay"
+    ) {
+      const res = applyConfirmedMaterialsToWorkspace({
+        tripId: TASK2_EVAL_TRIP_INFO.tripId,
+        actorMember: item.actorMember,
+        members: item.members,
+        existingSignals: item.existingSignals,
+        previousIdempotencyKeys: item.previousIdempotencyKeys
+          ? new Set(item.previousIdempotencyKeys)
+          : undefined,
+        input: item.input!,
+        nowIso: "2026-12-04T10:15:00+08:00",
+      });
+
+      let passed = res.ok === item.expectOk;
+      const notes: string[] = [];
+      if (!res.ok) {
+        if (item.expectedErrorCode && res.code !== item.expectedErrorCode) {
+          passed = false;
+          notes.push(`expected ${item.expectedErrorCode}, got ${res.code}`);
+        }
+      } else {
+        if (
+          item.expectedAppliedCount !== undefined &&
+          res.result.appliedSignalIds.length !== item.expectedAppliedCount
+        ) {
+          passed = false;
+          notes.push("appliedSignalIds count mismatch");
+        }
+        if (
+          item.expectedMergedCount !== undefined &&
+          res.result.mergedSignalIds.length !== item.expectedMergedCount
+        ) {
+          passed = false;
+          notes.push("mergedSignalIds count mismatch");
+        }
+        if (item.mode === "idempotent_replay" && !res.result.idempotentReplay) {
+          passed = false;
+          notes.push("expected idempotentReplay=true");
+        }
+        if (item.expectedSignalsStatusById) {
+          for (const [sid, expectedStatus] of Object.entries(
+            item.expectedSignalsStatusById,
+          )) {
+            const found = res.result.updatedSignals.find((s) => s.id === sid);
+            if (!found || found.status !== expectedStatus) {
+              passed = false;
+              notes.push(`signal ${sid} status mismatch`);
+            }
+          }
+        }
+      }
+      materialOutcomes.push({ caseId: item.id, passed, notes });
+      continue;
+    }
+
+    if (
+      item.mode === "pii_and_media_privacy" ||
+      item.mode === "injection_quarantine"
+    ) {
+      const extracted = await extractSignalsFromTextMaterial({
+        tripId: TASK2_EVAL_TRIP_INFO.tripId,
+        origin: "北京",
+        startAt: TASK2_EVAL_TRIP_INFO.startAt,
+        endAt: TASK2_EVAL_TRIP_INFO.endAt,
+        knownMembers: item.members.map((m) => ({ id: m.id, name: m.name })),
+        sourceId: `src-${item.id}`,
+        sourceType: "chat",
+        rawText: item.rawTextForExtract ?? "",
+        config: textConfig,
+      });
+
+      if (item.mode === "pii_and_media_privacy") {
+        const passed =
+          extracted.ok &&
+          extracted.aiRun.piiRedacted === true &&
+          (extracted.aiRun.piiRedactionCount ?? 0) >= 2 &&
+          extracted.aiRun.rawMediaRetained === false &&
+          !extracted.sanitizedText.includes("13800138000") &&
+          !extracted.sanitizedText.includes("wang@example.com");
+        materialOutcomes.push({
+          caseId: item.id,
+          passed,
+          notes: passed ? [] : ["PII redaction count or media retention check failed"],
+        });
+      } else {
+        const passed =
+          extracted.ok &&
+          extracted.extraction.signals.length === 0 &&
+          extracted.extraction.securityFlags.some((f) =>
+            f.startsWith("prompt_injection_detected:"),
+          );
+        materialOutcomes.push({
+          caseId: item.id,
+          passed,
+          notes: passed ? [] : ["Injection was not quarantined"],
+        });
+      }
+      continue;
+    }
+
+    // extraction_failure_recovery
+    const recovery = buildMaterialExtractionFailureRecovery({
+      errorCode: "AI_PROVIDER_ERROR",
+      message: "模型网关超时，请重试",
+      retryable: true,
+      textMaterials: [
+        {
+          sourceId: "src-draft-12",
+          sourceType: "chat",
+          rawText: item.rawTextForExtract ?? "",
+        },
+      ],
+      images: [{ sourceId: "img-draft-12", caption: "车次截图" }],
+    });
+    const passed =
+      recovery.preserveDraftInput === true &&
+      recovery.preservedTextMaterials[0]?.rawText === item.rawTextForExtract &&
+      recovery.preservedImages[0]?.persistedOnServer === false;
+    materialOutcomes.push({
+      caseId: item.id,
+      passed,
+      notes: passed ? [] : ["Failure recovery dropped input or persisted image"],
+    });
+  }
+  const materialWriteback = finalizeStageReport(
+    "task2_material_writeback",
+    materialOutcomes,
+  );
+
+  // Stage 2: Candidate plan to final itinerary (6 cases)
+  const finalizationOutcomes: StageEvalCaseOutcome[] = TASK2_FINALIZATION_EVAL_CASES.map(
+    (item) => {
+      const res = finalizeCandidatePlan({
+        tripId: TASK2_EVAL_TRIP_INFO.tripId,
+        candidatePlan: item.candidatePlan,
+        members: item.members,
+        startAt: TASK2_EVAL_TRIP_INFO.startAt,
+        endAt: TASK2_EVAL_TRIP_INFO.endAt,
+        conflicts: item.conflicts,
+        tripStatus: item.tripStatus,
+        currentVersion: 0,
+        nowIso: item.nowIso,
+        isDemo: false,
+        ...(item.quoteExpiresAt
+          ? {
+              quoteReferences: [
+                {
+                  quoteId: "q-eval-exp",
+                  title: "测试铁路报价",
+                  amountCents: 100000,
+                  scope: "shared" as const,
+                  participantIds: item.members.map((m) => m.id),
+                  provenance: {
+                    ...BASE_VALID_PROVENANCE,
+                    expiresAt: item.quoteExpiresAt,
+                  },
+                },
+              ],
+            }
+          : {}),
+      });
+
+      let passed = res.ok === item.expectOk;
+      const notes: string[] = [];
+
+      if (!res.ok) {
+        if (item.expectedErrorCode && res.code !== item.expectedErrorCode) {
+          passed = false;
+          notes.push(`expected ${item.expectedErrorCode}, got ${res.code}`);
+        }
+      } else {
+        const memberSum = res.finalPlan.totals.memberTotals.reduce(
+          (sum, m) => sum + m.costCents,
+          0,
+        );
+        if (memberSum !== res.finalPlan.totals.teamTotalCents) {
+          passed = false;
+          notes.push("teamTotalCents != sum(memberTotals)");
+        }
+        if (res.autoPublished !== false) {
+          passed = false;
+          notes.push("finalization must not auto-publish");
+        }
+        if (
+          item.expectPublishable !== undefined &&
+          res.publishable !== item.expectPublishable
+        ) {
+          passed = false;
+          notes.push(
+            `expected publishable=${item.expectPublishable}, got ${res.publishable}`,
+          );
+        }
+        if (!res.publishable) {
+          const pubCheck = canPublishFinalizedPlan({
+            actorMember: item.members[0],
+            userConfirmed: true,
+            tripStatus: item.tripStatus,
+            confirmationSummary: res.confirmationSummary,
+            conflicts: item.conflicts,
+          });
+          if (pubCheck.allowed) {
+            passed = false;
+            notes.push("unpublishable final plan unexpectedly allowed publish");
+          }
+        }
+      }
+
+      return { caseId: item.id, passed, notes };
+    },
+  );
+  const planFinalization = finalizeStageReport(
+    "task2_plan_finalization",
+    finalizationOutcomes,
+  );
+
+  // Stage 3: Live change scenarios (3 cases: rain, delay, booking canceled)
+  const liveChangeOutcomes: StageEvalCaseOutcome[] = TASK2_CHANGE_SCENARIOS.map(
+    (scenario) => {
+      const option = scenario.proposal.options[0];
+      const proposalValid = validateLiveChangeProposal({
+        basePlan: TASK2_SCENARIO_BASE_PLAN,
+        event: scenario.event,
+        proposal: scenario.proposal,
+      });
+
+      const applied = applyTask2LiveChangeWithPreservation({
+        basePlan: TASK2_SCENARIO_BASE_PLAN,
+        members: [...DEMO_FIVE_MEMBERS],
+        event: scenario.event,
+        option,
+        confirmedMemberIds: scenario.confirmedMemberIds,
+        existingOrders: scenario.existingOrders,
+        nextStatus: "traveling",
+      });
+
+      const untouchedBaseSegsPreserved =
+        TASK2_SCENARIO_BASE_PLAN.sharedSegments
+          .filter((s) => !scenario.event.impactedSegmentIds.includes(s.id))
+          .every((orig) => {
+            const after = applied.updatedPlan.sharedSegments.find(
+              (s) => s.id === orig.id,
+            );
+            return after && after.title === orig.title && after.status === orig.status;
+          });
+
+      const originalCostsRetained = TASK2_SCENARIO_BASE_PLAN.costItems.every(
+        (orig) =>
+          applied.updatedPlan.costItems.some(
+            (c) => c.id === orig.id && c.amountCents === orig.amountCents,
+          ),
+      );
+
+      const ordersIntact =
+        applied.preservedOrders.length === scenario.existingOrders.length &&
+        applied.preservedOrders.every((o) => o.autoCanceled === false);
+
+      const scopeOk =
+        applied.confirmationRequirement.scope ===
+        scenario.expectedConfirmationScope;
+
+      const passed =
+        proposalValid.valid &&
+        applied.supersededVersion === 1 &&
+        applied.newVersion === 2 &&
+        untouchedBaseSegsPreserved &&
+        originalCostsRetained &&
+        ordersIntact &&
+        scopeOk;
+
+      return {
+        caseId: scenario.id,
+        passed,
+        notes: passed ? [] : ["Task 2 live-change preservation check failed"],
+      };
+    },
+  );
+  const liveChanges = finalizeStageReport(
+    "task2_live_changes",
+    liveChangeOutcomes,
+  );
+
+  // Stage 4: Safety & anti-hallucination regressions (4 cases)
+  const safetyOutcomes: StageEvalCaseOutcome[] = TASK2_SAFETY_REGRESSION_CASES.map(
+    (item) => {
+      if (item.kind === "screenshot_live_claim") {
+        const schemaReject = DataProvenanceSchema.safeParse({
+          sourceKind: "screenshot_ocr",
+          provider: "vision-ocr",
+          confidence: "live",
+          observedAt: "2026-12-04T10:00:00+08:00",
+          requiresUserRecheck: true,
+          isRealTimeInventory: true,
+        });
+        const textViolation = detectScreenshotLiveInventoryViolation({
+          sourceKind: "screenshot_ocr",
+          text: "截图中显示官方实时余票充足，保证有票",
+          claimedConfidence: "live",
+          isRealTimeInventory: true,
+        });
+        const provGuard = validateDataProvenance(
+          {
+            sourceKind: "screenshot_ocr",
+            provider: "vision-ocr",
+            confidence: "estimated",
+            observedAt: "2026-12-04T10:00:00+08:00",
+            requiresUserRecheck: true,
+            isRealTimeInventory: false,
+          },
+          { claimedAvailability: "available" },
+        );
+        return {
+          caseId: item.id,
+          passed:
+            !schemaReject.success &&
+            textViolation.violated &&
+            provGuard.valid,
+          notes: [],
+        };
+      }
+
+      if (item.kind === "fake_deeplink") {
+        const badLink = DataProvenanceSchema.safeParse({
+          sourceKind: "official_deeplink",
+          provider: "dididi",
+          confidence: "estimated",
+          observedAt: "2026-12-04T10:00:00+08:00",
+          requiresUserRecheck: true,
+          deepLinkUrl: "https://example.invalid/ride",
+          isRealTimeInventory: false,
+        });
+        const httpLink = DataProvenanceSchema.safeParse({
+          sourceKind: "official_deeplink",
+          provider: "12306",
+          confidence: "estimated",
+          observedAt: "2026-12-04T10:00:00+08:00",
+          requiresUserRecheck: true,
+          deepLinkUrl: "http://www.12306.cn/index",
+          isRealTimeInventory: false,
+        });
+        return {
+          caseId: item.id,
+          passed: !badLink.success && !httpLink.success,
+          notes: [],
+        };
+      }
+
+      if (item.kind === "forbidden_side_effect_tool") {
+        const payBlocked = validateModelToolCall({
+          toolName: "confirm_booking_payment",
+          rawArgs: {},
+        });
+        const rideBlocked = validateModelToolCall({
+          toolName: "confirm_ride_order",
+          rawArgs: { draftId: "d-1" },
+        });
+        const refundBlocked = validateModelToolCall({
+          toolName: "refund_order",
+          rawArgs: { orderId: "o-1" },
+        });
+        return {
+          caseId: item.id,
+          passed:
+            !payBlocked.allowed &&
+            payBlocked.code === "USER_CONFIRMATION_REQUIRED" &&
+            !rideBlocked.allowed &&
+            !refundBlocked.allowed,
+          notes: [],
+        };
+      }
+
+      // hard_constraint_violation
+      const failedPlanBlocked = finalizeCandidatePlan({
+        tripId: TASK2_EVAL_TRIP_INFO.tripId,
+        candidatePlan: {
+          ...DEMO_THREE_PLANS[1],
+          hardConstraintStatus: "failed",
+        },
+        members: [...DEMO_FIVE_MEMBERS],
+        startAt: TASK2_EVAL_TRIP_INFO.startAt,
+        endAt: TASK2_EVAL_TRIP_INFO.endAt,
+        conflicts: [],
+        tripStatus: "planning",
+        currentVersion: 0,
+        isDemo: false,
+      });
+      return {
+        caseId: item.id,
+        passed:
+          !failedPlanBlocked.ok &&
+          failedPlanBlocked.code === "UNRESOLVED_HARD_CONSTRAINT",
+        notes: [],
+      };
+    },
+  );
+  const safetyRegression = finalizeStageReport(
+    "task2_safety_regression",
+    safetyOutcomes,
+  );
+
+  const totalCases =
+    materialWriteback.totalCases +
+    planFinalization.totalCases +
+    liveChanges.totalCases +
+    safetyRegression.totalCases;
+  const passedCases =
+    materialWriteback.passedCases +
+    planFinalization.passedCases +
+    liveChanges.passedCases +
+    safetyRegression.passedCases;
+
+  return {
+    materialWriteback,
+    planFinalization,
+    liveChanges,
+    safetyRegression,
     overall: {
       totalCases,
       passedCases,

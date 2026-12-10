@@ -9,10 +9,22 @@ import {
   SignalPatchInputSchema,
   WorkspaceSignalSchema,
 } from "./group-signal";
+import {
+  MaterialApplyInputSchema,
+  MaterialApplyResultSchema,
+  MaterialExtractionFailureRecoverySchema,
+} from "./material-apply";
+import {
+  FinalPlanPublishConfirmationSummarySchema,
+  FinalizePlanInputSchema,
+  FinalizePlanResultSchema,
+} from "./plan-finalization";
+import { DataProvenanceSchema } from "./provenance";
 import { AI_TOOL_INPUT_SCHEMAS } from "./tools";
 import {
   ConstraintCardSchema,
   CreateTripInputSchema,
+  ExpirableShareInviteLinkSchema,
   ShareInviteLinkSchema,
   TripBriefSchema,
 } from "./trip-brief";
@@ -35,16 +47,25 @@ export const CORE_DOMAIN_SCHEMAS = {
   TripBrief: TripBriefSchema,
   CreateTripInput: CreateTripInputSchema,
   ShareInviteLink: ShareInviteLinkSchema,
+  ExpirableShareInviteLink: ExpirableShareInviteLinkSchema,
+  DataProvenance: DataProvenanceSchema,
   ConstraintCard: ConstraintCardSchema,
   GroupSignal: ExtractedGroupSignalSchema,
   ExtractedGroupSignal: ExtractedGroupSignalSchema,
   WorkspaceSignal: WorkspaceSignalSchema,
   SignalExtractionOutput: SignalExtractionOutputSchema,
   SignalPatchInput: SignalPatchInputSchema,
+  MaterialApplyInput: MaterialApplyInputSchema,
+  MaterialApplyResult: MaterialApplyResultSchema,
+  MaterialExtractionFailureRecovery: MaterialExtractionFailureRecoverySchema,
   ConsensusBoard: ConsensusBoardSchema,
   DestinationCandidate: DestinationCandidateSchema,
   TravelBranch: TravelBranchSchema,
   DraftPlan: DraftPlanSchema,
+  FinalizePlanInput: FinalizePlanInputSchema,
+  FinalizePlanResult: FinalizePlanResultSchema,
+  FinalPlanPublishConfirmationSummary:
+    FinalPlanPublishConfirmationSummarySchema,
   TripPlan: TripPlanSchema,
   LivePlan: LivePlanSchema,
   PlanVersionRecord: PlanVersionRecordSchema,

@@ -50,5 +50,11 @@
 ## 已接入与待联调边界
 
 - **已接入接口**：`POST /api/trips/{tripId}/extract`（[route.ts](../app/api/trips/%5BtripId%5D/extract/route.ts) → [vision-service.ts](../lib/ai/vision-service.ts)）与 B-003～B-007 后端核心能力已合入 `main`，A 侧规则、评测与复验意见见 [ROLE_A_V05_CONTRACT_REVIEW.md](../ROLE_A_V05_CONTRACT_REVIEW.md)、[ROLE_A_AI_EVAL_REPORT.md](../ROLE_A_AI_EVAL_REPORT.md) 与 [ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md](../ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md)。
-- **待 B 侧后续收口项**：将 [lib/ai/plan-generation-service.ts](../lib/ai/plan-generation-service.ts) 中的自建 `buildPlanPrompt` 统一收口到 A 侧 `buildGeneratePlansMessages`、`validateThreePlanLineup` 与 `rankDraftPlans`，并由管理员配置真实 `DEEPSEEK_API_KEY` / `VISION_API_KEY` 完成线上实测对照。
+- **Task 2 新增交付（`A2-01` ～ `A2-05` + A-1 扩展）**：
+  - `ai/schemas/provenance.ts` & `ai/rules/data-provenance.ts`：数据来源可信度矩阵、防截图实时库存误导校验与标准 UI 文案（[ROLE_A_TASK2_RULES.md](../ROLE_A_TASK2_RULES.md)）。
+  - `ai/schemas/material-apply.ts` & `ai/rules/material-apply.ts`：材料确认后写回、跨来源合并、失败保稿与按 `sourceId` 删除溯源。
+  - `ai/schemas/plan-finalization.ts` & `ai/rules/plan-finalization.ts` & `ai/prompts/finalize-plan.ts`：候选方案转最终行程闸门、最低字段校验、发布二次确认摘要。
+  - `ai/rules/live-change.ts` & `ai/examples/task2-scenarios.ts`：降雨/延误/取消三类真实变化确认范围、定向通知与原订单保留规则。
+  - `ai/examples/task2-evals.ts` & `runTask2EvaluationSuite()`（`ai/eval/runner.ts`）：25 条 Task 2 专项回归评测（见 [ROLE_A_TASK2_EVAL_REPORT.md](../ROLE_A_TASK2_EVAL_REPORT.md)）。
+- **待 B 侧后续收口项**：将 [lib/ai/plan-generation-service.ts](../lib/ai/plan-generation-service.ts) 中的自建 `buildPlanPrompt` 统一收口到 A 侧 `buildGeneratePlansMessages`、`validateThreePlanLineup` 与 `rankDraftPlans`，按 [ROLE_A_TASK2_RULES.md](../ROLE_A_TASK2_RULES.md) 接入 `B2-02`、`B2-04`、`B2-07`、`B2-08`，并由管理员配置真实 `DEEPSEEK_API_KEY` / `VISION_API_KEY` 完成线上实测对照。
 - **契约基线**：本模块严格对齐 [API_CONTRACT.md](../API_CONTRACT.md)（v0.5）、[ROLE_A_CONFIRMATION.md](../ROLE_A_CONFIRMATION.md) 及 [ROLE_A_B003_CONFIRMATION.md](../ROLE_A_B003_CONFIRMATION.md) 确认的业务约束规则。

@@ -3,7 +3,11 @@ import {
   extractJsonTextCandidate,
   formatZodIssuesForRepair,
 } from "../providers/text-client";
-import { deduplicateExtractedSignals, sanitizeMaterialForAi } from "../rules";
+import {
+  sanitizeMaterialForAi,
+  deduplicateExtractedSignals,
+  type PiiRedactionType,
+} from "../rules";
 import {
   SignalExtractionOutputSchema,
   VisionExtractRequestSchema,
@@ -97,6 +101,8 @@ function toPixelImageRegion(
 export type NormalizedVisionOutput = {
   sanitizedTranscript: string;
   extraction: SignalExtractionOutput;
+  piiRedactionCount: number;
+  piiRedactionTypes: PiiRedactionType[];
 };
 
 /**
@@ -112,9 +118,18 @@ export function normalizeAndSanitizeVisionOutput(params: {
   );
   const securityFlags = new Set<string>();
   const transcriptLines: string[] = [];
+  let piiRedactionCount = 0;
+  const piiRedactionTypes = new Set<PiiRedactionType>();
+  const recordPii = (res: ReturnType<typeof sanitizeMaterialForAi>) => {
+    piiRedactionCount += res.piiRedaction.redactionCount;
+    for (const t of res.piiRedaction.redactionTypes) {
+      piiRedactionTypes.add(t);
+    }
+  };
 
   for (const segment of params.rawModelOutput.segments) {
     const cleanText = sanitizeMaterialForAi(segment.rawText);
+    recordPii(cleanText);
     if (cleanText.promptInjection.flagged) {
       for (const pattern of cleanText.promptInjection.matchedPatterns) {
         securityFlags.add(
@@ -126,6 +141,7 @@ export function normalizeAndSanitizeVisionOutput(params: {
     let cleanQuotedPrefix = "";
     if (segment.quotedContext) {
       const cleanQuote = sanitizeMaterialForAi(segment.quotedContext);
+      recordPii(cleanQuote);
       if (cleanQuote.promptInjection.flagged) {
         for (const pattern of cleanQuote.promptInjection.matchedPatterns) {
           securityFlags.add(
@@ -146,6 +162,8 @@ export function normalizeAndSanitizeVisionOutput(params: {
   for (const candidate of params.rawModelOutput.signals) {
     const cleanContent = sanitizeMaterialForAi(candidate.content);
     const cleanQuote = sanitizeMaterialForAi(candidate.quote);
+    recordPii(cleanContent);
+    recordPii(cleanQuote);
 
     if (
       cleanContent.promptInjection.flagged ||
@@ -223,6 +241,8 @@ export function normalizeAndSanitizeVisionOutput(params: {
   return {
     sanitizedTranscript: transcriptLines.join("\n"),
     extraction,
+    piiRedactionCount,
+    piiRedactionTypes: Array.from(piiRedactionTypes),
   };
 }
 
@@ -273,6 +293,9 @@ export async function extractSignalsFromVisionImages(
       promptVersion: VISION_EXTRACT_PROMPT_VERSION,
       model,
       piiRedacted: true,
+      piiRedactionCount: 0,
+      piiRedactionTypes: [],
+      rawMediaRetained: false,
       toolCallsAttempted: [],
       blockedToolCalls: [],
       validation: "failed",
@@ -428,6 +451,9 @@ export async function extractSignalsFromVisionImages(
       promptVersion: VISION_EXTRACT_PROMPT_VERSION,
       model,
       piiRedacted: true,
+      piiRedactionCount: normalized.piiRedactionCount,
+      piiRedactionTypes: normalized.piiRedactionTypes,
+      rawMediaRetained: false,
       toolCallsAttempted: [],
       blockedToolCalls: normalized.extraction.securityFlags.filter((flag) =>
         flag.startsWith("quarantined_"),

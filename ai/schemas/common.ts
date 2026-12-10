@@ -234,6 +234,12 @@ export const apiErrorCodes = [
   "CHANGE_TIME_CONFLICT",
   "AI_PROVIDER_ERROR",
   "INTERNAL_ERROR",
+  "QUOTE_EXPIRED",
+  "FINALIZATION_FAILED",
+  "PLAN_NOT_FINALIZED",
+  "INVITE_REVOKED",
+  "MATERIAL_APPLY_CONFLICT",
+  "CHANGE_CONFIRMATION_SCOPE_UNMET",
 ] as const;
 
 export const ApiErrorCodeSchema = z.enum(apiErrorCodes);

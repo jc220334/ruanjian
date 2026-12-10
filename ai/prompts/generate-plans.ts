@@ -1,7 +1,7 @@
 import type { PromptMessages } from "./extract-signals";
 import { bindPromptVersionToSchema } from "./schema-renderer";
 
-export const GENERATE_PLANS_PROMPT_VERSION = "a-plan-v1.1.0" as const;
+export const GENERATE_PLANS_PROMPT_VERSION = "a-plan-v2.0.0" as const;
 
 export type GeneratePlansPromptInput = {
   tripId: string;
@@ -29,7 +29,7 @@ export function buildGeneratePlansMessages(
 3. budget（预算型）：总费用与人均费用最低，在可接受取舍下满足全员预算上限。
 
 必须遵守的规则：
-1. 事实与报价可信度约束：严禁脱离 toolObservations 编造实时车次、票价或库存；所有费用严格采用整数“分”（Cents），且如实标明 dataConfidence（"live" | "cached" | "estimated" | "mock"）。若工具数据来自 Mock，dataConfidence 必须为 "mock"。
+1. 事实与报价可信度约束：严禁脱离 toolObservations 编造实时车次、票价或库存；所有费用严格采用整数“分”（Cents），且如实标明 dataConfidence（"live" | "cached" | "estimated" | "mock"）。若工具数据来自 Mock，dataConfidence 必须为 "mock"；截图、成员口述与多日天气预报绝不能标为 "live" 或确定性事实。
 2. 硬约束优先：不得为了迎合多数人偏好而忽略任一成员的已确认硬约束。若存在分歧拆分需求，须设置 hardConstraintStatus="needs_confirmation"。
 3. 清晰揭示取舍、风险与未知项：每个方案必须包含 highlights、tradeoffs、risks 与 unknowns。
 4. 禁止自行触发订票、支付或叫车确认工具。

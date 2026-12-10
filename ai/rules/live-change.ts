@@ -98,6 +98,21 @@ export function validateLocalizedLiveChangePatch(params: {
     }
   }
 
+  const allowedBranchIds = new Set(params.event.impactedBranchIds);
+  const baseBranchIds = new Set(params.basePlan.branches.map((b) => b.id));
+  for (const updatedBranch of params.option.updatedBranches) {
+    if (!baseBranchIds.has(updatedBranch.id)) {
+      errors.push(
+        `变更引用的个人分支 ${updatedBranch.id} 不存在于原方案中`,
+      );
+    }
+    if (!allowedBranchIds.has(updatedBranch.id)) {
+      errors.push(
+        `updatedBranches 中的分支 ${updatedBranch.id} 超出事件影响范围，禁止修改未受影响成员分支`,
+      );
+    }
+  }
+
   const allowedMemberIds = new Set(params.event.impactedMemberIds);
   for (const costItem of params.option.incrementalCostItems) {
     for (const participantId of costItem.participantIds) {
@@ -302,4 +317,261 @@ export function applyApprovedLiveChangeOption(params: {
   teamBudgetMaxCents?: number | null;
 }): TripPlan {
   return applyApprovedLiveChangeOptionWithReport(params).updatedPlan;
+}
+
+export type ChangeConfirmationScope =
+  | "all_members"
+  | "impacted_members_only"
+  | "organizer_emergency_with_notice";
+
+export type ChangeImpactAnalysis = {
+  impactedSegmentIds: string[];
+  impactedBranchIds: string[];
+  impactedMemberIds: string[];
+  unaffectedSegmentIds: string[];
+  unaffectedBranchIds: string[];
+  unaffectedMemberIds: string[];
+};
+
+export function analyzeChangeImpact(params: {
+  basePlan: TripPlan;
+  members: Member[];
+  impactedSegmentIds?: string[];
+  impactedBranchIds?: string[];
+  targetMemberIds?: string[];
+}): ChangeImpactAnalysis {
+  const segSet = new Set(params.impactedSegmentIds ?? []);
+  const branchSet = new Set(params.impactedBranchIds ?? []);
+  const impactedMembers = new Set(params.targetMemberIds ?? []);
+
+  for (const seg of params.basePlan.sharedSegments) {
+    if (segSet.has(seg.id)) {
+      for (const pid of seg.participantIds) {
+        impactedMembers.add(pid);
+      }
+    }
+  }
+  for (const branch of params.basePlan.branches) {
+    if (branchSet.has(branch.id)) {
+      for (const pid of branch.participantIds) {
+        impactedMembers.add(pid);
+      }
+    }
+  }
+
+  return {
+    impactedSegmentIds: Array.from(segSet),
+    impactedBranchIds: Array.from(branchSet),
+    impactedMemberIds: Array.from(impactedMembers),
+    unaffectedSegmentIds: params.basePlan.sharedSegments
+      .filter((s) => !segSet.has(s.id))
+      .map((s) => s.id),
+    unaffectedBranchIds: params.basePlan.branches
+      .filter((b) => !branchSet.has(b.id))
+      .map((b) => b.id),
+    unaffectedMemberIds: params.members
+      .filter((m) => !impactedMembers.has(m.id))
+      .map((m) => m.id),
+  };
+}
+
+export type ChangeConfirmationRequirement = {
+  scope: ChangeConfirmationScope;
+  requiredConfirmMemberIds: string[];
+  notifyMemberIds: string[];
+  reason: string;
+};
+
+/**
+ * Determines who must confirm and who receives directed notifications (A2-04):
+ * - `safety_critical` -> organizer + impacted members confirm, all members notified;
+ * - changes touching shared segments/shared costs or causing budget/time spillover
+ *   across all members -> `all_members` confirm & notified;
+ * - localized branch/subset events -> `impacted_members_only` confirm & notified.
+ */
+export function determineChangeConfirmationScope(params: {
+  basePlan: TripPlan;
+  members: Member[];
+  event: ChangeEvent;
+  option: LiveChangeOption;
+  teamBudgetMaxCents?: number | null;
+}): ChangeConfirmationRequirement {
+  const allMemberIds = params.members.map((m) => m.id);
+  const impactedSet = new Set(params.event.impactedMemberIds);
+
+  if (params.event.urgency === "safety_critical") {
+    const organizerIds = params.members
+      .filter((m) => m.role === "organizer")
+      .map((m) => m.id);
+    return {
+      scope: "organizer_emergency_with_notice",
+      requiredConfirmMemberIds: Array.from(
+        new Set([...organizerIds, ...params.event.impactedMemberIds]),
+      ),
+      notifyMemberIds: allMemberIds,
+      reason: "安全紧急事件由发起人与受影响成员快速确认，并同步全员",
+    };
+  }
+
+  const coversAllMembers =
+    allMemberIds.length > 0 &&
+    allMemberIds.every((id) => impactedSet.has(id));
+  const touchesSharedCost = params.option.incrementalCostItems.some(
+    (item) =>
+      item.scope === "shared" ||
+      item.participantIds.some((pid) => !impactedSet.has(pid)),
+  );
+  const touchesAllMemberSegment = params.option.updatedSegments.some(
+    (seg) =>
+      seg.participantIds.length >= allMemberIds.length ||
+      seg.participantIds.some((pid) => !impactedSet.has(pid)),
+  );
+
+  if (coversAllMembers || touchesSharedCost || touchesAllMemberSegment) {
+    return {
+      scope: "all_members",
+      requiredConfirmMemberIds: allMemberIds,
+      notifyMemberIds: allMemberIds,
+      reason: "变更涉及共同行程段或全员共同费用，需全体成员确认并通知",
+    };
+  }
+
+  return {
+    scope: "impacted_members_only",
+    requiredConfirmMemberIds: [...params.event.impactedMemberIds],
+    notifyMemberIds: [...params.event.impactedMemberIds],
+    reason: "局部变更仅影响部分成员个人分支，只由受影响成员确认并定向通知",
+  };
+}
+
+export type PreservedOrderRecord = {
+  orderId: string;
+  title: string;
+  ownerMemberIds: string[];
+  originalAmountCents: number;
+  statusBeforeChange: "draft" | "confirmed" | "booked";
+  preservationStatus:
+    | "untouched"
+    | "preserved_pending_user_action"
+    | "refund_pending_user_verification";
+  autoCanceled: false;
+  note: string;
+};
+
+export type Task2LiveChangeApplicationResult = LiveChangeApplicationReport & {
+  supersededVersion: number;
+  newVersion: number;
+  confirmationRequirement: ChangeConfirmationRequirement;
+  preservedOrders: PreservedOrderRecord[];
+  directedNotifyMemberIds: string[];
+};
+
+/**
+ * Applies a Task 2 real change event with strict scope confirmation check,
+ * version supersession (`supersededVersion` -> `newVersion`), directed notifications,
+ * and non-destructive preservation of original orders & ledger costs (A2-04).
+ */
+export function applyTask2LiveChangeWithPreservation(params: {
+  basePlan: TripPlan;
+  members: Member[];
+  event: ChangeEvent;
+  option: LiveChangeOption;
+  confirmedMemberIds: string[];
+  existingOrders?: Array<{
+    orderId: string;
+    title: string;
+    linkedSegmentId?: string;
+    linkedBranchId?: string;
+    ownerMemberIds: string[];
+    originalAmountCents: number;
+    status: "draft" | "confirmed" | "booked";
+  }>;
+  tripStatus?: TripStatus;
+  nextStatus?: Exclude<TripStatus, "completed">;
+  failOnBudgetOverrun?: boolean;
+  budgetGateScope?: BudgetGateScope;
+  activeConflicts?: ConflictItem[];
+  teamBudgetMaxCents?: number | null;
+}): Task2LiveChangeApplicationResult {
+  const confirmationRequirement = determineChangeConfirmationScope({
+    basePlan: params.basePlan,
+    members: params.members,
+    event: params.event,
+    option: params.option,
+    teamBudgetMaxCents: params.teamBudgetMaxCents,
+  });
+
+  const confirmedSet = new Set(params.confirmedMemberIds);
+  const missingConfirmations =
+    confirmationRequirement.requiredConfirmMemberIds.filter(
+      (id) => !confirmedSet.has(id),
+    );
+  if (missingConfirmations.length > 0) {
+    throw new Error(
+      `CHANGE_CONFIRMATION_SCOPE_UNMET: 仍缺少必需成员确认 (${missingConfirmations.join(", ")})`,
+    );
+  }
+
+  const report = applyApprovedLiveChangeOptionWithReport({
+    basePlan: params.basePlan,
+    members: params.members,
+    event: params.event,
+    option: params.option,
+    userConfirmed: true,
+    tripStatus: params.tripStatus,
+    nextStatus: params.nextStatus,
+    failOnBudgetOverrun: params.failOnBudgetOverrun,
+    budgetGateScope: params.budgetGateScope,
+    activeConflicts: params.activeConflicts,
+    teamBudgetMaxCents: params.teamBudgetMaxCents,
+  });
+
+  const impactedSegSet = new Set(params.event.impactedSegmentIds);
+  const impactedBranchSet = new Set(params.event.impactedBranchIds);
+  const preservedOrders: PreservedOrderRecord[] = (
+    params.existingOrders ?? []
+  ).map((order) => {
+    const isImpacted =
+      (order.linkedSegmentId && impactedSegSet.has(order.linkedSegmentId)) ||
+      (order.linkedBranchId && impactedBranchSet.has(order.linkedBranchId));
+
+    if (!isImpacted) {
+      return {
+        orderId: order.orderId,
+        title: order.title,
+        ownerMemberIds: order.ownerMemberIds,
+        originalAmountCents: order.originalAmountCents,
+        statusBeforeChange: order.status,
+        preservationStatus: "untouched",
+        autoCanceled: false,
+        note: "未受本轮变更影响，原预订记录完整保留。",
+      };
+    }
+
+    return {
+      orderId: order.orderId,
+      title: order.title,
+      ownerMemberIds: order.ownerMemberIds,
+      originalAmountCents: order.originalAmountCents,
+      statusBeforeChange: order.status,
+      preservationStatus:
+        params.event.type === "booking_canceled"
+          ? "refund_pending_user_verification"
+          : "preserved_pending_user_action",
+      autoCanceled: false,
+      note:
+        params.event.type === "booking_canceled"
+          ? "原订单标记为待用户核对退款，历史金额与凭据保留可查，未自动取消或扣款。"
+          : "原订单草稿/预订保留作为溯源对照，需用户前往官方平台手动改签或取消。",
+    };
+  });
+
+  return {
+    ...report,
+    supersededVersion: params.basePlan.version,
+    newVersion: report.updatedPlan.version,
+    confirmationRequirement,
+    preservedOrders,
+    directedNotifyMemberIds: confirmationRequirement.notifyMemberIds,
+  };
 }

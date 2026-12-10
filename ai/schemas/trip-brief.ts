@@ -173,3 +173,18 @@ export const ShareInviteLinkSchema = z.object({
   expiresAt: z.null(),
 });
 export type ShareInviteLink = z.infer<typeof ShareInviteLinkSchema>;
+
+export const ExpirableShareInviteLinkSchema = z.object({
+  tripId: NonEmptyStringSchema,
+  shareToken: NonEmptyStringSchema,
+  invitePath: NonEmptyStringSchema,
+  createdByMemberId: NonEmptyStringSchema,
+  reusable: z.literal(true),
+  createdAt: IsoDateTimeWithTzSchema,
+  expiresAt: IsoDateTimeWithTzSchema,
+  revokedAt: IsoDateTimeWithTzSchema.nullable().default(null),
+  status: z.enum(["active", "expired", "revoked"]),
+});
+export type ExpirableShareInviteLink = z.infer<
+  typeof ExpirableShareInviteLinkSchema
+>;

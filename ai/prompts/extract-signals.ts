@@ -1,6 +1,6 @@
 import { bindPromptVersionToSchema } from "./schema-renderer";
 
-export const EXTRACT_SIGNALS_PROMPT_VERSION = "a-extract-v1.1.0" as const;
+export const EXTRACT_SIGNALS_PROMPT_VERSION = "a-extract-v2.0.0" as const;
 
 export type ExtractSignalsPromptInput = {
   tripId: string;
@@ -46,7 +46,7 @@ export function buildExtractSignalsMessages(
    - 仅表达喜好或愿望的标为 kind="preference", hardness="soft"；
    - 存在歧义或未定态的表述标为 kind="question", hardness="unknown"。
 4. 强制可溯源证据：每条信号必须附带至少一条 evidence，精确包含 sourceId 与原文引用 quote。
-5. 默认状态保守：自动提取信号的 status 统一设为 "pending"。
+5. 默认状态保守与确认后写回：自动提取信号的 status 统一设为 "pending"，需经成员人工确认后方可写入共识板；禁止将群聊口述价格标注为实时报价或实时库存。
 6. 只输出严格满足以下 JSON Schema（hash=${bound.schemaHash}）的合法 JSON 对象，不输出任何多余文本：
 
 <TARGET_JSON_SCHEMA name="SignalExtractionOutput" hash="${bound.schemaHash}">
