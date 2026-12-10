@@ -55,6 +55,7 @@ export function MemberWorkspace({
   const [versions, setVersions] = useState<Version[]>([]);
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [invite, setInvite] = useState("");
+  const [inviteUrl, setInviteUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<RequestError | null>(null);
@@ -541,15 +542,25 @@ export function MemberWorkspace({
                             { method: "POST" },
                           );
                         }
-                        await navigator.clipboard.writeText(
-                          `${location.origin}${invitation.invitePath}`,
-                        );
+                        const absoluteInvite = `${location.origin}${invitation.invitePath}`;
+                        setInviteUrl(absoluteInvite);
+                        await navigator.clipboard.writeText(absoluteInvite);
                         setNotice("邀请链接已复制。");
                       })
                     }
                   >
-                    复制邀请链接
+                    获取并复制邀请链接
                   </button>
+                )}
+                {inviteUrl && (
+                  <label className="full">
+                    完整邀请链接
+                    <input
+                      readOnly
+                      value={inviteUrl}
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                  </label>
                 )}
               </section>
             )}
