@@ -24,6 +24,7 @@ export const signalKinds = [
   "budget",
   "availability",
   "inspiration",
+  "commitment",
   "question",
 ] as const;
 
@@ -43,6 +44,7 @@ export const signalSourceTypes = [
   "screenshot",
   "ocr",
   "user_correction",
+  "form",
 ] as const;
 
 export type SignalSourceType = (typeof signalSourceTypes)[number];
@@ -123,35 +125,58 @@ export type PublicMemberSummary = Pick<
   "id" | "name" | "role" | "budgetStatus"
 >;
 
-export type SignalSource = {
-  type: SignalSourceType;
-  label: string;
-  quote?: string;
+export type SignalEvidence = {
+  sourceId: string;
+  messageId?: string;
+  quote: string;
+  sentAt?: string;
   imageRegion?: {
     x: number;
     y: number;
     width: number;
     height: number;
   };
+  imageRegionScope?: "exact_bbox" | "estimated_bbox" | "full_image";
+  bubbleSide?: "left" | "right" | "header" | "unknown";
+};
+
+export type SignalSource = {
+  type: SignalSourceType;
+  label: string;
+  quote?: string;
+  sourceId?: string;
+  imageRegion?: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
+  imageRegionScope?: "exact_bbox" | "estimated_bbox" | "full_image";
 };
 
 export type MemberSignal = {
   id: string;
-  memberId: string;
+  memberId: string | null;
   kind: SignalKind;
+  polarity?: "positive" | "negative" | "neutral";
   hardness: ConstraintHardness;
   status: SignalStatus;
+  confidence?: number;
   content: string;
   source: SignalSource;
-  updatedAt: string;
+  evidence?: SignalEvidence[];
+  updatedAt?: string;
 };
 
 export type ConsensusConflict = {
   id: string;
   severity: ConflictSeverity;
+  detectedBy?: "rule" | "model";
+  reasonCode?: string;
   title: string;
   description: string;
   memberIds: string[];
+  signalIds?: string[];
   resolutionStatus: ConflictResolutionStatus;
   confirmedByMemberIds: string[];
   declinedByMemberIds: string[];
@@ -165,6 +190,10 @@ export type UnknownItem = {
 
 export type ConsensusCard = {
   agreed: string[];
+  agreedItems?: Array<{
+    text: string;
+    memberIds: string[];
+  }>;
   conflicts: ConsensusConflict[];
   unknowns: UnknownItem[];
 };

@@ -26,6 +26,7 @@
 - [B005_COST_LEDGER.md](B005_COST_LEDGER.md)：费用账本、整数分分摊、权限和预算隐私
 - [B006_TRAVEL_ADAPTERS.md](B006_TRAVEL_ADAPTERS.md)：统一交通/打车Provider、五人容量和订单草稿
 - [B007_CHANGE_NOTIFICATIONS.md](B007_CHANGE_NOTIFICATIONS.md)：旅行变更、受影响成员确认、版本和通知
+- [B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)：材料确认后写回共识板的接口、权限与幂等规则
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
 ---

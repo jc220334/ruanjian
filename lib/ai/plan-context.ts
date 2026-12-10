@@ -17,7 +17,7 @@ export type PlanAgentContext = {
   }>;
   confirmedSignals: Array<{
     id: string;
-    memberId: string;
+    memberId: string | null;
     kind: string;
     hardness: string;
     content: string;
