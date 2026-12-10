@@ -681,6 +681,12 @@ export function MemberWorkspace({
                           </button>
                         </div>
                       )}
+                      {s.memberId !== member.memberId && (
+                        <p className="hint">
+                          该约束属于 {name(s.memberId)}
+                          ，只能由本人登录后修改；其他成员和发起人都不能代改。
+                        </p>
+                      )}
                       {editing?.id === s.id && (
                         <form
                           onSubmit={(e) => {
