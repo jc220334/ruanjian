@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { LiveChanges } from "@/components/live-changes";
+import { FinalDraftEditor } from "@/components/final-draft-editor";
+import type { FinalizePlanResult } from "@/ai";
 import {
   useCallback,
   useEffect,
@@ -29,7 +32,7 @@ type Version = {
   publishedAt: string;
 };
 // This client never sends the demo identity header. Identity is resolved by the server Cookie.
-const api = <T,>(path: string, init?: RequestInit) =>
+const api = <T,>(path: string, init?: RequestInit & { timeoutMs?: number }) =>
   request<T>(path, "", init);
 const inviteKey = (id: string) => `weekend:invite:${id}`;
 
@@ -62,6 +65,15 @@ export function MemberWorkspace({
     version: number;
   } | null>(null);
   const [mine, setMine] = useState(false);
+  const [previewDirty, setPreviewDirty] = useState(false);
+  const [finalPreview, setFinalPreview] = useState<
+    | (Extract<FinalizePlanResult, { ok: true }> & {
+        previewNotice: string;
+        finalizationId: string;
+      })
+    | null
+  >(null);
+  const [generationNotes, setGenerationNotes] = useState<string[]>([]);
   const generation = useRef(0);
   const load = useCallback(async () => {
     const sequence = ++generation.current;
@@ -163,9 +175,8 @@ export function MemberWorkspace({
     }
   }
   const name = (id: string | null) =>
-    (id
-      ? workspace?.members.find((m) => m.id === id)?.name
-      : null) ?? "团队成员";
+    (id ? workspace?.members.find((m) => m.id === id)?.name : null) ??
+    "团队成员";
   const names = (ids: string[]) => ids.map(name).join("、");
   const organizer = member?.role === "organizer";
   async function create(e: FormEvent<HTMLFormElement>) {
@@ -278,6 +289,7 @@ export function MemberWorkspace({
             selectedByMemberId: member.memberId,
             userConfirmed: true,
             baseVersion: selected.version,
+            finalizationId: finalPreview?.finalizationId,
           }),
         },
       );
@@ -516,15 +528,11 @@ export function MemberWorkspace({
                     disabled={busy}
                     onClick={() =>
                       void act(async () => {
-                        const token = sessionStorage.getItem(inviteKey(tripId));
-                        if (!token)
-                          throw new RequestError(
-                            404,
-                            "INVITE_NOT_RETAINED",
-                            "本浏览器未保留创建时的邀请链接，请使用创建后保存的原链接。",
-                          );
+                        const invitation = await api<{ invitePath: string }>(
+                          `${prefix}/invitation`,
+                        );
                         await navigator.clipboard.writeText(
-                          `${location.origin}${root}/join?invite=${encodeURIComponent(token)}`,
+                          `${location.origin}${invitation.invitePath}`,
                         );
                         setNotice("邀请链接已复制。");
                       })
@@ -539,6 +547,9 @@ export function MemberWorkspace({
               <>
                 <section className="panel">
                   <h2>我们的共识</h2>
+                  <Link className="button" href={`${root}/map`}>
+                    搜索地点与选择行程草稿
+                  </Link>
                   {workspace.consensus.agreed.map((v) => (
                     <p key={v}>✓ {v}</p>
                   ))}
@@ -554,7 +565,7 @@ export function MemberWorkspace({
                     导入群聊与截图
                   </Link>
                   <p className="hint">
-                    提取结果先供人工核对，尚未自动写入此共识板。
+                    提取结果需要成员逐条确认后写入此共识板。
                   </p>
                 </section>
                 <section className="panel">
@@ -680,6 +691,59 @@ export function MemberWorkspace({
             )}
             {view === "plans" && plans && (
               <>
+                {organizer && (
+                  <section className="panel">
+                    <h2>AI 生成候选方案</h2>
+                    <p>
+                      根据已确认需求和工具结果生成三种取舍。完成后保存到候选列表，不自动发布。
+                    </p>
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        void act(async () => {
+                          setSelected(null);
+                          setFinalPreview(null);
+                          const response = await api<{
+                            warnings: string[];
+                            savedToCandidates: boolean;
+                            execution: {
+                              providerMode: string;
+                              usedFallback: boolean;
+                            };
+                            toolObservations: { toolName: string }[];
+                          }>(`${prefix}/ai/plans/generate`, {
+                            method: "POST",
+                            timeoutMs: 120000,
+                          });
+                          setGenerationNotes([
+                            `生成模式：${response.execution.providerMode}${response.execution.usedFallback ? " · 已降级" : ""}`,
+                            `工具查询记录：${response.toolObservations.length} 条`,
+                            ...response.toolObservations.map(
+                              (o) =>
+                                `已查询：${({ search_transport: "交通方案", search_hotels: "住宿方案", get_weather: "天气参考", check_attraction: "景点开放信息", quote_ride: "用车估算", quote_transport: "交通报价参考" } as Record<string, string>)[o.toolName] ?? "旅行参考信息"}`,
+                            ),
+                            ...response.warnings,
+                          ]);
+                          await load();
+                          setNotice(
+                            response.savedToCandidates
+                              ? "三套候选方案已保存，请逐项核对来源和取舍。"
+                              : "结果未保存，请刷新或重试。",
+                          );
+                        })
+                      }
+                    >
+                      {busy
+                        ? "正在理解需求与查询工具，请稍候…"
+                        : "生成三套方案"}
+                    </button>
+                    {generationNotes.map((v, i) => (
+                      <p className="hint" key={i}>
+                        {v}
+                      </p>
+                    ))}
+                  </section>
+                )}
                 <div className="plans-grid">
                   {plans.plans.map((p) => (
                     <article className="panel plan-card" key={p.id}>
@@ -715,13 +779,31 @@ export function MemberWorkspace({
                           p.hardConstraintStatus === "failed"
                         }
                         onClick={() =>
-                          setSelected({
-                            id: p.id,
-                            version: workspace!.sharedState.currentVersion,
+                          void act(async () => {
+                            const version =
+                              workspace!.sharedState.currentVersion;
+                            const raw = sessionStorage.getItem(
+                              `weekend:places:${tripId}`,
+                            );
+                            const r = await api<
+                              Extract<FinalizePlanResult, { ok: true }> & {
+                                previewNotice: string;
+                                finalizationId: string;
+                              }
+                            >(`${prefix}/plans/${p.id}/finalize`, {
+                              method: "POST",
+                              body: JSON.stringify({
+                                baseVersion: version,
+                                selectedPlaces: raw ? JSON.parse(raw) : [],
+                              }),
+                            });
+                            setFinalPreview(r);
+                            setPreviewDirty(false);
+                            setSelected({ id: p.id, version });
                           })
                         }
                       >
-                        选择并准备发布
+                        生成最终行程预览
                       </button>
                     </article>
                   ))}
@@ -736,7 +818,88 @@ export function MemberWorkspace({
             )}
             {selected && (
               <section className="panel">
-                <h2>确认发布这份方案？</h2>
+                <h2>核对最终行程，再确认发布</h2>
+                {finalPreview && (
+                  <>
+                    <p className="hint">{finalPreview.previewNotice}</p>
+                    <p>
+                      预计总费用：
+                      {money(finalPreview.confirmationSummary.teamTotalCents)} ·
+                      本人费用：
+                      {money(
+                        finalPreview.confirmationSummary
+                          .viewerMemberCostCents ?? 0,
+                      )}
+                    </p>
+                    {finalPreview.finalPlan.sharedSegments.map((v) => (
+                      <p key={v.id}>
+                        {v.title} · {dateTime(v.startAt)} — {dateTime(v.endAt)}
+                      </p>
+                    ))}
+                    {finalPreview.finalPlan.branches.map((v) => (
+                      <p key={v.id}>
+                        个人分支：{v.title} · {names(v.participantIds)}
+                      </p>
+                    ))}
+                    {finalPreview.finalPlan.costItems.map((v) => (
+                      <p key={v.id}>
+                        {v.title} · {money(v.amountCents)} · {v.source} ·{" "}
+                        {names(v.participantIds)}
+                      </p>
+                    ))}
+                    {finalPreview.confirmationSummary.blockingReasons.map(
+                      (v) => (
+                        <p role="alert" key={v}>
+                          {v}
+                        </p>
+                      ),
+                    )}
+                    {!finalPreview.publishable && (
+                      <Link className="button" href={`${root}/collaborate`}>
+                        返回共识板处理阻塞项
+                      </Link>
+                    )}
+                    <details>
+                      <summary>核对风险、任务和价格来源</summary>
+                      {finalPreview.finalPlan.risks.map((r) => (
+                        <p key={r.id}>
+                          {r.title}：{r.description}
+                        </p>
+                      ))}
+                      {finalPreview.finalPlan.tasks.map((t) => (
+                        <p key={t.id}>
+                          {t.title} · {name(t.ownerMemberId)} ·{" "}
+                          {dateTime(t.dueAt)}
+                        </p>
+                      ))}
+                      {finalPreview.confirmationSummary.itemsRequiringOfficialRecheck.map(
+                        (i) => (
+                          <p key={i.costItemId}>
+                            {i.title}：{i.recheckReason}
+                          </p>
+                        ),
+                      )}
+                    </details>
+                    <p>{finalPreview.confirmationSummary.noAutoChargeNotice}</p>
+                    <FinalDraftEditor
+                      key={finalPreview.finalizationId}
+                      preview={finalPreview}
+                      workspace={workspace!}
+                      baseVersion={selected.version}
+                      onDirty={() => setPreviewDirty(true)}
+                      onSaved={(value) => {
+                        setFinalPreview(value);
+                        setPreviewDirty(false);
+                      }}
+                    />
+                    {previewDirty && (
+                      <p role="status">
+                        有未保存的行程修改，请先保存并重新校验。
+                      </p>
+                    )}
+                  </>
+                )}
+
                 <p>
                   基于版本 v{selected.version}。仅发布行程，不购票、支付或派车。
                 </p>
@@ -746,7 +909,12 @@ export function MemberWorkspace({
                   </button>
                   <button
                     className="primary"
-                    disabled={busy || error?.code === "VERSION_CONFLICT"}
+                    disabled={
+                      busy ||
+                      previewDirty ||
+                      !finalPreview?.publishable ||
+                      error?.code === "VERSION_CONFLICT"
+                    }
                     onClick={() => void publish()}
                   >
                     确认发布
@@ -804,6 +972,16 @@ export function MemberWorkspace({
                       <div className="cost-row" key={c.id}>
                         <span>
                           {c.title} · {c.source} · {names(c.participantIds)}
+                          {c.quotedAt && (
+                            <> · 数据时间 {dateTime(c.quotedAt)}</>
+                          )}
+                          {c.provenance?.requiresUserRecheck && (
+                            <small>
+                              {" "}
+                              ·{" "}
+                              {c.provenance.recheckReason ?? "请到官方渠道复核"}
+                            </small>
+                          )}
                         </span>
                         <strong>{money(c.amountCents)}</strong>
                       </div>
@@ -830,6 +1008,42 @@ export function MemberWorkspace({
                     </p>
                   ))}
                 </section>
+                <section className="panel">
+                  <h2>核价与预订入口</h2>
+                  <p className="hint">
+                    以下为官方入口，需自行查询日期、班次和库存。行程估算未核验为实时价格；本站不会自动生成已支付订单。
+                  </p>
+                  <div className="actions">
+                    <a
+                      className="button"
+                      href="https://www.12306.cn/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      铁路 12306 官方网站
+                    </a>
+                    <a
+                      className="button"
+                      href="https://map.baidu.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      百度地图核对路线
+                    </a>
+                  </div>
+                </section>
+                <Link className="button" href={`${root}/live`}>
+                  行中变化与我的通知
+                </Link>
+                {view === "live" && workspace && (
+                  <LiveChanges
+                    tripId={tripId}
+                    member={member}
+                    workspace={workspace}
+                    plan={final}
+                    onPublished={load}
+                  />
+                )}
                 <section className="panel">
                   <h2>版本记录 · 只读</h2>
                   {versions.map((v) => (

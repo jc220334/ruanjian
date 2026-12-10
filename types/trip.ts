@@ -1,7 +1,4 @@
-import type {
-  ChangeEvent,
-  LiveChangeProposal,
-} from "@/ai";
+import type { ChangeEvent, LiveChangeProposal } from "@/ai";
 
 export const tripStatuses = [
   "draft",
@@ -82,8 +79,7 @@ export const hardConstraintStatuses = [
   "failed",
 ] as const;
 
-export type HardConstraintStatus =
-  (typeof hardConstraintStatuses)[number];
+export type HardConstraintStatus = (typeof hardConstraintStatuses)[number];
 
 export const dataConfidences = ["live", "cached", "estimated", "mock"] as const;
 
@@ -294,6 +290,15 @@ export type CostItem = {
   status?: "estimated" | "confirmed" | "paid";
   createdAt?: string;
   updatedAt?: string;
+  quotedAt?: string;
+  bookingUrl?: string;
+  provenance?: {
+    sourceKind: string;
+    observedAt: string;
+    requiresUserRecheck: boolean;
+    recheckReason?: string;
+    deepLinkUrl?: string;
+  };
 };
 
 export type MemberCostTotal = {
@@ -393,6 +398,7 @@ export type FinalTripPlan = {
   status: TripStatus;
   version: number;
   isDemo: boolean;
+  dataConfidence?: DataConfidence;
   sharedSegments: TravelSegment[];
   branches: TravelBranch[];
   costItems: CostItem[];

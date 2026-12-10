@@ -3,22 +3,14 @@ import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { getDatabaseWorkspace } from "@/lib/db-services/trip-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import type { DraftPlan } from "@/ai";
-import type {
-  FinalTripPlan,
-  PlanList,
-  PlanSummary,
-} from "@/types/trip";
+import type { FinalTripPlan, PlanList, PlanSummary } from "@/types/trip";
 import type { PlanAgentContext } from "@/lib/ai/plan-context";
 
 function parseJson<T>(value: string, field: string): T {
   try {
     return JSON.parse(value) as T;
   } catch {
-    throw new MockServiceError(
-      500,
-      "INTERNAL_ERROR",
-      `方案数据损坏：${field}`,
-    );
+    throw new MockServiceError(500, "INTERNAL_ERROR", `方案数据损坏：${field}`);
   }
 }
 
@@ -73,13 +65,16 @@ function toCandidatePlanSummary(
     title: plan.title,
     destination: plan.destination,
     summary: plan.summary,
-    estimatedTotalCostCents: plan.estimatedTotalCostCents,
+    estimatedTotalCostCents: memberCosts.reduce(
+      (sum, cost) => sum + cost.estimatedCostCents,
+      0,
+    ),
     estimatedPerPersonRangeCents: plan.estimatedPerPersonRangeCents,
     memberCosts,
     durationText: plan.durationText,
     hardConstraintStatus: plan.hardConstraintStatus,
     blockingConflictIds: plan.blockingConflictIds ?? [],
-    dataConfidence: plan.dataConfidence,
+    dataConfidence: plan.dataConfidence === "mock" ? "mock" : "estimated",
     highlights: plan.highlights,
     tradeoffs: plan.tradeoffs,
     risks: plan.risks,
@@ -156,11 +151,9 @@ export async function publishDatabasePlan(params: {
   planId: string;
   selectedByMemberId: string;
   baseVersion: number;
+  finalizationId?: string;
 }) {
-  const context = await getActiveMemberContext(
-    params.request,
-    params.tripId,
-  );
+  const context = await getActiveMemberContext(params.request, params.tripId);
 
   if (context.member.id !== params.selectedByMemberId) {
     throw new MockServiceError(
@@ -180,10 +173,7 @@ export async function publishDatabasePlan(params: {
     );
   }
 
-  const workspace = await getDatabaseWorkspace(
-    params.request,
-    params.tripId,
-  );
+  const workspace = await getDatabaseWorkspace(params.request, params.tripId);
 
   const plan = await prisma.plan.findFirst({
     where: {
@@ -196,10 +186,7 @@ export async function publishDatabasePlan(params: {
     throw new MockServiceError(404, "PLAN_NOT_FOUND", "找不到该方案", "planId");
   }
 
-  const planView = parseJson<PlanSummary>(
-    plan.payloadJson,
-    `plan:${plan.id}`,
-  );
+  const planView = parseJson<PlanSummary>(plan.payloadJson, `plan:${plan.id}`);
   const unresolvedConflict = planView.blockingConflictIds.find(
     (conflictId) =>
       !workspace.consensus.conflicts.some(
@@ -231,6 +218,36 @@ export async function publishDatabasePlan(params: {
     plan.finalPayloadJson,
     `finalPlan:${plan.id}`,
   );
+  const draft = finalPlan as FinalTripPlan & {
+    finalizedWorkspaceUpdatedAt?: string;
+    finalizedCandidatePayload?: string;
+    publishable?: boolean;
+    finalizationId?: string;
+  };
+  if (draft.finalizationId && draft.finalizationId !== params.finalizationId)
+    throw new MockServiceError(
+      409,
+      "VERSION_CONFLICT",
+      "行程草稿已重新整理，请核对最新预览后发布",
+    );
+  if (
+    draft.finalizedWorkspaceUpdatedAt &&
+    (draft.finalizedWorkspaceUpdatedAt !==
+      workspace.sharedState.lastUpdatedAt ||
+      draft.finalizedCandidatePayload !== plan.payloadJson)
+  ) {
+    throw new MockServiceError(
+      409,
+      "VERSION_CONFLICT",
+      "需求或候选方案已变化，请重新生成最终行程并核对",
+    );
+  }
+  if (draft.publishable === false)
+    throw new MockServiceError(
+      409,
+      "UNRESOLVED_HARD_CONSTRAINT",
+      "该行程草稿还有阻塞项，请解决后重新生成预览",
+    );
   const publishedAt = new Date();
   const newVersion = await prisma.$transaction(async (tx) => {
     const trip = await tx.trip.findUnique({
@@ -250,6 +267,21 @@ export async function publishDatabasePlan(params: {
       );
     }
 
+    const latestPlan = await tx.plan.findUniqueOrThrow({
+      where: { id: plan.id },
+    });
+    if (
+      latestPlan.finalPayloadJson !== plan.finalPayloadJson ||
+      latestPlan.payloadJson !== plan.payloadJson ||
+      (draft.finalizedWorkspaceUpdatedAt &&
+        trip.updatedAt.getTime() !== context.trip.updatedAt.getTime())
+    )
+      throw new MockServiceError(
+        409,
+        "VERSION_CONFLICT",
+        "行程或需求刚刚变化，请重新核对预览",
+      );
+
     if (trip.status === "completed") {
       throw new MockServiceError(
         409,
@@ -259,6 +291,56 @@ export async function publishDatabasePlan(params: {
     }
 
     const version = trip.currentVersion + 1;
+
+    // Publish the reviewed estimates to the ledger in the same transaction as the version.
+    // Paid/confirmed costs and manually entered expenses must never be silently replaced.
+    if (draft.finalizationId) {
+      const existing = await tx.costItem.findMany({
+        where: { tripId: params.tripId, category: "plan" },
+      });
+      for (const cost of existing.filter((c) => c.status !== "estimated")) {
+        const replacement = finalPlan.costItems.find((c) => c.id === cost.id);
+        if (
+          !replacement ||
+          replacement.amountCents !== cost.amountCents ||
+          JSON.stringify(replacement.participantIds) !== cost.participantIdsJson
+        )
+          throw new MockServiceError(
+            409,
+            "PLAN_NOT_SELECTABLE",
+            "已有确认或支付的行程费用，请先核对账本后再更换方案",
+          );
+      }
+      await tx.costItem.deleteMany({
+        where: {
+          tripId: params.tripId,
+          category: "plan",
+          status: "estimated",
+          id: { notIn: finalPlan.costItems.map((c) => c.id) },
+        },
+      });
+      for (const cost of finalPlan.costItems) {
+        const values = {
+          tripId: params.tripId,
+          title: cost.title,
+          category: "plan",
+          amountCents: cost.amountCents,
+          scope: cost.scope,
+          participantIdsJson: JSON.stringify(cost.participantIds),
+          payerId: cost.payerId ?? null,
+          source: cost.source,
+        };
+        const settled = existing.find(
+          (c) => c.id === cost.id && c.status !== "estimated",
+        );
+        if (!settled)
+          await tx.costItem.upsert({
+            where: { id: cost.id },
+            create: { id: cost.id, ...values, status: "estimated" },
+            update: values,
+          });
+      }
+    }
 
     await tx.planVersion.updateMany({
       where: {
@@ -275,7 +357,18 @@ export async function publishDatabasePlan(params: {
         version,
         status: "published",
         snapshotJson: JSON.stringify({
-          ...finalPlan,
+          tripId: finalPlan.tripId,
+          planId: finalPlan.planId,
+          title: finalPlan.title,
+          status: trip.status === "traveling" ? "traveling" : "confirmed",
+          isDemo: finalPlan.isDemo,
+          dataConfidence: finalPlan.dataConfidence,
+          sharedSegments: finalPlan.sharedSegments,
+          branches: finalPlan.branches,
+          costItems: finalPlan.costItems,
+          totals: finalPlan.totals,
+          risks: finalPlan.risks,
+          tasks: finalPlan.tasks,
           version,
         } satisfies FinalTripPlan),
         publishedByMemberId: context.member.id,
@@ -290,7 +383,7 @@ export async function publishDatabasePlan(params: {
         currentVersion: version,
         publishedByMemberId: context.member.id,
         publishedAt,
-        status: "confirmed",
+        status: trip.status === "traveling" ? "traveling" : "confirmed",
       },
     });
 
