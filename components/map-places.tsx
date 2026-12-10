@@ -32,10 +32,18 @@ type Weather = {
   cached: boolean;
 };
 type RouteResult = {
+  id: string;
   mode: string;
   distanceMeters: number;
   durationMinutes: number;
   summary: string;
+};
+type RouteSearchResult = {
+  routes: RouteResult[];
+  cached: boolean;
+  metadata: { source: string; fetchedAt: string };
+};
+type DisplayRoute = RouteResult & {
   cached: boolean;
   metadata: { source: string; fetchedAt: string };
 };
@@ -50,7 +58,9 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [weather, setWeather] = useState<Weather | null>(null),
     [weatherError, setWeatherError] = useState(""),
     [routeMode, setRouteMode] = useState("driving"),
-    [route, setRoute] = useState<RouteResult | null>(null),
+    [routes, setRoutes] = useState<
+      Array<DisplayRoute & { fromName: string; toName: string }>
+    >([]),
     [routeError, setRouteError] = useState("");
   useEffect(() => {
     try {
@@ -101,35 +111,51 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     }
     setBusy(true);
     setRouteError("");
-    setRoute(null);
-    const origin = selected[0];
-    const destination = selected[1];
+    setRoutes([]);
     try {
-      const value = await request<{ routes: RouteResult[] }>(
-        "/api/maps/routes",
-        "",
-        {
-          method: "POST",
-          timeoutMs: 30000,
-          body: JSON.stringify({
-            tripId,
-            mode: routeMode,
-            city: region || undefined,
-            origin: {
-              name: origin.name,
-              latitude: origin.latitude,
-              longitude: origin.longitude,
+      const legs = selected.slice(0, -1);
+      const results = await Promise.all(
+        legs.map(async (origin, index) => {
+          const destination = selected[index + 1];
+          const value = await request<RouteSearchResult>(
+            "/api/maps/routes",
+            "",
+            {
+              method: "POST",
+              timeoutMs: 30000,
+              body: JSON.stringify({
+                tripId,
+                mode: routeMode,
+                city: region || undefined,
+                origin: {
+                  name: origin.name,
+                  latitude: origin.latitude,
+                  longitude: origin.longitude,
+                },
+                destination: {
+                  name: destination.name,
+                  latitude: destination.latitude,
+                  longitude: destination.longitude,
+                },
+              }),
             },
-            destination: {
-              name: destination.name,
-              latitude: destination.latitude,
-              longitude: destination.longitude,
-            },
-          }),
-        },
+          );
+          const firstRoute = value.routes[0];
+          if (!firstRoute) {
+            throw new Error(
+              `${origin.name} 到 ${destination.name} 没有可用路线`,
+            );
+          }
+          return {
+            ...firstRoute,
+            cached: value.cached,
+            metadata: value.metadata,
+            fromName: origin.name,
+            toName: destination.name,
+          };
+        }),
       );
-      setRoute(value.routes[0] ?? null);
-      if (!value.routes[0]) setRouteError("没有找到可用路线。");
+      setRoutes(results);
     } catch (e) {
       setRouteError((e as Error).message);
     } finally {
@@ -270,19 +296,42 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           disabled={busy || selected.length < 2}
           onClick={() => void calculateRoute()}
         >
-          {busy ? "查询中…" : "查询前两个地点路线"}
+          {busy
+            ? "查询中…"
+            : `查询完整路线（${Math.max(0, selected.length - 1)}段）`}
         </button>
-        {route && (
+        {routes.length > 0 && (
           <div className="feedback" role="status">
             <strong>
-              {route.mode} · {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
-              {route.durationMinutes} 分钟
+              完整路线 · {routes.length} 段 ·{" "}
+              {(
+                routes.reduce((sum, route) => sum + route.distanceMeters, 0) /
+                1000
+              ).toFixed(1)}{" "}
+              公里 ·{" "}
+              {routes.reduce(
+                (sum, route) => sum + route.durationMinutes,
+                0,
+              )}{" "}
+              分钟
             </strong>
-            <p>{route.summary}</p>
-            <p className="hint">
-              来源：{route.metadata.source} · {dateTime(route.metadata.fetchedAt)}
-              {route.cached ? " · 缓存结果" : ""}
-            </p>
+            {routes.map((route, index) => (
+              <article key={`${route.id}-${index}`}>
+                <h3>
+                  {index + 1}. {route.fromName} → {route.toName}
+                </h3>
+                <p>
+                  {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
+                  {route.durationMinutes} 分钟
+                </p>
+                <p>{route.summary}</p>
+                <p className="hint">
+                  来源：{route.metadata.source} ·{" "}
+                  {dateTime(route.metadata.fetchedAt)}
+                  {route.cached ? " · 缓存结果" : ""}
+                </p>
+              </article>
+            ))}
           </div>
         )}
         {routeError && (
