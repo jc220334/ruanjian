@@ -1467,3 +1467,24 @@ GET /api/trips/{tripId}/invitation
 
 邀请链接可重复使用且第一版不过期。前端应拼接当前站点Origin后复制：
 `${location.origin}${invitePath}`，不得把`shareToken`当成员身份使用。
+
+### 19.5 材料确认后写回
+
+```text
+POST /api/trips/{tripId}/materials/apply
+```
+
+该接口只接受用户已经确认、修改、否定或跳过后的提取信号。数据库模式会在
+单个事务中保存信号、证据、冲突、共识和本人预算，并使用
+`idempotencyKey` 保证重复提交不会产生重复记录。
+
+关键规则：
+
+- 普通成员只能写入自己的信号；
+- 发起人不能代写其他成员硬约束；
+- 个人预算金额只返回给本人；
+- `expectedWorkspaceUpdatedAt` 过期时返回
+  `409 MATERIAL_APPLY_CONFLICT`；
+- 原始截图不持久化到服务器。
+
+完整请求、响应和C端联调顺序见[B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)。

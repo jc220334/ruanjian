@@ -201,10 +201,11 @@ export function TravelApp({
       setBusy(false);
     }
   }
-  const memberName = (id: string) =>
-    workspace?.members.find((m) => m.id === id)?.name ??
-    members.find((m) => m.id === id)?.name ??
-    id;
+  const memberName = (id: string | null) =>
+    (id
+      ? (workspace?.members.find((m) => m.id === id)?.name ??
+        members.find((m) => m.id === id)?.name)
+      : null) ?? "团队成员";
   const names = (ids: string[]) => ids.map(memberName).join("、");
   const organizer =
     workspace?.members.find((m) => m.id === identity)?.role === "organizer";

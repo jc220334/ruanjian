@@ -22,6 +22,10 @@ type CreateTripInput = z.infer<typeof createTripSchema>;
 type StoredWorkspace = {
   signals: MemberSignal[];
   consensus: ConsensusCard;
+  materialApplication?: {
+    idempotencyKeys: string[];
+    lastUpdatedAt: string | null;
+  };
 };
 
 function emptyConsensus(): ConsensusCard {
@@ -38,6 +42,7 @@ function parseWorkspaceJson(raw: string): StoredWorkspace {
     return {
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       consensus: parsed.consensus ?? emptyConsensus(),
+      materialApplication: parsed.materialApplication,
     };
   } catch {
     return {
@@ -296,6 +301,13 @@ export async function getDatabaseWorkspace(
     trip.updatedAt,
     ...trip.confirmations.map((item) => item.updatedAt),
   );
+  const materialUpdatedAt = stored.materialApplication?.lastUpdatedAt
+    ? new Date(stored.materialApplication.lastUpdatedAt)
+    : null;
+  const effectiveUpdatedAt =
+    materialUpdatedAt && materialUpdatedAt.getTime() > latestUpdate.getTime()
+      ? materialUpdatedAt
+      : latestUpdate;
 
   return {
     trip: {
@@ -323,7 +335,7 @@ export async function getDatabaseWorkspace(
       currentVersion: trip.currentVersion,
       publishedByMemberId: trip.publishedByMemberId,
       publishedAt: trip.publishedAt?.toISOString() ?? null,
-      lastUpdatedAt: latestUpdate.toISOString(),
+      lastUpdatedAt: effectiveUpdatedAt.toISOString(),
       pendingConflictMemberIds,
       unresolvedBlockingConflictIds: unresolvedBlockingConflicts.map(
         (conflict) => conflict.id,

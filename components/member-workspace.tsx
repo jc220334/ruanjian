@@ -162,8 +162,10 @@ export function MemberWorkspace({
       setBusy(false);
     }
   }
-  const name = (id: string) =>
-    workspace?.members.find((m) => m.id === id)?.name ?? id;
+  const name = (id: string | null) =>
+    (id
+      ? workspace?.members.find((m) => m.id === id)?.name
+      : null) ?? "团队成员";
   const names = (ids: string[]) => ids.map(name).join("、");
   const organizer = member?.role === "organizer";
   async function create(e: FormEvent<HTMLFormElement>) {
