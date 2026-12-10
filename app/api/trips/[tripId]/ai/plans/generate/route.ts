@@ -4,6 +4,7 @@ import { buildPlanAgentContext } from "@/lib/ai/plan-context";
 import { saveGeneratedCandidatePlans } from "@/lib/db-services/plan-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { handleRouteError } from "@/lib/route-error";
+import { authorizeAndConsumeAiAccess } from "@/lib/security/ai-access";
 
 export async function POST(
   request: Request,
@@ -12,6 +13,7 @@ export async function POST(
   const { tripId } = await context.params;
 
   try {
+    await authorizeAndConsumeAiAccess({ request, tripId });
     const planContext = await buildPlanAgentContext(request, tripId);
     const result = await generatePlansWithTools({
       context: planContext,

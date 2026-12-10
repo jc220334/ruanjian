@@ -253,6 +253,8 @@ export const apiErrorCodes = [
   "WEATHER_PROVIDER_TIMEOUT",
   "WEATHER_INVALID_RESPONSE",
   "WEATHER_DISTRICT_NOT_FOUND",
+  "AI_RATE_LIMITED",
+  "AI_DAILY_QUOTA_EXHAUSTED",
 ] as const;
 
 export const ApiErrorCodeSchema = z.enum(apiErrorCodes);

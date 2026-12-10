@@ -63,6 +63,7 @@ describe("Role A Re-Acceptance Probes on main @ 03a1c92 (B-003 / B-006 / B-007 /
   beforeEach(() => {
     resetMockStore();
     process.env.TRIP_DATA_MODE = "mock";
+    process.env.DEEPSEEK_PROVIDER_MODE = "mock";
   });
 
   afterEach(async () => {

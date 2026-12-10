@@ -14,6 +14,7 @@ import {
   type TripPlan,
 } from "@/ai";
 import { prisma } from "@/lib/db";
+import { generateLiveChangeProposal } from "@/lib/ai/live-change-generation";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import type {
@@ -43,6 +44,7 @@ export const createChangeSchema = z.object({
   impactedSegmentIds: z.array(z.string()).optional(),
   impactedBranchIds: z.array(z.string()).optional(),
   impactedMemberIds: z.array(z.string()).optional(),
+  source: z.enum(["live", "cached", "estimated", "mock"]).default("estimated"),
 });
 
 export const confirmChangeSchema = z.object({
@@ -304,11 +306,13 @@ function buildEvent(params: {
     requiresSafetyNotice: getUrgencyResponsePolicy(
       params.input.urgency,
     ).requiresSafetyBanner,
-    source: "mock",
+    source: params.input.source,
   });
 }
 
 function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
+  const confidence =
+    event.source === "mock" ? ("mock" as const) : ("estimated" as const);
   const segment =
     basePlan.sharedSegments.find((item) =>
       event.impactedSegmentIds.includes(item.id),
@@ -319,7 +323,7 @@ function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
     rideComparisons: [],
     notifyMemberIds: event.impactedMemberIds,
     requiresUserConfirmation: true as const,
-    confidence: "mock" as const,
+    confidence,
   };
 
   const indoor: LiveChangeOption = {
@@ -341,7 +345,7 @@ function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
         amountCents: 12000,
         scope: "branch",
         participantIds: event.impactedMemberIds,
-        source: "mock",
+        source: confidence,
       },
     ],
     incrementalTasks: [
@@ -403,6 +407,7 @@ function toChangeView(record: {
   const stored = parseJson<{
     event: ChangeEvent;
     proposal: LiveChangeProposal;
+    generation?: ChangeRecordView["generation"];
   }>(record.proposalJson, "变更方案");
   const proposal = LiveChangeProposalSchema.parse(stored.proposal);
   const event = ChangeEventSchema.parse(stored.event);
@@ -418,6 +423,7 @@ function toChangeView(record: {
     selectedOptionId: record.selectedOptionId,
     publishedVersion: record.publishedVersion,
     createdByMemberId: record.createdByMemberId,
+    ...(stored.generation ? { generation: stored.generation } : {}),
     confirmations: record.confirmations.map((item) => ({
       memberId: item.memberId,
       optionId: item.optionId,
@@ -448,7 +454,7 @@ async function loadChange(changeId: string, tripId: string) {
 export async function createChange(
   request: Request,
   tripId: string,
-  rawInput: z.infer<typeof createChangeSchema>,
+  rawInput: z.input<typeof createChangeSchema>,
 ): Promise<ChangeRecordView> {
   requireDatabaseMode();
   const parsedInput = createChangeSchema.safeParse(rawInput);
@@ -518,7 +524,7 @@ export async function createChange(
       "没有不与成员返程分支冲突的可用变更方案",
     );
   }
-  const proposal = LiveChangeProposalSchema.parse({
+  const fallbackProposal = LiveChangeProposalSchema.parse({
     eventId: event.id,
     tripId,
     basePlanVersion: trip.currentVersion,
@@ -528,8 +534,25 @@ export async function createChange(
       ? { safetyNotice: "请先确认集合点和现场安全，再执行调整。" }
       : {}),
     options,
-    dataConfidence: "mock",
+    dataConfidence:
+      event.source === "mock" ? "mock" : "estimated",
   });
+  const aiResult = await generateLiveChangeProposal({
+    event,
+    basePlan,
+  });
+  const proposal = aiResult.ok ? aiResult.proposal : fallbackProposal;
+  const generation: ChangeRecordView["generation"] = aiResult.ok
+    ? {
+        providerMode: "live",
+        model: aiResult.model,
+        usedFallback: false,
+      }
+    : {
+        providerMode: "mock-fallback",
+        usedFallback: true,
+        reason: aiResult.reason,
+      };
 
   const record = await prisma.$transaction(async (tx) => {
     const created = await tx.changeEventRecord.create({
@@ -548,6 +571,7 @@ export async function createChange(
         proposalJson: JSON.stringify({
           event,
           proposal,
+          generation,
         }),
         createdByMemberId: context.member.id,
       },
@@ -563,6 +587,23 @@ export async function createChange(
         title: "旅行计划发生变化",
         message: `${event.title}，请查看替代方案并确认。`,
       })),
+    });
+
+    await tx.aiRunRecord.create({
+      data: {
+        tripId,
+        stage: "live-change",
+        providerMode: generation.providerMode,
+        model: generation.model ?? "deterministic-fallback",
+        promptVersion: "a-live-change-v2.0.0",
+        toolCallsJson: "[]",
+        blockedToolCallsJson: "[]",
+        validation: "passed",
+        validationErrorsJson: "[]",
+        outputConfidence: proposal.dataConfidence,
+        usedFallback: generation.usedFallback,
+        durationMs: aiResult.ok ? aiResult.durationMs : 0,
+      },
     });
 
     return created;

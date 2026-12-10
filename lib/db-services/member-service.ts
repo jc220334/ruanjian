@@ -6,6 +6,7 @@ import {
 } from "@/lib/auth/session";
 import { createOpaqueToken, hashOpaqueToken } from "@/lib/auth/token";
 import { prisma } from "@/lib/db";
+import { assertInviteTokenActive } from "@/lib/invite-token";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import type { MemberSession as MemberSessionView } from "@/types/trip";
 
@@ -110,6 +111,7 @@ export async function createMemberSession(params: {
       "shareToken",
     );
   }
+  assertInviteTokenActive(trip);
 
   const token = createOpaqueToken();
   const expiresAt = new Date(

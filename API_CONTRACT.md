@@ -1530,3 +1530,24 @@ GET /api/weather?tripId=...&location=青岛&startDate=...&endDate=...
 地图成员鉴权、限流和每日额度，默认缓存20分钟。
 
 完整字段与错误码见[B2_WEATHER.md](B2_WEATHER.md)。
+
+### 19.9 变更、邀请与生产额度
+
+```text
+GET    /api/trips/{tripId}/invitation
+POST   /api/trips/{tripId}/invitation
+DELETE /api/trips/{tripId}/invitation
+GET    /api/trips/{tripId}/changes
+POST   /api/trips/{tripId}/changes
+POST   /api/trips/{tripId}/changes/{changeId}/confirm
+POST   /api/trips/{tripId}/changes/{changeId}/publish
+```
+
+邀请默认7天有效，支持发起人轮换和撤销。旅行变更可由DeepSeek生成
+`LiveChangeProposal`，失败时使用确定性方案降级。
+
+AI、地图和天气接口均有成员鉴权、分钟限流与每日额度。详见：
+
+- [B2_CHANGE_AI.md](B2_CHANGE_AI.md)
+- [B2_INVITES.md](B2_INVITES.md)
+- [B2_PRODUCTION_SECURITY.md](B2_PRODUCTION_SECURITY.md)

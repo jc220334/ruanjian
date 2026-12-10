@@ -369,6 +369,12 @@ export type ChangeRecordView = {
   selectedOptionId: string | null;
   publishedVersion: number | null;
   createdByMemberId: string;
+  generation?: {
+    providerMode: "live" | "mock-fallback";
+    model?: string;
+    usedFallback: boolean;
+    reason?: string;
+  };
   confirmations: ChangeConfirmationView[];
   createdAt: string;
   updatedAt: string;
@@ -441,7 +447,9 @@ export type InvitePreview = {
 export type OrganizerInviteLink = {
   tripId: string;
   shareToken: string;
-  invitePath: string;
+  invitePath: string | null;
+  expiresAt: string | null;
+  status: "active" | "expired" | "revoked";
   isDemo: false;
 };
 
