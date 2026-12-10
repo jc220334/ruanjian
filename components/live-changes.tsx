@@ -1,0 +1,315 @@
+"use client";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import type {
+  AppNotification,
+  ChangeRecordView,
+  FinalTripPlan,
+  MemberSession,
+  TripWorkspaceV04,
+} from "@/types/trip";
+import { request, money, dateTime } from "@/lib/web-client";
+
+export function LiveChanges({
+  tripId,
+  member,
+  workspace,
+  plan,
+  onPublished,
+}: {
+  tripId: string;
+  member: MemberSession;
+  workspace: TripWorkspaceV04;
+  plan: FinalTripPlan;
+  onPublished: () => Promise<void>;
+}) {
+  const prefix = `/api/trips/${encodeURIComponent(tripId)}`;
+  const [changes, setChanges] = useState<ChangeRecordView[]>([]),
+    [notifications, setNotifications] = useState<AppNotification[]>([]),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [confirm, setConfirm] = useState<{
+      change: ChangeRecordView;
+      optionId: string;
+    } | null>(null);
+  const refresh = useCallback(async () => {
+    try {
+      const [c, n] = await Promise.all([
+        request<{ changes: ChangeRecordView[] }>(`${prefix}/changes`, ""),
+        request<{ notifications: AppNotification[] }>(
+          `${prefix}/notifications`,
+          "",
+        ),
+      ]);
+      setChanges(c.changes);
+      setNotifications(n.notifications);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [prefix]);
+  useEffect(() => {
+    // Synchronize the displayed list with the authenticated server state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refresh();
+  }, [refresh]);
+  const names = (ids: string[]) =>
+    ids
+      .map((id) => workspace.members.find((m) => m.id === id)?.name ?? id)
+      .join("、");
+  async function act(fn: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    await act(async () => {
+      const id = String(f.get("segment"));
+      const s = plan.sharedSegments.find((s) => s.id === id);
+      const b = plan.branches.find((b) => b.id === id);
+      await request(`${prefix}/changes`, "", {
+        method: "POST",
+        body: JSON.stringify({
+          type: f.get("type"),
+          urgency: "hours_away",
+          title: f.get("title"),
+          description: f.get("description"),
+          occurredAt: new Date().toISOString(),
+          impactedSegmentIds: s ? [s.id] : [],
+          impactedBranchIds: b ? [b.id] : [],
+          impactedMemberIds: s?.participantIds ?? b?.participantIds ?? [],
+        }),
+      });
+    });
+  }
+  return (
+    <section className="panel">
+      <div className="section-title">
+        <h2>行中变化与成员通知</h2>
+        <button disabled={busy} onClick={() => void refresh()}>
+          刷新确认进度
+        </button>
+      </div>
+      <p className="hint">
+        本页将变化保存到实际旅行并由相关成员确认。当前事件是成员手动报告，替代方案与交通估价以来源标签为准，不声称已接入自动天气监控或真实派车。
+      </p>
+      {error && (
+        <p role="alert" className="feedback error">
+          {error}。表单已保留，请同步最新版本后重试。
+        </p>
+      )}
+      {member.role === "organizer" && (
+        <form onSubmit={create}>
+          <div className="form-grid">
+            <label>
+              事件类型
+              <select name="type">
+                <option value="weather_rain">降雨</option>
+                <option value="transport_delay">交通延误</option>
+                <option value="booking_canceled">预约取消</option>
+              </select>
+            </label>
+            <label>
+              受影响行程或个人分支
+              <select name="segment" required>
+                {plan.sharedSegments.map((s) => (
+                  <option value={s.id} key={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+                {plan.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    个人分支：{b.title}（{names(b.participantIds)}）
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              事件标题
+              <input name="title" required maxLength={80} />
+            </label>
+            <label>
+              事件描述
+              <input name="description" required maxLength={500} />
+            </label>
+          </div>
+          <button disabled={busy || !plan.sharedSegments.length}>
+            报告变化并生成替代方案
+          </button>
+        </form>
+      )}
+      {changes.map((c) => (
+        <article className="signal" key={c.id}>
+          <h3>
+            {c.event.title} · {c.status}
+          </h3>
+          <p>{c.event.description}</p>
+          <p>
+            基于 v{c.baseVersion} · 受影响成员：
+            {names(c.event.impactedMemberIds)} · {dateTime(c.createdAt)}
+          </p>
+          <p>
+            确认进度：
+            {c.confirmations
+              .map(
+                (v) =>
+                  `${names([v.memberId])} ${v.decision === "accept" ? "接受" : "拒绝"}`,
+              )
+              .join("；") || "等待相关成员确认"}
+          </p>
+          <div className="plans-grid">
+            {c.proposal.options.map((o) => (
+              <article className="panel" key={o.id}>
+                <h3>{o.title}</h3>
+                <p>{o.summary}</p>
+                <p>
+                  来源：{o.confidence} · 通知范围：{names(o.notifyMemberIds)}
+                </p>
+                <p>
+                  费用变化：
+                  {o.incrementalCostItems
+                    .map(
+                      (i) => `${i.title} ${money(i.amountCents)} (${i.source})`,
+                    )
+                    .join("；") || "无新增费用"}
+                </p>
+                <details>
+                  <summary>查看受影响片段与用车比较</summary>
+                  {o.updatedSegments.map((s) => (
+                    <p key={s.id}>
+                      {s.title} · {dateTime(s.startAt)}—{dateTime(s.endAt)}
+                    </p>
+                  ))}
+                  {o.updatedBranches.map((b) => (
+                    <p key={b.id}>
+                      {b.title} · {names(b.participantIds)} ·{" "}
+                      {dateTime(b.startAt)}—{dateTime(b.endAt)}
+                    </p>
+                  ))}
+                  {o.rideComparisons.map((r) => (
+                    <p key={r.optionId}>
+                      {r.title} · {money(r.totalEstimatedPriceCents)} ·{" "}
+                      {r.passengerCount} 人 · {r.confidence}
+                    </p>
+                  ))}
+                </details>
+                {c.status !== "published" &&
+                  c.event.impactedMemberIds.includes(member.memberId) && (
+                    <div className="actions">
+                      {(["accept", "decline"] as const).map((decision) => (
+                        <button
+                          disabled={busy}
+                          key={decision}
+                          onClick={() =>
+                            void act(async () => {
+                              await request(
+                                `${prefix}/changes/${c.id}/confirm`,
+                                "",
+                                {
+                                  method: "POST",
+                                  body: JSON.stringify({
+                                    optionId: o.id,
+                                    decision,
+                                  }),
+                                },
+                              );
+                            })
+                          }
+                        >
+                          {decision === "accept"
+                            ? "我接受此变更"
+                            : "我拒绝此变更"}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                {member.role === "organizer" && c.status !== "published" && (
+                  <button
+                    disabled={
+                      busy ||
+                      c.baseVersion !== workspace.sharedState.currentVersion
+                    }
+                    onClick={() => setConfirm({ change: c, optionId: o.id })}
+                  >
+                    准备发布变更
+                  </button>
+                )}
+              </article>
+            ))}
+          </div>
+        </article>
+      ))}
+      {confirm && (
+        <section className="feedback">
+          <h3>确认发布变化？</h3>
+          <p>
+            请核对受影响成员、费用与片段。发布会生成新版本，不会替用户退订、支付或派车。
+          </p>
+          <button disabled={busy} onClick={() => setConfirm(null)}>
+            取消
+          </button>
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(async () => {
+                await request(
+                  `${prefix}/changes/${confirm.change.id}/publish`,
+                  "",
+                  {
+                    method: "POST",
+                    body: JSON.stringify({
+                      optionId: confirm.optionId,
+                      baseVersion: confirm.change.baseVersion,
+                      userConfirmed: true,
+                    }),
+                  },
+                );
+                setConfirm(null);
+                await onPublished();
+              })
+            }
+          >
+            确认发布变更
+          </button>
+        </section>
+      )}
+      <h3>发给我的通知</h3>
+      {notifications.map((n) => (
+        <article className="task" key={n.id}>
+          <strong>{n.title}</strong>
+          <p>{n.message}</p>
+          <span>
+            {dateTime(n.createdAt)} · {n.readAt ? "已读" : "未读"}
+          </span>
+          {!n.readAt && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await request(`${prefix}/notifications/${n.id}/read`, "", {
+                    method: "POST",
+                  });
+                })
+              }
+            >
+              标记已读
+            </button>
+          )}
+        </article>
+      ))}
+      {!notifications.length && <p>暂无通知。</p>}
+      <Link className="button" href={`/trips/${tripId}/plan`}>
+        查看当前行程版本
+      </Link>
+    </section>
+  );
+}

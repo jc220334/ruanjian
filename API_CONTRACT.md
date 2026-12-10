@@ -1488,7 +1488,6 @@ POST /api/trips/{tripId}/materials/apply
 - 原始截图不持久化到服务器。
 
 完整请求、响应和C端联调顺序见[B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)。
-
 ### 19.6 候选方案与最终行程
 
 ```text

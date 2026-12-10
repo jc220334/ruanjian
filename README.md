@@ -33,6 +33,7 @@
 - [B2_CHANGE_AI.md](B2_CHANGE_AI.md)：真实旅行变更、DeepSeek方案生成与规则降级
 - [B2_INVITES.md](B2_INVITES.md)：真实成员邀请、有效期、轮换和撤销
 - [B2_PRODUCTION_SECURITY.md](B2_PRODUCTION_SECURITY.md)：AI额度、安全响应头和生产启动检查
+- [FINAL_INTEGRATION.md](FINAL_INTEGRATION.md)：C页面与B真实服务的最终合并说明
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
 ---

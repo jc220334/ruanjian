@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2026-12-10T10:37:39.222Z",
+  "mode": "db",
+  "aiMode": "mock",
+  "mapMode": "unconfigured",
+  "externalRoutesWeather": "not-integrated",
+  "checks": [
+    "UI创建、独立浏览器加入、刷新恢复、清空Storage后恢复邀请、成员403",
+    "Mock材料显式标注、逐条修改与本人确认、真实数据库写回",
+    "UI触发Mock AI、三套候选实际持久化（无数据库夹具）",
+    "服务端生成最终行程、人工二次确认、发布v1、费用来源",
+    "未确认阻止变更发布、两身份确认、v2、通知已读和历史版本",
+    "无地图Key显示失败并保留关键词，不返回假坐标"
+  ],
+  "browserErrors": []
+}

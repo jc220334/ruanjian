@@ -108,6 +108,7 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
       data: {
         savedToPlan: boolean;
         autoPublished: boolean;
+        finalizationId: string;
         finalPlan: {
           sharedSegments: unknown[];
           costItems: unknown[];
@@ -119,6 +120,7 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
     expect(finalizeResponse.status).toBe(200);
     expect(finalized.data.savedToPlan).toBe(true);
     expect(finalized.data.autoPublished).toBe(false);
+    expect(finalized.data.finalizationId).toBeTruthy();
     expect(finalized.data.finalPlan.sharedSegments.length).toBeGreaterThan(0);
     expect(finalized.data.finalPlan.costItems.length).toBeGreaterThan(0);
 
@@ -137,6 +139,7 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
             selectedByMemberId: created.memberId,
             userConfirmed: true,
             baseVersion: 0,
+            finalizationId: finalized.data.finalizationId,
           }),
         },
       ),

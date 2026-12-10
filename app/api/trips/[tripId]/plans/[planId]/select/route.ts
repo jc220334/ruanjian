@@ -10,6 +10,7 @@ const selectPlanSchema = z.object({
   selectedByMemberId: z.string().trim().min(1),
   userConfirmed: z.boolean(),
   baseVersion: z.number().int().nonnegative().optional(),
+  finalizationId: z.string().uuid().optional(),
 });
 
 export async function POST(
@@ -58,6 +59,7 @@ export async function POST(
           planId,
           selectedByMemberId: parsed.data.selectedByMemberId,
           baseVersion: parsed.data.baseVersion,
+          finalizationId: parsed.data.finalizationId,
         }),
       );
     }
