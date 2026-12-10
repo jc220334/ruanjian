@@ -65,6 +65,9 @@ export function MemberWorkspace({
   const [draft, setDraft] = useState("");
   const [editingHardness, setEditingHardness] =
     useState<ConstraintHardness>("soft");
+  const [newConstraint, setNewConstraint] = useState("");
+  const [newConstraintHardness, setNewConstraintHardness] =
+    useState<ConstraintHardness>("soft");
   const [selected, setSelected] = useState<{
     id: string;
     version: number;
@@ -280,6 +283,53 @@ export function MemberWorkspace({
         }),
       });
       setEditing(null);
+      await load();
+    });
+  }
+  async function addOwnConstraint(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!member || !workspace || !newConstraint.trim()) return;
+    await act(async () => {
+      const sourceId = `member-input-${crypto.randomUUID()}`;
+      await api(`${prefix}/materials/apply`, {
+        method: "POST",
+        body: JSON.stringify({
+          idempotencyKey: `member-constraint-${crypto.randomUUID()}`,
+          expectedWorkspaceUpdatedAt:
+            workspace.sharedState.lastUpdatedAt,
+          retainRawMedia: false,
+          decisions: [
+            {
+              candidateId: `candidate-${crypto.randomUUID()}`,
+              action: "confirm",
+              targetMemberId: member.memberId,
+              kind:
+                newConstraintHardness === "hard"
+                  ? "hard_constraint"
+                  : "preference",
+              polarity: "neutral",
+              hardness: newConstraintHardness,
+              content: newConstraint.trim(),
+              confidence: 1,
+              source: {
+                type: "member_input",
+                label: "成员自行填写",
+                quote: newConstraint.trim(),
+                sourceId,
+              },
+              evidence: [
+                {
+                  sourceId,
+                  quote: newConstraint.trim(),
+                },
+              ],
+              securityFlags: [],
+            },
+          ],
+        }),
+      });
+      setNewConstraint("");
+      setNotice("已添加本人约束，并重新计算共识与冲突。");
       await load();
     });
   }
@@ -591,6 +641,49 @@ export function MemberWorkspace({
                   <p className="hint">
                     提取结果需要成员逐条确认后写入此共识板。
                   </p>
+                </section>
+                <section className="panel">
+                  <h2>补充我的约束</h2>
+                  <p className="hint">
+                    新成员加入后默认没有自己的约束。可在这里直接添加；保存后只归属当前成员，并立即重新计算共识与冲突。
+                  </p>
+                  <form onSubmit={(event) => void addOwnConstraint(event)}>
+                    <label>
+                      我的要求
+                      <textarea
+                        value={newConstraint}
+                        disabled={busy}
+                        maxLength={1000}
+                        required
+                        placeholder="例如：周日20:00前必须到家"
+                        onChange={(event) =>
+                          setNewConstraint(event.target.value)
+                        }
+                      />
+                    </label>
+                    <label>
+                      约束强度
+                      <select
+                        value={newConstraintHardness}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setNewConstraintHardness(
+                            event.target.value as ConstraintHardness,
+                          )
+                        }
+                      >
+                        <option value="hard">硬约束</option>
+                        <option value="soft">偏好</option>
+                        <option value="unknown">待澄清</option>
+                      </select>
+                    </label>
+                    <button
+                      className="primary"
+                      disabled={busy || !newConstraint.trim()}
+                    >
+                      {busy ? "正在保存…" : "添加本人约束"}
+                    </button>
+                  </form>
                 </section>
                 <section className="panel">
                   <h2>冲突与确认</h2>
