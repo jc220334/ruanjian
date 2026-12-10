@@ -7,6 +7,7 @@
 当前仓库包含可运行的 Next.js + TypeScript 基础骨架。首次启动、常用脚本与数据库命令请统一查阅 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
 **相关文档导航：**
+- [PROJECT_PLAN.md](PROJECT_PLAN.md)：匿名评审版项目计划书（同时提供 [DOCX](PROJECT_PLAN.docx) 与 [PDF](PROJECT_PLAN.pdf)）
 - [DEVELOPMENT.md](DEVELOPMENT.md)：本地环境要求、启动流程、测试与数据库脚本
 - [PROTOTYPE.md](PROTOTYPE.md)：第一版（MVP）技术架构、Mock 设计、规则引擎与验收标准
 - [TASKS.md](TASKS.md)：三人 AI 协作分工、任务编号（`A/B/C`）、Sprint 节奏与 PR 规范

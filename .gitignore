@@ -8,6 +8,9 @@ out/
 # Testing
 coverage/
 
+# Document render previews
+docs/project-plan/rendered*/
+
 # Local environment
 .env
 .env.local
