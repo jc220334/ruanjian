@@ -1488,3 +1488,18 @@ POST /api/trips/{tripId}/materials/apply
 - 原始截图不持久化到服务器。
 
 完整请求、响应和C端联调顺序见[B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)。
+
+### 19.6 候选方案与最终行程
+
+```text
+POST /api/trips/{tripId}/ai/plans/generate
+GET  /api/trips/{tripId}/plans
+POST /api/trips/{tripId}/plans/{planId}/finalize
+POST /api/trips/{tripId}/plans/{planId}/select
+```
+
+AI生成接口在数据库模式下保存三套候选。用户选择候选后调用`finalize`
+生成完整最终行程并写入`Plan.finalPayloadJson`，但不会自动发布。
+发起人仍需使用当前`baseVersion`、`userConfirmed=true`调用发布接口。
+
+完整规则与错误码见[B2_PLAN_FINALIZATION.md](B2_PLAN_FINALIZATION.md)。
