@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>周末共创 · 共享行程 — 五个人周末去青岛</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Outfit:wght@500;600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-error-container": "#93000a",
+            "tertiary-container": "#00776b",
+            "surface-container-low": "#f0f4f3",
+            "surface-variant": "#dfe3e2",
+            "on-background": "#181c1c",
+            "primary": "#005c55",
+            "surface-dim": "#d7dbda",
+            "inverse-on-surface": "#edf2f1",
+            "secondary": "#9a442d",
+            "on-tertiary-container": "#94fdec",
+            "on-surface-variant": "#3e4947",
+            "on-error": "#ffffff",
+            "surface-container-lowest": "#ffffff",
+            "inverse-surface": "#2c3131",
+            "error": "#ba1a1a",
+            "primary-fixed-dim": "#80d5cb",
+            "primary-container": "#0f766e",
+            "on-tertiary": "#ffffff",
+            "inverse-primary": "#80d5cb",
+            "surface-container": "#ebefee",
+            "tertiary": "#005c53",
+            "on-secondary-fixed": "#3c0800",
+            "on-secondary-fixed-variant": "#7c2e19",
+            "secondary-fixed-dim": "#ffb4a1",
+            "on-secondary-container": "#742814",
+            "on-surface": "#181c1c",
+            "on-primary": "#ffffff",
+            "on-primary-container": "#a3faef",
+            "surface": "#f6faf9",
+            "on-primary-fixed": "#00201d",
+            "surface-container-high": "#e5e9e8",
+            "on-tertiary-fixed-variant": "#005048",
+            "outline": "#6e7977",
+            "surface-tint": "#006a63",
+            "secondary-container": "#fc9174",
+            "on-secondary": "#ffffff",
+            "surface-container-highest": "#dfe3e2",
+            "background": "#f6faf9",
+            "error-container": "#ffdad6",
+            "surface-bright": "#f6faf9",
+            "primary-fixed": "#9cf2e8",
+            "on-tertiary-fixed": "#00201c",
+            "outline-variant": "#bdc9c6",
+            "tertiary-fixed-dim": "#6fd8c8",
+            "secondary-fixed": "#ffdbd2",
+            "on-primary-fixed-variant": "#00504a",
+            "tertiary-fixed": "#8cf5e4"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Outfit",
+              "Noto Sans SC",
+              "sans-serif"
+            ],
+            "display": [
+              "Outfit",
+              "Noto Sans SC",
+              "sans-serif"
+            ],
+            "body": [
+              "Plus Jakarta Sans",
+              "Noto Sans SC",
+              "sans-serif"
+            ],
+            "label": [
+              "Outfit",
+              "Noto Sans SC",
+              "sans-serif"
+            ]
+          },
+          "fontSize": {}
+        }
+      }
+    }
+  </script>
+<style>
+    body {
+      font-family: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .timeline-rail {
+      background: linear-gradient(180deg, #0f766e 0%, #0f766e 62%, #9a442d 100%);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface min-h-screen flex flex-col">
+<!-- 1. Unified Sticky Top Navigation Bar -->
+<header class="sticky top-0 w-full z-50 bg-surface-container-lowest/85 backdrop-blur-md shadow-sm">
+<div class="max-w-7xl mx-auto px-6 md:px-8 h-16 flex items-center justify-between gap-4">
+<!-- Left: Brand Logo + Mode Pill -->
+<div class="flex items-center gap-3 shrink-0">
+<a class="flex items-center gap-2.5 group" href="#">
+<span class="w-8 h-8 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shadow-sm">
+<span class="material-symbols-outlined text-lg" data-icon="sailing">sailing</span>
+</span>
+<span class="font-headline text-xl font-extrabold tracking-tight text-on-surface">周末共创</span>
+</a>
+<span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-container-low text-on-surface-variant">
+          成员空间
+        </span>
+</div>
+<!-- Center: 3-Step Pill Stepper -->
+<nav aria-label="行程规划步骤" class="hidden md:flex items-center bg-surface-container-low/90 px-2 py-1.5 rounded-full gap-1">
+<a class="px-4 py-1.5 rounded-full text-sm font-headline font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-lowest/70 transition-colors duration-200" href="#">
+          1 整理共识
+        </a>
+<a class="px-4 py-1.5 rounded-full text-sm font-headline font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-lowest/70 transition-colors duration-200" href="#">
+          2 比较方案
+        </a>
+<a aria-current="page" class="px-4 py-1.5 rounded-full text-sm font-headline bg-surface-container-lowest text-primary font-bold border-b-2 border-primary pb-1 shadow-sm" href="#">
+          3 共享行程
+        </a>
+</nav>
+<!-- Right: Compact Secondary Tool Links -->
+<div class="flex items-center gap-1 sm:gap-2 shrink-0">
+<a class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-200" href="#weather-section">
+<span class="material-symbols-outlined text-base" data-icon="partly_cloudy_day">partly_cloudy_day</span>
+<span>地点与天气</span>
+</a>
+<a class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-base" data-icon="forum">forum</span>
+<span>群聊与截图</span>
+</a>
+<a class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-secondary bg-secondary-fixed/40 hover:bg-secondary-fixed/70 transition-colors duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-base" data-icon="bolt">bolt</span>
+<span>行中变化</span>
+</a>
+</div>
+</div>
+</header>
+<!-- 2. Slim Horizontal Identity Utility Ribbon -->
+<div class="bg-surface-container-low">
+<div class="max-w-7xl mx-auto px-6 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+<div class="flex items-center gap-4 flex-wrap">
+<div class="flex items-center gap-2">
+<span class="w-6 h-6 rounded-full bg-primary-container text-on-primary font-headline font-bold flex items-center justify-center text-[11px]">张</span>
+<span class="font-medium text-on-surface">当前成员：小张 · 发起人</span>
+</div>
+<span class="hidden sm:inline text-outline-variant">|</span>
+<div class="flex items-center gap-1.5 text-tertiary" id="sync-status">
+<span class="w-2 h-2 rounded-full bg-tertiary-container animate-pulse"></span>
+<span class="font-medium">已同步 · 刚刚</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-lowest text-on-surface-variant hover:text-primary border border-outline-variant/60 transition-colors duration-200 active:scale-95" id="sync-btn" type="button">
+<span class="material-symbols-outlined text-sm" data-icon="sync">sync</span>
+<span>同步最新状态</span>
+</button>
+<button class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors duration-200" type="button">
+<span>退出</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Main Workspace -->
+<main class="flex-1 max-w-7xl w-full mx-auto px-6 md:px-8 py-7 space-y-6">
+<!-- 3. Bright Coastal Hero Summary Banner -->
+<section class="relative overflow-hidden rounded-2xl bg-surface-container-lowest border border-outline-variant/50 shadow-sm p-6 md:p-8">
+<!-- Subtle Coastal Daylight Accent Wash -->
+<div class="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-primary-fixed/30 blur-3xl"></div>
+<div class="pointer-events-none absolute -bottom-24 left-1/3 w-64 h-64 rounded-full bg-secondary-fixed/25 blur-3xl"></div>
+<div class="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+<div class="space-y-2.5">
+<div class="flex items-center gap-2.5 flex-wrap">
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant">
+<span class="material-symbols-outlined text-sm" data-icon="verified" data-weight="fill" style="font-variation-settings: 'FILL' 1;">verified</span>
+              已发布 · v1
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-surface-container-low text-on-surface-variant">
+<span class="material-symbols-outlined text-sm" data-icon="group">group</span>
+              5 人小队已确认
+            </span>
+</div>
+<h1 class="font-headline text-2xl md:text-3xl font-extrabold tracking-tight text-on-surface">
+            五个人周末去青岛 · 稳妥平衡方案
+          </h1>
+<p class="text-sm text-on-surface-variant flex items-center gap-2">
+<span class="material-symbols-outlined text-base text-primary" data-icon="schedule">schedule</span>
+<span>北京时间 · 共同行程与个人分支</span>
+</p>
+</div>
+<div class="flex flex-col sm:flex-row sm:items-center gap-5 lg:gap-7">
+<!-- Tabular Team Total Cost -->
+<div class="bg-surface-container-low/80 px-5 py-3.5 rounded-xl border border-outline-variant/40">
+<div class="text-xs font-medium text-on-surface-variant">全团队预计费用</div>
+<div class="font-headline text-3xl font-extrabold text-primary tabular-nums tracking-tight mt-0.5">
+              ¥2,560
+            </div>
+</div>
+<!-- Action Buttons -->
+<div class="flex flex-wrap items-center gap-2.5">
+<button class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold bg-surface-container-lowest text-on-surface border border-outline-variant hover:border-primary hover:text-primary transition-colors duration-200 active:scale-95" id="toggle-mine-btn" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="person_pin_circle">person_pin_circle</span>
+<span>只看我的行程</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold bg-surface-container-lowest text-on-surface border border-outline-variant hover:bg-surface-container-low transition-colors duration-200 active:scale-95" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="ios_share">ios_share</span>
+<span>导出行程</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold bg-primary-container text-on-primary hover:bg-primary transition-colors duration-200 shadow-sm active:scale-95" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="edit_calendar">edit_calendar</span>
+<span>行中变化</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- 4. Primary 12-Column Grid -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<!-- Main Column (8 columns): 共享时间轴 -->
+<section class="lg:col-span-8 bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-sm p-6 md:p-7">
+<div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+<div>
+<h2 class="font-headline text-xl font-bold text-on-surface flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" data-icon="alt_route">alt_route</span>
+<span>共享时间轴</span>
+</h2>
+<p class="text-xs text-on-surface-variant mt-1">
+              实线卡片为 5 人共同安排；虚线缩进卡片为成员个人返程分支
+            </p>
+</div>
+<div class="flex items-center gap-3 text-xs">
+<span class="inline-flex items-center gap-1.5 text-primary font-medium">
+<span class="w-2.5 h-2.5 rounded-full bg-primary-container"></span>
+              共同主线
+            </span>
+<span class="inline-flex items-center gap-1.5 text-secondary font-medium">
+<span class="w-2.5 h-2.5 rounded-full bg-secondary"></span>
+              个人分支
+            </span>
+</div>
+</div>
+<!-- Vertical Timeline Rail -->
+<div class="relative pl-6 sm:pl-8 space-y-5">
+<!-- Gradient Rail -->
+<div class="absolute left-2 sm:left-3 top-2 bottom-2 w-0.5 rounded-full timeline-rail"></div>
+<!-- Shared Item 1 -->
+<article class="timeline-item relative bg-surface-container-lowest rounded-xl border border-outline-variant/60 p-4 sm:p-5 shadow-sm hover:border-primary/50 transition-colors" data-scope="shared">
+<span class="absolute -left-[22px] sm:-left-[26px] top-5 w-3.5 h-3.5 rounded-full bg-primary-container ring-4 ring-surface-container-lowest"></span>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+<div class="flex items-center gap-2.5">
+<span class="font-headline font-bold text-sm text-primary tabular-nums">周六 14:00 – 17:15</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/50 text-on-primary-fixed-variant">
+                  共同安排 · 5 人
+                </span>
+</div>
+<span class="text-xs text-on-surface-variant flex items-center gap-1">
+<span class="material-symbols-outlined text-sm" data-icon="train">train</span>
+                G1069 次列车
+              </span>
+</div>
+<h3 class="font-headline text-base sm:text-lg font-bold text-on-surface">
+              周六 14:00 北京南站共同出发
+            </h3>
+<p class="text-sm text-on-surface-variant mt-1 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-base text-outline" data-icon="location_on">location_on</span>
+              北京南站候车厅 B 检票口 → 青岛站（入住栈桥附近海景民宿）
+            </p>
+</article>
+<!-- Shared Item 2 -->
+<article class="timeline-item relative bg-surface-container-lowest rounded-xl border border-outline-variant/60 p-4 sm:p-5 shadow-sm hover:border-primary/50 transition-colors" data-scope="shared">
+<span class="absolute -left-[22px] sm:-left-[26px] top-5 w-3.5 h-3.5 rounded-full bg-primary-container ring-4 ring-surface-container-lowest"></span>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+<div class="flex items-center gap-2.5">
+<span class="font-headline font-bold text-sm text-primary tabular-nums">周六 18:30 – 21:00</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/50 text-on-primary-fixed-variant">
+                  共同安排 · 5 人
+                </span>
+</div>
+<span class="text-xs text-on-surface-variant flex items-center gap-1">
+<span class="material-symbols-outlined text-sm" data-icon="restaurant">restaurant</span>
+                已订海鲜大排档
+              </span>
+</div>
+<h3 class="font-headline text-base sm:text-lg font-bold text-on-surface">
+              周六 18:30 栈桥落日漫步 &amp; 海鲜晚餐
+            </h3>
+<p class="text-sm text-on-surface-variant mt-1 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-base text-outline" data-icon="location_on">location_on</span>
+              青岛栈桥风景区 → 大学路老街海鲜馆（人均约 ¥130）
+            </p>
+</article>
+<!-- Shared Item 3 -->
+<article class="timeline-item relative bg-surface-container-lowest rounded-xl border border-outline-variant/60 p-4 sm:p-5 shadow-sm hover:border-primary/50 transition-colors" data-scope="shared">
+<span class="absolute -left-[22px] sm:-left-[26px] top-5 w-3.5 h-3.5 rounded-full bg-primary-container ring-4 ring-surface-container-lowest"></span>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+<div class="flex items-center gap-2.5">
+<span class="font-headline font-bold text-sm text-primary tabular-nums">周日 09:30 – 12:30</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/50 text-on-primary-fixed-variant">
+                  共同安排 · 5 人
+                </span>
+</div>
+<span class="text-xs text-on-surface-variant flex items-center gap-1">
+<span class="material-symbols-outlined text-sm" data-icon="pedal_bike">pedal_bike</span>
+                海岸线骑行
+              </span>
+</div>
+<h3 class="font-headline text-base sm:text-lg font-bold text-on-surface">
+              周日 09:30 八大关海岸骑行
+            </h3>
+<p class="text-sm text-on-surface-variant mt-1 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-base text-outline" data-icon="location_on">location_on</span>
+              八大关景区 → 第二海水浴场 → 五四广场集合午餐
+            </p>
+</article>
+<!-- Personal Branch 1 (Indented, Dashed Border, Warm Tint) -->
+<div class="pl-4 sm:pl-6">
+<article class="timeline-item relative bg-secondary-fixed/20 rounded-xl border border-dashed border-secondary p-4 sm:p-5" data-owner="小王" data-scope="branch">
+<span class="absolute -left-[38px] sm:-left-[50px] top-5 w-3.5 h-3.5 rounded-full bg-secondary ring-4 ring-surface-container-lowest"></span>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+<div class="flex items-center gap-2">
+<span class="font-headline font-bold text-sm text-secondary tabular-nums">周日 17:30</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-fixed/70 text-on-secondary-container">
+                    个人分支 · 1 人
+                  </span>
+</div>
+<span class="text-xs font-medium text-secondary">小王</span>
+</div>
+<h3 class="font-headline text-base font-bold text-on-surface">
+                周日 17:30 早班分支 · 小王 · 高铁提前返京
+              </h3>
+<p class="text-xs text-on-surface-variant mt-1">
+                青岛北站乘 G1074 提前返京，21:05 抵达北京南站（周日晚上有线上会议）
+              </p>
+</article>
+</div>
+<!-- Personal Branch 2 (Indented, Dashed Border, Warm Tint) -->
+<div class="pl-4 sm:pl-6">
+<article class="timeline-item relative bg-secondary-fixed/20 rounded-xl border border-dashed border-secondary p-4 sm:p-5" data-owner="小李" data-scope="branch">
+<span class="absolute -left-[38px] sm:-left-[50px] top-5 w-3.5 h-3.5 rounded-full bg-secondary ring-4 ring-surface-container-lowest"></span>
+<div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+<div class="flex items-center gap-2">
+<span class="font-headline font-bold text-sm text-secondary tabular-nums">周日 21:10</span>
+<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-fixed/70 text-on-secondary-container">
+                    个人分支 · 1 人
+                  </span>
+</div>
+<span class="text-xs font-medium text-secondary">小李</span>
+</div>
+<h3 class="font-headline text-base font-bold text-on-surface">
+                周日 21:10 晚班分支 · 小李 · 海边咖啡后晚班返京
+              </h3>
+<p class="text-xs text-on-surface-variant mt-1">
+                小麦岛海边咖啡馆日落打卡后前往机场/车站，乘晚班返京
+              </p>
+</article>
+</div>
+</div>
+</section>
+<!-- Side Column (4 columns) -->
+<aside class="lg:col-span-4 space-y-5">
+<!-- 1. 此刻需要处理 -->
+<section class="bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-sm p-5">
+<div class="flex items-center justify-between mb-4">
+<h2 class="font-headline text-base font-bold text-on-surface flex items-center gap-2">
+<span class="material-symbols-outlined text-secondary text-xl" data-icon="task_alt">task_alt</span>
+<span>此刻需要处理</span>
+</h2>
+<span class="text-xs font-medium text-on-surface-variant">2 项待办</span>
+</div>
+<div class="space-y-3">
+<div class="p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/40 flex items-start justify-between gap-3">
+<div>
+<div class="text-sm font-semibold text-on-surface">确认海鲜晚餐 5 人包厢订座</div>
+<div class="text-xs text-on-surface-variant mt-1">负责人：小张 · 截止：今天 18:00</div>
+</div>
+<button class="task-toggle shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold bg-secondary-fixed/70 text-on-secondary-container hover:bg-secondary-fixed transition-colors" type="button">
+                待处理
+              </button>
+</div>
+<div class="p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/40 flex items-start justify-between gap-3">
+<div>
+<div class="text-sm font-semibold text-on-surface">核对返程高铁车次与身份证</div>
+<div class="text-xs text-on-surface-variant mt-1">负责人：全员 · 截止：周五 20:00</div>
+</div>
+<span class="shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant">
+                已完成
+              </span>
+</div>
+</div>
+</section>
+<!-- 2. 青岛周末天气实况 -->
+<section class="bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-sm p-5" id="weather-section">
+<h2 class="font-headline text-base font-bold text-on-surface flex items-center gap-2 mb-4">
+<span class="material-symbols-outlined text-primary text-xl" data-icon="wb_sunny">wb_sunny</span>
+<span>青岛周末天气实况</span>
+</h2>
+<div class="grid grid-cols-2 gap-3">
+<div class="p-3.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/40">
+<div class="text-xs font-medium text-on-surface-variant">周六 · 晴转多云</div>
+<div class="flex items-center justify-between mt-2">
+<span class="font-headline text-xl font-extrabold text-on-surface tabular-nums">19° / 25°</span>
+<span class="material-symbols-outlined text-2xl text-secondary" data-icon="partly_cloudy_day">partly_cloudy_day</span>
+</div>
+<div class="text-[11px] text-on-surface-variant mt-1.5">东南风 3 级 · 适宜落日漫步</div>
+</div>
+<div class="p-3.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/40">
+<div class="text-xs font-medium text-on-surface-variant">周日 · 晴朗微风</div>
+<div class="flex items-center justify-between mt-2">
+<span class="font-headline text-xl font-extrabold text-on-surface tabular-nums">18° / 26°</span>
+<span class="material-symbols-outlined text-2xl text-primary" data-icon="wb_sunny">wb_sunny</span>
+</div>
+<div class="text-[11px] text-on-surface-variant mt-1.5">紫外线中等 · 建议带防晒</div>
+</div>
+</div>
+</section>
+<!-- 3. 风险提醒 -->
+<section class="rounded-2xl bg-secondary-fixed/30 border border-secondary/30 p-4 flex items-start gap-3">
+<span class="material-symbols-outlined text-secondary text-xl shrink-0 mt-0.5" data-icon="warning">warning</span>
+<div>
+<h3 class="font-headline text-sm font-bold text-on-secondary-container">风险提醒</h3>
+<p class="text-xs text-on-surface-variant mt-1 leading-relaxed">
+              周日 17:30 后八大关至青岛北站方向易拥堵，小王需最晚于 16:15 从五四广场打车出发。
+            </p>
+</div>
+</section>
+<!-- 4. 成员预计费用 -->
+<section class="bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-sm p-5">
+<div class="flex items-center justify-between mb-3.5">
+<h2 class="font-headline text-base font-bold text-on-surface flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-xl" data-icon="account_balance_wallet">account_balance_wallet</span>
+<span>成员预计费用</span>
+</h2>
+<span class="text-xs text-on-surface-variant">人均约 ¥512</span>
+</div>
+<div class="space-y-2.5 text-sm">
+<div class="flex items-center justify-between py-1.5 border-b border-outline-variant/30">
+<span class="font-medium text-on-surface">小张（发起人）</span>
+<span class="font-headline font-bold text-on-surface tabular-nums">¥510</span>
+</div>
+<div class="flex items-center justify-between py-1.5 border-b border-outline-variant/30">
+<span class="font-medium text-on-surface">小王（早班返京）</span>
+<span class="font-headline font-bold text-on-surface tabular-nums">¥495</span>
+</div>
+<div class="flex items-center justify-between py-1.5 border-b border-outline-variant/30">
+<span class="font-medium text-on-surface">小李（晚班返京）</span>
+<span class="font-headline font-bold text-on-surface tabular-nums">¥545</span>
+</div>
+<div class="flex items-center justify-between py-1.5 border-b border-outline-variant/30">
+<span class="font-medium text-on-surface">小陈</span>
+<span class="font-headline font-bold text-on-surface tabular-nums">¥505</span>
+</div>
+<div class="flex items-center justify-between py-1.5">
+<span class="font-medium text-on-surface">小周</span>
+<span class="font-headline font-bold text-on-surface tabular-nums">¥505</span>
+</div>
+</div>
+</section>
+</aside>
+</div>
+<!-- 5. Bottom Full-Width Panel (12 columns): 共享账本与费用明细 -->
+<section class="bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-sm p-6 md:p-7">
+<div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+<div>
+<h2 class="font-headline text-xl font-bold text-on-surface flex items-center gap-2">
+<span class="material-symbols-outlined text-primary" data-icon="receipt_long">receipt_long</span>
+<span>共享账本与费用明细</span>
+</h2>
+<p class="text-xs text-on-surface-variant mt-1">
+            全团队预计费用 ¥2,560 · 已记录 5 笔预算与实际消费
+          </p>
+</div>
+<div class="flex flex-wrap items-center gap-2.5">
+<div class="inline-flex rounded-xl bg-surface-container-low p-1 text-xs font-medium">
+<button class="ledger-filter px-3 py-1.5 rounded-lg bg-surface-container-lowest text-primary font-semibold shadow-sm" data-filter="all" type="button">全部</button>
+<button class="ledger-filter px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface" data-filter="shared" type="button">共同分摊</button>
+<button class="ledger-filter px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface" data-filter="personal" type="button">个人分支</button>
+</div>
+<button class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold bg-primary-container text-on-primary hover:bg-primary transition-colors duration-200 shadow-sm active:scale-95" id="add-expense-btn" type="button">
+<span>+ 新增实际消费</span>
+</button>
+</div>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="bg-surface-container-low text-on-surface-variant text-xs font-semibold">
+<th class="py-3 px-4 rounded-l-xl">项目</th>
+<th class="py-3 px-4">归属范围</th>
+<th class="py-3 px-4">承担成员</th>
+<th class="py-3 px-4">状态</th>
+<th class="py-3 px-4 rounded-r-xl text-right">金额</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-outline-variant/30 text-sm" id="ledger-tbody">
+<tr class="hover:bg-surface-container-low/40 transition-colors" data-scope="shared">
+<td class="py-3.5 px-4 font-semibold text-on-surface">北京南站 — 青岛往返高铁票</td>
+<td class="py-3.5 px-4 text-on-surface-variant">共同安排</td>
+<td class="py-3.5 px-4 text-on-surface-variant">全员 5 人均摊</td>
+<td class="py-3.5 px-4">
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant">已支付</span>
+</td>
+<td class="py-3.5 px-4 text-right font-headline font-bold text-on-surface tabular-nums">¥1,250</td>
+</tr>
+<tr class="hover:bg-surface-container-low/40 transition-colors" data-scope="shared">
+<td class="py-3.5 px-4 font-semibold text-on-surface">栈桥海景民宿（两室一厅 · 1 晚）</td>
+<td class="py-3.5 px-4 text-on-surface-variant">共同安排</td>
+<td class="py-3.5 px-4 text-on-surface-variant">全员 5 人均摊</td>
+<td class="py-3.5 px-4">
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant">已支付</span>
+</td>
+<td class="py-3.5 px-4 text-right font-headline font-bold text-on-surface tabular-nums">¥620</td>
+</tr>
+<tr class="hover:bg-surface-container-low/40 transition-colors" data-scope="shared">
+<td class="py-3.5 px-4 font-semibold text-on-surface">大学路海鲜晚餐预订</td>
+<td class="py-3.5 px-4 text-on-surface-variant">共同安排</td>
+<td class="py-3.5 px-4 text-on-surface-variant">全员 5 人均摊</td>
+<td class="py-3.5 px-4">
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-fixed/70 text-on-secondary-container">待现场结算</span>
+</td>
+<td class="py-3.5 px-4 text-right font-headline font-bold text-on-surface tabular-nums">¥550</td>
+</tr>
+<tr class="hover:bg-surface-container-low/40 transition-colors" data-scope="personal">
+<td class="py-3.5 px-4 font-semibold text-on-surface">八大关海岸双人/单人骑行租车</td>
+<td class="py-3.5 px-4 text-on-surface-variant">共同安排</td>
+<td class="py-3.5 px-4 text-on-surface-variant">全员 5 人</td>
+<td class="py-3.5 px-4">
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-surface-container-high text-on-surface-variant">预计</span>
+</td>
+<td class="py-3.5 px-4 text-right font-headline font-bold text-on-surface tabular-nums">¥100</td>
+</tr>
+<tr class="hover:bg-surface-container-low/40 transition-colors" data-scope="personal">
+<td class="py-3.5 px-4 font-semibold text-on-surface">小麦岛海边咖啡（晚班分支）</td>
+<td class="py-3.5 px-4 text-secondary font-medium">个人分支</td>
+<td class="py-3.5 px-4 text-on-surface-variant">小李</td>
+<td class="py-3.5 px-4">
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-surface-container-high text-on-surface-variant">预计</span>
+</td>
+<td class="py-3.5 px-4 text-right font-headline font-bold text-on-surface tabular-nums">¥40</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+<!-- Footer -->
+<footer class="bg-surface-container-low w-full mt-auto">
+<div class="max-w-7xl mx-auto px-6 md:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
+<div class="font-body text-sm text-on-surface-variant">
+        © 2025 周末共创 · Coastal Daylight
+      </div>
+<div class="flex items-center gap-6 font-body text-sm">
+<a class="text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">关于我们</a>
+<a class="text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">使用条款</a>
+<a class="text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">隐私政策</a>
+</div>
+</div>
+</footer>
+<script>
+    (function () {
+      // Sync button micro-interaction
+      const syncBtn = document.getElementById('sync-btn');
+      const syncStatus = document.getElementById('sync-status');
+      if (syncBtn && syncStatus) {
+        syncBtn.addEventListener('click', () => {
+          const icon = syncBtn.querySelector('.material-symbols-outlined');
+          icon.classList.add('animate-spin');
+          syncStatus.innerHTML = '<span class="w-2 h-2 rounded-full bg-primary-container"></span><span class="font-medium">正在同步...</span>';
+          setTimeout(() => {
+            icon.classList.remove('animate-spin');
+            syncStatus.innerHTML = '<span class="w-2 h-2 rounded-full bg-tertiary-container animate-pulse"></span><span class="font-medium">已同步 · 刚刚</span>';
+          }, 600);
+        });
+      }
+
+      // Toggle "只看我的行程"
+      const toggleMineBtn = document.getElementById('toggle-mine-btn');
+      let onlyMine = false;
+      if (toggleMineBtn) {
+        toggleMineBtn.addEventListener('click', () => {
+          onlyMine = !onlyMine;
+          const items = document.querySelectorAll('.timeline-item');
+          items.forEach((item) => {
+            if (onlyMine && item.dataset.scope === 'branch') {
+              item.parentElement.classList.add('opacity-40');
+            } else {
+              item.parentElement.classList.remove('opacity-40');
+            }
+          });
+          toggleMineBtn.classList.toggle('bg-primary-fixed/40', onlyMine);
+          toggleMineBtn.classList.toggle('border-primary', onlyMine);
+          toggleMineBtn.classList.toggle('text-primary', onlyMine);
+        });
+      }
+
+      // Task status toggle
+      document.querySelectorAll('.task-toggle').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const isPending = btn.textContent.trim() === '待处理';
+          if (isPending) {
+            btn.textContent = '已完成';
+            btn.className = 'task-toggle shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant transition-colors';
+          } else {
+            btn.textContent = '待处理';
+            btn.className = 'task-toggle shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold bg-secondary-fixed/70 text-on-secondary-container hover:bg-secondary-fixed transition-colors';
+          }
+        });
+      });
+
+      // Ledger filter
+      const filterButtons = document.querySelectorAll('.ledger-filter');
+      const ledgerRows = document.querySelectorAll('#ledger-tbody tr');
+      filterButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const filter = btn.dataset.filter;
+          filterButtons.forEach((b) => {
+            b.className = 'ledger-filter px-3 py-1.5 rounded-lg text-on-surface-variant hover:text-on-surface';
+          });
+          btn.className = 'ledger-filter px-3 py-1.5 rounded-lg bg-surface-container-lowest text-primary font-semibold shadow-sm';
+          ledgerRows.forEach((row) => {
+            if (filter === 'all' || row.dataset.scope === filter) {
+              row.classList.remove('hidden');
+            } else {
+              row.classList.add('hidden');
+            }
+          });
+        });
+      });
+
+      // Quick add expense demo row
+      const addExpenseBtn = document.getElementById('add-expense-btn');
+      const ledgerTbody = document.getElementById('ledger-tbody');
+      if (addExpenseBtn && ledgerTbody) {
+        addExpenseBtn.addEventListener('click', () => {
+          const newRow = document.createElement('tr');
+          newRow.className = 'hover:bg-surface-container-low/40 transition-colors bg-primary-fixed/20';
+          newRow.dataset.scope = 'shared';
+          newRow.innerHTML = `
+            <td class="py-3.5 px-4 font-semibold text-on-surface">青岛啤酒博物馆门票（新增）</td>
+            <td class="py-3.5 px-4 text-on-surface-variant">共同安排</td>
+            <td class="py-3.5 px-4 text-on-surface-variant">全员 5 人均摊</td>
+            <td class="py-3.5 px-4"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant">已支付</span></td>
+            <td class="py-3.5 px-4 text-right font-headline font-bold text-on-surface tabular-nums">¥300</td>
+          `;
+          ledgerTbody.prepend(newRow);
+        });
+      }
+    })();
+  </script>
+</body></html>

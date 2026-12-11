@@ -453,9 +453,11 @@ export function CostLedger({
               })}
             </div>
           </div>
-          <button className="primary" disabled={busy}>
-            {busy ? "正在记账…" : "记录这笔消费"}
-          </button>
+          <div className="actions">
+            <button className="primary" disabled={busy}>
+              {busy ? "正在记账…" : "记录这笔消费"}
+            </button>
+          </div>
         </form>
       </details>
     </section>

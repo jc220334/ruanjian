@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+
+<html class="light" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>三套候选方案对比 · 周末共创</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-surface": "#181c1c",
+            "secondary-container": "#fc9174",
+            "on-error-container": "#93000a",
+            "primary-fixed": "#9cf2e8",
+            "on-primary": "#ffffff",
+            "on-tertiary": "#ffffff",
+            "inverse-surface": "#2c3131",
+            "inverse-primary": "#80d5cb",
+            "inverse-on-surface": "#edf2f1",
+            "tertiary-container": "#00776b",
+            "surface": "#f6faf9",
+            "on-primary-fixed": "#00201d",
+            "surface-tint": "#006a63",
+            "error-container": "#ffdad6",
+            "surface-container-lowest": "#ffffff",
+            "on-primary-fixed-variant": "#00504a",
+            "secondary-fixed-dim": "#ffb4a1",
+            "surface-dim": "#d7dbda",
+            "on-tertiary-container": "#94fdec",
+            "outline": "#6e7977",
+            "on-error": "#ffffff",
+            "surface-container-low": "#f0f4f3",
+            "primary-fixed-dim": "#80d5cb",
+            "background": "#f6faf9",
+            "secondary-fixed": "#ffdbd2",
+            "surface-container-high": "#e5e9e8",
+            "on-tertiary-fixed": "#00201c",
+            "on-secondary": "#ffffff",
+            "secondary": "#9a442d",
+            "on-background": "#181c1c",
+            "error": "#ba1a1a",
+            "surface-variant": "#dfe3e2",
+            "on-secondary-fixed-variant": "#7c2e19",
+            "on-primary-container": "#a3faef",
+            "surface-bright": "#f6faf9",
+            "on-surface-variant": "#3e4947",
+            "tertiary-fixed-dim": "#6fd8c8",
+            "surface-container-highest": "#dfe3e2",
+            "on-tertiary-fixed-variant": "#005048",
+            "on-secondary-fixed": "#3c0800",
+            "surface-container": "#ebefee",
+            "tertiary": "#005c53",
+            "outline-variant": "#bdc9c6",
+            "on-secondary-container": "#742814",
+            "tertiary-fixed": "#8cf5e4",
+            "primary-container": "#0f766e",
+            "primary": "#005c55"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Outfit"
+            ],
+            "display": [
+              "Outfit"
+            ],
+            "body": [
+              "Plus Jakarta Sans"
+            ],
+            "label": [
+              "Outfit"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background-color: #f6faf9;
+      color: #181c1c;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    details > summary {
+      list-style: none;
+    }
+    details > summary::-webkit-details-marker {
+      display: none;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface min-h-screen flex flex-col antialiased selection:bg-primary-fixed selection:text-on-primary-fixed">
+<!-- 1. Unified Sticky Top Navigation Bar -->
+<header class="sticky top-0 w-full z-50 bg-surface-container-lowest/85 dark:bg-inverse-surface/85 backdrop-blur-md shadow-sm dark:shadow-none">
+<div class="max-w-7xl mx-auto px-6 md:px-8 h-16 flex items-center justify-between gap-4">
+<!-- Left: Brand Logo + Mode Pill -->
+<div class="flex items-center gap-3 shrink-0">
+<a class="flex items-center gap-2.5 group" href="#">
+<div class="w-8 h-8 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shadow-sm group-hover:scale-95 transition-transform duration-150">
+<span class="material-symbols-outlined text-lg" data-icon="sailing">sailing</span>
+</div>
+<span class="font-headline text-xl font-extrabold tracking-tight text-on-surface dark:text-inverse-on-surface">周末共创</span>
+</a>
+<span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-container-low text-on-surface-variant border border-outline-variant/60">
+          成员空间
+        </span>
+</div>
+<!-- Center: 3-Step Pill Stepper -->
+<nav aria-label="规划步骤" class="hidden md:flex items-center bg-surface-container-low/90 p-1 rounded-full border border-outline-variant/50">
+<a class="px-4 py-1.5 rounded-full text-sm font-medium text-on-surface-variant dark:text-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface hover:bg-surface-container-lowest/60 transition-colors duration-200" href="#">
+          1 整理共识
+        </a>
+<a aria-current="step" class="px-4 py-1.5 rounded-full text-sm bg-surface-container-lowest shadow-sm text-primary dark:text-inverse-primary font-bold border-b-2 border-primary dark:border-inverse-primary pb-1" href="#">
+          2 比较方案
+        </a>
+<a class="px-4 py-1.5 rounded-full text-sm font-medium text-on-surface-variant dark:text-surface-variant hover:text-on-surface dark:hover:text-inverse-on-surface hover:bg-surface-container-lowest/60 transition-colors duration-200" href="#">
+          3 共享行程
+        </a>
+</nav>
+<!-- Right: Compact Secondary Tool Links -->
+<div class="flex items-center gap-1 sm:gap-2 shrink-0">
+<a class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:text-primary hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-base" data-icon="partly_cloudy_day">partly_cloudy_day</span>
+<span>地点与天气</span>
+</a>
+<a class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:text-primary hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-base" data-icon="forum">forum</span>
+<span>群聊与截图</span>
+</a>
+<a class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:text-primary hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-base" data-icon="alt_route">alt_route</span>
+<span>行中变化</span>
+</a>
+</div>
+</div>
+</header>
+<!-- 2. Slim Horizontal Identity Utility Ribbon -->
+<div class="bg-surface-container-low border-b border-outline-variant/50">
+<div class="max-w-7xl mx-auto px-6 md:px-8 h-10 flex items-center justify-between text-xs">
+<div class="flex items-center gap-2 text-on-surface-variant">
+<span class="w-2 h-2 rounded-full bg-tertiary-container inline-block"></span>
+<span class="font-medium text-on-surface">当前成员：小张 · 发起人</span>
+<span class="hidden sm:inline text-outline">· 已同步 5 位成员偏好</span>
+</div>
+<div class="flex items-center gap-4">
+<button class="inline-flex items-center gap-1 text-primary font-medium hover:text-primary-container transition-colors active:scale-95" onclick="showToast('已同步最新成员预算与返程偏好')" type="button">
+<span class="material-symbols-outlined text-sm" data-icon="sync">sync</span>
+<span>同步最新状态</span>
+</button>
+<span class="text-outline-variant">|</span>
+<button class="text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+          退出
+        </button>
+</div>
+</div>
+</div>
+<!-- Main Workspace Canvas -->
+<main class="flex-1 max-w-7xl w-full mx-auto px-6 md:px-8 py-8 md:py-10">
+<!-- 3. Page Header -->
+<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+<div>
+<div class="inline-flex items-center gap-1.5 text-xs font-semibold text-primary mb-2 bg-primary-fixed/40 px-2.5 py-1 rounded-full">
+<span class="material-symbols-outlined text-sm" data-icon="auto_awesome">auto_awesome</span>
+<span>基于 5 人共识自动生成</span>
+</div>
+<h1 class="font-headline text-2xl md:text-3xl font-extrabold tracking-tight text-on-surface">
+          三套候选方案对比
+        </h1>
+<p class="text-sm md:text-base text-on-surface-variant mt-1">
+          五人周末旅行 · 12 月 5—6 日 · 北京出发
+        </p>
+</div>
+<div class="shrink-0">
+<button class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-semibold text-on-surface hover:bg-surface-container-low hover:border-outline transition-all active:scale-95 shadow-sm" type="button">
+<span class="material-symbols-outlined text-lg text-primary" data-icon="add">add</span>
+<span>新建旅行</span>
+</button>
+</div>
+</div>
+<!-- 4. Spacious 3-Column Plan Comparison Card Grid -->
+<section aria-label="候选方案对比" class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+<!-- CARD 1: 体验优先 -->
+<article class="bg-surface-container-lowest rounded-2xl border border-outline-variant/70 shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden">
+<!-- Warm Sunset Sand Wash Header -->
+<div class="p-6 bg-gradient-to-br from-secondary-fixed/50 via-secondary-fixed/25 to-surface-container-lowest border-b border-outline-variant/40">
+<div class="flex items-center justify-between gap-2 mb-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-secondary-fixed text-on-secondary-fixed-variant">
+<span class="material-symbols-outlined text-sm" data-icon="spa">spa</span>
+              体验优先
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-tertiary-fixed/60 text-on-tertiary-fixed-variant">
+<span class="material-symbols-outlined text-sm" data-icon="verified">verified</span>
+              约束检查通过
+            </span>
+</div>
+<h2 class="font-headline text-xl font-bold text-on-surface">青岛崂山海景度假</h2>
+<div class="mt-4 flex items-baseline gap-2">
+<span class="font-headline text-3xl font-extrabold text-on-surface tabular-nums">¥3,480</span>
+<span class="text-xs text-on-surface-variant">人均约 ¥696</span>
+</div>
+<p class="text-xs text-on-surface-variant mt-1">团队预计总费用 · 2天1晚 · 舒适海景民宿</p>
+</div>
+<!-- Card Body -->
+<div class="p-6 flex-1 flex flex-col gap-5">
+<p class="text-sm text-on-surface-variant leading-relaxed">
+            主打崂山仰口海景独栋民宿与包车环海游，行程节奏舒缓，适合想要彻底放松、拍照出片与高质量海鲜聚餐的团队。
+          </p>
+<!-- Checkmark Highlight List -->
+<ul class="space-y-2 text-sm text-on-surface">
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-tertiary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>全员海景房 + 客厅投影聚会空间</span>
+</li>
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-tertiary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>7座商务车全程接驳，免去换乘折腾</span>
+</li>
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-tertiary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>含周六晚海边悬崖日落餐厅预订</span>
+</li>
+</ul>
+<!-- Tradeoffs Block -->
+<div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/50">
+<div class="text-xs font-semibold text-on-surface mb-1 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-secondary" data-icon="balance">balance</span>
+<span>需要的取舍</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+              单人费用接近部分成员预算上限；崂山距离市区较远，周日下午返程需提前 1 小时出发。
+            </p>
+</div>
+<!-- Per-member Cost Breakdown -->
+<div class="space-y-2.5">
+<div class="flex items-center justify-between text-xs">
+<span class="font-semibold text-on-surface">个人费用 · 演示估价</span>
+<span class="text-outline">上限参考 ¥750</span>
+</div>
+<div class="space-y-2 text-xs tabular-nums">
+<!-- 小张 -->
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小张</span>
+<span class="text-on-surface-variant">接近上限 · <strong class="text-secondary">¥720</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-secondary-container rounded-full" style="width: 92%"></div>
+</div>
+</div>
+<!-- 小王 -->
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小王</span>
+<span class="text-on-surface-variant">接近上限 · <strong class="text-secondary">¥710</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-secondary-container rounded-full" style="width: 90%"></div>
+</div>
+</div>
+<!-- 小李 -->
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小李</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥680</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 82%"></div>
+</div>
+</div>
+<!-- 小陈 -->
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小陈</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥685</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 83%"></div>
+</div>
+</div>
+<!-- 小周 -->
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小周</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥685</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 83%"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Expandable Risks Drawer -->
+<details class="group rounded-xl border border-outline-variant/60 bg-surface-container-lowest">
+<summary class="flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-on-surface-variant cursor-pointer hover:text-on-surface">
+<span class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-secondary" data-icon="info">info</span>
+                风险和待确认事项 (2)
+              </span>
+<span class="material-symbols-outlined text-base transition-transform duration-200 group-open:rotate-180" data-icon="expand_more">expand_more</span>
+</summary>
+<div class="px-3.5 pb-3 pt-1 text-xs text-on-surface-variant space-y-1.5 border-t border-outline-variant/40">
+<p>• 12 月初海边风力较大，悬崖餐厅户外座位需视天气改至室内。</p>
+<p>• 民宿需提前 48 小时支付 30% 定金，退改窗口较紧。</p>
+</div>
+</details>
+<!-- Bottom CTA -->
+<div class="pt-2 mt-auto">
+<button class="w-full py-2.5 px-4 rounded-xl border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-primary hover:bg-primary-fixed/30 hover:border-primary transition-all active:scale-95" onclick="selectPlan('青岛崂山海景度假')" type="button">
+              选择并发布此方案
+            </button>
+</div>
+</div>
+</article>
+<!-- CARD 2: 稳妥平衡 · 推荐共识 (Visually Emphasized) -->
+<article class="bg-surface-container-lowest rounded-2xl border-2 border-primary-container shadow-lg flex flex-col overflow-hidden relative">
+<!-- Elevated Signature Coastal Teal Header -->
+<div class="p-6 bg-gradient-to-br from-primary-container to-tertiary-container text-on-primary">
+<div class="flex items-center justify-between gap-2 mb-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-surface-container-lowest text-primary-container shadow-sm">
+<span class="material-symbols-outlined text-sm" data-icon="recommend">recommend</span>
+              稳妥平衡 · 推荐共识
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-secondary-fixed text-on-secondary-fixed-variant">
+<span class="material-symbols-outlined text-sm" data-icon="pending_actions">pending_actions</span>
+              需要成员确认
+            </span>
+</div>
+<h2 class="font-headline text-xl font-bold text-on-primary">青岛老城海岸经典</h2>
+<div class="mt-4 flex items-baseline gap-2">
+<span class="font-headline text-3xl font-extrabold text-on-primary tabular-nums">¥2,560</span>
+<span class="text-xs text-on-primary-container">人均约 ¥512</span>
+</div>
+<p class="text-xs text-on-primary-container mt-1">团队预计总费用 · 2天1晚 · 栈桥八大关连线 + 分轨返程</p>
+</div>
+<!-- Card Body -->
+<div class="p-6 flex-1 flex flex-col gap-5">
+<p class="text-sm text-on-surface-variant leading-relaxed">
+            兼顾老城人文漫步与海岸风光，住宿选在五四广场地铁口旁精品酒店，并支持周日下午“早班高铁 / 晚班动车”分轨返程。
+          </p>
+<!-- Checkmark Highlight List -->
+<ul class="space-y-2 text-sm text-on-surface">
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-primary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>5 人均在舒适预算区间内，无经济压力</span>
+</li>
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-primary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>支持小王、小陈周日下午 16:00 提前返京</span>
+</li>
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-primary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>地铁 + 步行串联八大关、大学路与台东夜市</span>
+</li>
+</ul>
+<!-- Tradeoffs Block -->
+<div class="p-3.5 rounded-xl bg-primary-fixed/25 border border-primary-container/20">
+<div class="text-xs font-semibold text-on-primary-fixed-variant mb-1 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-primary-container" data-icon="balance">balance</span>
+<span>需要的取舍</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+              老城区酒店房间面积较崂山民宿略紧凑；周日下午分轨返程后，其余 3 人需自行拼车前往青岛北站。
+            </p>
+</div>
+<!-- Per-member Cost Breakdown -->
+<div class="space-y-2.5">
+<div class="flex items-center justify-between text-xs">
+<span class="font-semibold text-on-surface">个人费用 · 演示估价</span>
+<span class="text-outline">上限参考 ¥750</span>
+</div>
+<div class="space-y-2 text-xs tabular-nums">
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小张</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-primary">¥520</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 68%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小王 (早班返程)</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-primary">¥495</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 64%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小李</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-primary">¥520</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 68%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小陈 (早班返程)</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-primary">¥505</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 66%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小周</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-primary">¥520</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-primary-container rounded-full" style="width: 68%"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Expandable Risks Drawer -->
+<details class="group rounded-xl border border-outline-variant/60 bg-surface-container-lowest">
+<summary class="flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-on-surface-variant cursor-pointer hover:text-on-surface">
+<span class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-secondary" data-icon="info">info</span>
+                风险和待确认事项 (2)
+              </span>
+<span class="material-symbols-outlined text-base transition-transform duration-200 group-open:rotate-180" data-icon="expand_more">expand_more</span>
+</summary>
+<div class="px-3.5 pb-3 pt-1 text-xs text-on-surface-variant space-y-1.5 border-t border-outline-variant/40">
+<p>• 需小王、小陈在发布前显式确认周日 16:00 分轨返程车次。</p>
+<p>• 八大关部分老洋房周末人流较多，建议周六上午 9:30 前抵达。</p>
+</div>
+</details>
+<!-- Prominent Primary CTA -->
+<div class="pt-2 mt-auto">
+<button class="w-full py-3 px-4 rounded-xl bg-primary-container hover:bg-primary text-sm font-bold text-on-primary shadow-md hover:shadow-lg transition-all active:scale-95" onclick="selectPlan('青岛老城海岸经典')" type="button">
+              选择并发布此方案
+            </button>
+</div>
+</div>
+</article>
+<!-- CARD 3: 高性价比 -->
+<article class="bg-surface-container-lowest rounded-2xl border border-outline-variant/70 shadow-sm hover:shadow-md transition-shadow flex flex-col overflow-hidden">
+<!-- Fresh Seafoam Mint Wash Header -->
+<div class="p-6 bg-gradient-to-br from-tertiary-fixed/50 via-tertiary-fixed/20 to-surface-container-lowest border-b border-outline-variant/40">
+<div class="flex items-center justify-between gap-2 mb-3">
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-tertiary-fixed text-on-tertiary-fixed-variant">
+<span class="material-symbols-outlined text-sm" data-icon="savings">savings</span>
+              高性价比
+            </span>
+<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-tertiary-fixed/60 text-on-tertiary-fixed-variant">
+<span class="material-symbols-outlined text-sm" data-icon="verified">verified</span>
+              约束检查通过
+            </span>
+</div>
+<h2 class="font-headline text-xl font-bold text-on-surface">青岛轻享海滨行</h2>
+<div class="mt-4 flex items-baseline gap-2">
+<span class="font-headline text-3xl font-extrabold text-on-surface tabular-nums">¥1,890</span>
+<span class="text-xs text-on-surface-variant">人均约 ¥378</span>
+</div>
+<p class="text-xs text-on-surface-variant mt-1">团队预计总费用 · 2天1晚 · 严控预算优选</p>
+</div>
+<!-- Card Body -->
+<div class="p-6 flex-1 flex flex-col gap-5">
+<p class="text-sm text-on-surface-variant leading-relaxed">
+            以高性价比连锁青旅/精选双床房与地道平价海鲜大排档为核心，省下住宿溢价，把预算留给啤酒博物馆与自由探索。
+          </p>
+<!-- Checkmark Highlight List -->
+<ul class="space-y-2 text-sm text-on-surface">
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-tertiary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>全员费用远低于预算上限，轻松无负担</span>
+</li>
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-tertiary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>聚焦免费开放海岸线（小麦岛、燕儿岛公园）</span>
+</li>
+<li class="flex items-start gap-2">
+<span class="material-symbols-outlined text-base text-tertiary-container shrink-0 mt-0.5" data-icon="check_circle">check_circle</span>
+<span>全程公交地铁覆盖，无需额外包车费用</span>
+</li>
+</ul>
+<!-- Tradeoffs Block -->
+<div class="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/50">
+<div class="text-xs font-semibold text-on-surface mb-1 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-secondary" data-icon="balance">balance</span>
+<span>需要的取舍</span>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed">
+              住宿为标准双床房无海景；周六晚海鲜市场自行采购加工，需大家协作分担点菜与排队时间。
+            </p>
+</div>
+<!-- Per-member Cost Breakdown -->
+<div class="space-y-2.5">
+<div class="flex items-center justify-between text-xs">
+<span class="font-semibold text-on-surface">个人费用 · 演示估价</span>
+<span class="text-outline">上限参考 ¥750</span>
+</div>
+<div class="space-y-2 text-xs tabular-nums">
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小张</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥380</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-tertiary-container rounded-full" style="width: 50%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小王</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥375</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-tertiary-container rounded-full" style="width: 49%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小李</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥380</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-tertiary-container rounded-full" style="width: 50%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小陈</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥375</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-tertiary-container rounded-full" style="width: 49%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between mb-1">
+<span class="text-on-surface font-medium">小周</span>
+<span class="text-on-surface-variant">预算内 · <strong class="text-on-surface">¥380</strong></span>
+</div>
+<div class="h-1.5 w-full bg-surface-container-high rounded-full overflow-hidden">
+<div class="h-full bg-tertiary-container rounded-full" style="width: 50%"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Expandable Risks Drawer -->
+<details class="group rounded-xl border border-outline-variant/60 bg-surface-container-lowest">
+<summary class="flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-on-surface-variant cursor-pointer hover:text-on-surface">
+<span class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-secondary" data-icon="info">info</span>
+                风险和待确认事项 (1)
+              </span>
+<span class="material-symbols-outlined text-base transition-transform duration-200 group-open:rotate-180" data-icon="expand_more">expand_more</span>
+</summary>
+<div class="px-3.5 pb-3 pt-1 text-xs text-on-surface-variant space-y-1.5 border-t border-outline-variant/40">
+<p>• 啤酒加工店周末晚间需等位 30-45 分钟，建议 17:30 前到店。</p>
+</div>
+</details>
+<!-- Bottom CTA -->
+<div class="pt-2 mt-auto">
+<button class="w-full py-2.5 px-4 rounded-xl border border-outline-variant bg-surface-container-lowest text-sm font-semibold text-primary hover:bg-primary-fixed/30 hover:border-primary transition-all active:scale-95" onclick="selectPlan('青岛轻享海滨行')" type="button">
+              选择并发布此方案
+            </button>
+</div>
+</div>
+</article>
+</section>
+<!-- 5. Bottom Disclaimer Hint -->
+<div class="mt-8 p-4 rounded-xl bg-surface-container-low border border-outline-variant/60 flex items-start gap-3 text-xs text-on-surface-variant leading-relaxed">
+<span class="material-symbols-outlined text-base text-primary shrink-0 mt-0.5" data-icon="verified_user">verified_user</span>
+<p>
+<strong class="text-on-surface">演示说明：</strong>以上费用为基于历史均价的演示估价；所有方案均已通过服务端硬性约束检查（包含预算上限、出发时间与成员忌口）。若方案包含“分轨返程”等分支安排，发布前将向对应成员发送显式确认通知。
+      </p>
+</div>
+</main>
+<!-- Footer (from Shared Components JSON) -->
+<footer class="w-full bg-surface-container-low dark:bg-inverse-surface border-t border-outline-variant dark:border-outline mt-12">
+<div class="max-w-7xl mx-auto px-6 md:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
+<div class="font-body text-sm text-on-surface-variant dark:text-surface-variant">
+        © 2025 周末共创 · Coastal Daylight
+      </div>
+<div class="flex items-center gap-6 font-body text-sm">
+<a class="text-on-surface-variant dark:text-surface-variant hover:text-primary dark:hover:text-inverse-primary transition-colors duration-200" href="#">关于我们</a>
+<a class="text-on-surface-variant dark:text-surface-variant hover:text-primary dark:hover:text-inverse-primary transition-colors duration-200" href="#">使用条款</a>
+<a class="text-on-surface-variant dark:text-surface-variant hover:text-primary dark:hover:text-inverse-primary transition-colors duration-200" href="#">隐私政策</a>
+</div>
+</div>
+</footer>
+<!-- Lightweight Interactive Toast -->
+<div class="fixed bottom-6 right-6 z-50 hidden items-center gap-2.5 px-4 py-3 rounded-xl bg-inverse-surface text-inverse-on-surface text-sm font-medium shadow-lg transition-all" id="toast">
+<span class="material-symbols-outlined text-lg text-inverse-primary" data-icon="check_circle">check_circle</span>
+<span id="toast-msg">操作成功</span>
+</div>
+<script>
+    let toastTimer;
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      const msg = document.getElementById('toast-msg');
+      msg.textContent = message;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        toast.classList.remove('flex');
+      }, 3000);
+    }
+
+    function selectPlan(planName) {
+      showToast(`已选择「${planName}」，正在生成共享行程...`);
+    }
+  </script>
+</body></html>

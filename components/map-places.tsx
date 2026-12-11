@@ -1,5 +1,15 @@
 "use client";
 import Link from "next/link";
+import { AppShell } from "@/components/app-shell";
+import {
+  IconCalendar,
+  IconCloudSun,
+  IconFileText,
+  IconLayers,
+  IconMapPin,
+  IconRoute,
+  IconUsers,
+} from "@/components/ui-icons";
 import { useEffect, useState, type FormEvent } from "react";
 import { dateTime, identityKey, request } from "@/lib/web-client";
 type Place = {
@@ -216,21 +226,63 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     sessionStorage.setItem(placeDraftKey(tripId), JSON.stringify(next));
   }
   return (
-    <main className="travel-shell">
-      <header className="travel-header">
-        <Link className="brand" href={`/trips/${tripId}/collaborate`}>
-          周末共创
-        </Link>
+    <AppShell
+      modeBadge="百度地图 & 天气实况"
+      title="把想去的地方，放进计划。"
+      subtitle="地点来自百度地图。选择仅保存到此标签页的行程草稿，生成最终行程时随请求提交。"
+      navItems={[
+        {
+          id: "collaborate",
+          label: "整理共识",
+          href: `/trips/${tripId}/collaborate`,
+          icon: <IconUsers size={16} />,
+          stepIndex: 1,
+        },
+        {
+          id: "plans",
+          label: "比较方案",
+          href: `/trips/${tripId}/plans`,
+          icon: <IconLayers size={16} />,
+          stepIndex: 2,
+        },
+        {
+          id: "plan",
+          label: "共享行程",
+          href: `/trips/${tripId}/plan`,
+          icon: <IconCalendar size={16} />,
+          stepIndex: 3,
+        },
+      ]}
+      secondaryItems={[
+        {
+          id: "map",
+          label: "地点与天气",
+          href: `/trips/${tripId}/map`,
+          icon: <IconMapPin size={16} />,
+          active: true,
+        },
+        {
+          id: "materials",
+          label: "群聊与截图",
+          href: `/trips/${tripId}/materials`,
+          icon: <IconFileText size={16} />,
+        },
+      ]}
+      sidebarFooter={
+        <div className="identity-bar-meta">
+          <p className="muted">
+            已选地点草稿自动保存在当前标签页，最多支持 12 个地点。
+          </p>
+        </div>
+      }
+      headerActions={
         <Link className="button" href={`/trips/${tripId}/plans`}>
           返回候选方案
         </Link>
-      </header>
-      <section className="intro">
-        <h1>把想去的地方，放进计划。</h1>
-        <p>
-          地点来自百度地图。选择仅保存到此标签页的行程草稿，生成最终行程时随请求提交。
-        </p>
-      </section>
+      }
+      footerText="周末共创 · 地点与路线参考"
+      footerNote="地点与路线信息不代表门票或交通余票库存"
+    >
       <form className="panel" onSubmit={search}>
         <div className="form-grid">
           <label>
@@ -248,9 +300,12 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             <input required name="query" placeholder="博物馆 / 酒店 / 景点" />
           </label>
         </div>
-        <button className="primary" disabled={busy}>
-          {busy ? "搜索中…" : "搜索地点"}
-        </button>
+        <div className="actions">
+          <button className="primary" disabled={busy}>
+            <IconMapPin size={15} />
+            {busy ? "搜索中…" : "搜索地点"}
+          </button>
+        </div>
       </form>
       {error && (
         <p className="feedback error" role="alert">
@@ -265,7 +320,13 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       )}
       {weather && (
         <section className="panel">
-          <h2>{weather.location.name}真实天气</h2>
+          <div className="section-title">
+            <h2 className="inline-icon-heading">
+              <IconCloudSun size={18} />
+              {weather.location.name}真实天气
+            </h2>
+            <span>{weather.cached ? "缓存结果" : "刚刚更新"}</span>
+          </div>
           {weather.now && (
             <p>
               当前：{weather.now.text ?? "未知"} ·{" "}
@@ -273,12 +334,21 @@ export function MapPlaces({ tripId }: { tripId: string }) {
               {weather.now.windDirection ?? ""} {weather.now.windClass ?? ""}
             </p>
           )}
-          {weather.forecasts.slice(0, 5).map((day) => (
-            <p key={day.date}>
-              {day.date}：{day.dayText ?? "未知"} /{" "}
-              {day.nightText ?? "未知"} · {day.lowC}~{day.highC}℃
-            </p>
-          ))}
+          {weather.forecasts.slice(0, 5).length > 0 && (
+            <div className="weather-strip">
+              {weather.forecasts.slice(0, 5).map((day) => (
+                <div className="weather-day-card" key={day.date}>
+                  <span>{day.date}</span>
+                  <strong>
+                    {day.lowC}~{day.highC}℃
+                  </strong>
+                  <span>
+                    {day.dayText ?? "未知"} / {day.nightText ?? "未知"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           <p className="hint">
             来源：{weather.metadata.sourceKind} · 预报置信度：
             {weather.metadata.confidence} ·{" "}
@@ -291,114 +361,130 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           天气暂不可用：{weatherError}
         </p>
       )}
-      <div className="signal-grid">
-        {places.map((p, i) => (
-          <article className="panel" key={p.id ?? i}>
-            <h2>{p.name}</h2>
-            <p>{p.address}</p>
-            <p>
-              {p.latitude}, {p.longitude}（百度坐标）
-            </p>
-            <button
-              disabled={
-                busy ||
-                selected.length >= 12 ||
-                selected.some(
-                  (s) =>
-                    s.latitude === p.latitude && s.longitude === p.longitude,
-                )
-              }
-              onClick={() =>
-                save([...selected, { ...p, address: p.address ?? "" }])
-              }
-            >
-              加入行程草稿
-            </button>
-          </article>
-        ))}
-      </div>
-      {updated && !places.length && <p>没有找到匹配地点，请换一个关键词。</p>}
-      <section className="panel">
-        <h2>已选地点 · {selected.length}/12</h2>
-        {selected.map((p, i) => (
-          <div className="cost-row" key={i}>
-            <span>
-              {p.name} · {p.address}
-            </span>
-            <button
-              disabled={busy}
-              onClick={() => save(selected.filter((_, j) => i !== j))}
-            >
-              移除
-            </button>
-          </div>
-        ))}
-        <p className="hint">
-          路线使用百度地图真实驾车、步行、骑行或公交结果。
-        </p>
-        <div className="form-grid">
-          <label>
-            路线方式
-            <select
-              value={routeMode}
-              onChange={(e) => setRouteMode(e.target.value)}
-            >
-              <option value="driving">驾车</option>
-              <option value="walking">步行</option>
-              <option value="riding">骑行</option>
-              <option value="transit">公共交通</option>
-            </select>
-          </label>
-        </div>
-        <button
-          className="primary"
-          disabled={busy || selected.length < 2}
-          onClick={() => void calculateRoute()}
-        >
-          {busy
-            ? "查询中…"
-            : `查询完整路线（${Math.max(0, selected.length - 1)}段）`}
-        </button>
-        {routes.length > 0 && (
-          <div className="feedback" role="status">
-            <strong>
-              完整路线 · {routes.length} 段 ·{" "}
-              {(
-                routes.reduce((sum, route) => sum + route.distanceMeters, 0) /
-                1000
-              ).toFixed(1)}{" "}
-              公里 ·{" "}
-              {routes.reduce(
-                (sum, route) => sum + route.durationMinutes,
-                0,
-              )}{" "}
-              分钟
-            </strong>
-            {routes.map((route, index) => (
-              <article key={`${route.id}-${index}`}>
-                <h3>
-                  {index + 1}. {route.fromName} → {route.toName}
-                </h3>
-                <p>
-                  {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
-                  {route.durationMinutes} 分钟
-                </p>
-                <p>{route.summary}</p>
+      <div className="bento-grid-12">
+        <div className="span-7">
+          <div className="signal-grid">
+            {places.map((p, i) => (
+              <article className="panel" key={p.id ?? i}>
+                <h2>{p.name}</h2>
+                <p>{p.address}</p>
                 <p className="hint">
-                  来源：{route.metadata.source} ·{" "}
-                  {dateTime(route.metadata.fetchedAt)}
-                  {route.cached ? " · 缓存结果" : ""}
+                  {p.latitude}, {p.longitude}（百度坐标）
                 </p>
+                <button
+                  disabled={
+                    busy ||
+                    selected.length >= 12 ||
+                    selected.some(
+                      (s) =>
+                        s.latitude === p.latitude && s.longitude === p.longitude,
+                    )
+                  }
+                  onClick={() =>
+                    save([...selected, { ...p, address: p.address ?? "" }])
+                  }
+                >
+                  加入行程草稿
+                </button>
               </article>
             ))}
           </div>
-        )}
-        {routeError && (
-          <p className="feedback error" role="alert">
-            {routeError}
+          {updated && !places.length && (
+            <section className="panel">
+              <p>没有找到匹配地点，请换一个关键词。</p>
+            </section>
+          )}
+        </div>
+        <section className="panel span-5">
+          <div className="section-title">
+            <h2 className="inline-icon-heading">
+              <IconRoute size={18} />
+              已选地点
+            </h2>
+            <span>{selected.length}/12</span>
+          </div>
+          {selected.map((p, i) => (
+            <div className="cost-row" key={i}>
+              <span>
+                {p.name} · {p.address}
+              </span>
+              <button
+                disabled={busy}
+                onClick={() => save(selected.filter((_, j) => i !== j))}
+              >
+                移除
+              </button>
+            </div>
+          ))}
+          <p className="hint">
+            路线使用百度地图真实驾车、步行、骑行或公交结果。
           </p>
-        )}
-      </section>
-    </main>
+          <div className="form-grid">
+            <label className="full">
+              路线方式
+              <select
+                value={routeMode}
+                onChange={(e) => setRouteMode(e.target.value)}
+              >
+                <option value="driving">驾车</option>
+                <option value="walking">步行</option>
+                <option value="riding">骑行</option>
+                <option value="transit">公共交通</option>
+              </select>
+            </label>
+          </div>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={busy || selected.length < 2}
+              onClick={() => void calculateRoute()}
+            >
+              {busy
+                ? "查询中…"
+                : `查询完整路线（${Math.max(0, selected.length - 1)}段）`}
+            </button>
+          </div>
+          {routes.length > 0 && (
+            <div className="feedback" role="status" style={{ marginTop: "1rem" }}>
+              <strong>
+                完整路线 · {routes.length} 段 ·{" "}
+                {(
+                  routes.reduce((sum, route) => sum + route.distanceMeters, 0) /
+                  1000
+                ).toFixed(1)}{" "}
+                公里 ·{" "}
+                {routes.reduce(
+                  (sum, route) => sum + route.durationMinutes,
+                  0,
+                )}{" "}
+                分钟
+              </strong>
+              {routes.map((route, index) => (
+                <article key={`${route.id}-${index}`}>
+                  <h3>
+                    {index + 1}. {route.fromName} → {route.toName}
+                  </h3>
+                  <p>
+                    {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
+                    {route.durationMinutes} 分钟
+                  </p>
+                  <p>{route.summary}</p>
+                  <p className="hint">
+                    来源：{route.metadata.source} ·{" "}
+                    {dateTime(route.metadata.fetchedAt)}
+                    {route.cached ? " · 缓存结果" : ""}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+          {routeError && (
+            <p className="feedback error" role="alert">
+              {routeError}
+            </p>
+          )}
+        </section>
+      </div>
+    </AppShell>
   );
 }

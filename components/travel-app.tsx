@@ -9,6 +9,24 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
+import { AppShell } from "@/components/app-shell";
+import {
+  IconCalendar,
+  IconCheck,
+  IconClock,
+  IconCompass,
+  IconCopy,
+  IconDownload,
+  IconFileText,
+  IconLayers,
+  IconLogOut,
+  IconPlus,
+  IconShield,
+  IconSparkles,
+  IconUsers,
+  IconWallet,
+  IconZap,
+} from "@/components/ui-icons";
 import {
   request,
   RequestError,
@@ -289,91 +307,129 @@ export function TravelApp({
     URL.revokeObjectURL(url);
   }
   const steps = [
-    { name: "填写需求", href: "/trips/new", v: "new" },
-    { name: "整理共识", href: `${root}/collaborate`, v: "collaborate" },
-    { name: "比较方案", href: `${root}/plans`, v: "plans" },
-    { name: "共享行程", href: `${root}/plan`, v: "plan" },
+    { name: "填写需求", href: "/trips/new", v: "new", icon: <IconPlus size={16} /> },
+    {
+      name: "整理共识",
+      href: `${root}/collaborate`,
+      v: "collaborate",
+      icon: <IconUsers size={16} />,
+    },
+    { name: "比较方案", href: `${root}/plans`, v: "plans", icon: <IconLayers size={16} /> },
+    { name: "共享行程", href: `${root}/plan`, v: "plan", icon: <IconCalendar size={16} /> },
   ];
+  const viewTitle = {
+    new: "把周末，留给一起出发的人。",
+    collaborate: "先理解彼此，再决定去哪。",
+    plans: "同一个周末，三种好选择。",
+    plan: "各有安排，一起出发。",
+    join: "加入这次周末计划。",
+    live: "计划有变化，我们一起调整。",
+  }[view];
+  const viewSubtitle =
+    view === "new"
+      ? "从几个简单的问题开始，把不同想法整理成共同期待。"
+      : "五人周末旅行 · 12 月 5—6 日 · 北京出发";
+
   return (
-    <div className="travel-shell">
-      <header className="travel-header">
-        <Link href="/" className="brand">
-          <span className="brand-mark">共</span>
-          <span>
-            周末共创<small>让每个人，都在计划里</small>
-          </span>
-        </Link>
-        <span className="demo-badge">演示空间 · 非实时数据</span>
-        <Link href="/trips/new" className="quiet">
-          新建旅行
-        </Link>
-      </header>
-      <main className="travel-main">
-        <div className="intro">
-          <div>
-            <p className="eyebrow">WEEKEND, TOGETHER</p>
-            <h1>
+    <AppShell
+      modeBadge="演示空间 · 非实时数据"
+      title={viewTitle}
+      subtitle={viewSubtitle}
+      navItems={steps.map((s, i) => ({
+        id: s.v,
+        label: s.name,
+        href: s.href,
+        icon: s.icon,
+        active: view === s.v,
+        stepIndex: i + 1,
+      }))}
+      secondaryItems={
+        view !== "new"
+          ? [
               {
-                {
-                  new: "把周末，留给一起出发的人。",
-                  collaborate: "先理解彼此，再决定去哪。",
-                  plans: "同一个周末，三种好选择。",
-                  plan: "各有安排，一起出发。",
-                  join: "加入这次周末计划。",
-                  live: "计划有变化，我们一起调整。",
-                }[view]
-              }
-            </h1>
-            <p className="muted">
-              {view === "new"
-                ? "从几个简单的问题开始，把不同想法整理成共同期待。"
-                : "五人周末旅行 · 12 月 5—6 日 · 北京出发"}
-            </p>
-          </div>
-        </div>
-        <nav className="steps" aria-label="旅行规划步骤">
-          {steps.map((s, i) => (
-            <Link
-              key={s.v}
-              href={s.href}
-              aria-current={view === s.v ? "step" : undefined}
-            >
-              <span>{i + 1}</span>
-              {s.name}
-            </Link>
-          ))}
-        </nav>
-        {view !== "new" && (
-          <section className="identity-bar">
-            <label>
-              演示身份{" "}
-              <select
-                value={identity ?? ""}
-                disabled={busy}
-                onChange={(e) => switchIdentity(e.target.value)}
-              >
-                <option value="">请选择成员</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="muted">
-              仅模拟成员视角，刷新后保留；不是正式登录。
-            </span>
+                id: "materials",
+                label: "群聊与截图导入",
+                href: `${root}/materials`,
+                icon: <IconFileText size={16} />,
+              },
+              {
+                id: "live",
+                label: "雨天现场演练",
+                href: `${root}/live`,
+                icon: <IconZap size={16} />,
+                active: view === "live",
+              },
+            ]
+          : undefined
+      }
+      sidebarFooter={
+        view !== "new" ? (
+          <>
+            <div className="identity-bar-meta">
+              <label>
+                演示身份{" "}
+                <select
+                  value={identity ?? ""}
+                  disabled={busy}
+                  onChange={(e) => switchIdentity(e.target.value)}
+                >
+                  <option value="">请选择成员</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="muted">
+                仅模拟成员视角，刷新后保留；不是正式登录。
+              </p>
+            </div>
             {identity && (
-              <button
-                className="link-button"
-                disabled={busy}
-                onClick={() => switchIdentity("")}
-              >
-                退出演示身份
-              </button>
+              <div className="identity-bar-actions">
+                <button
+                  disabled={busy}
+                  onClick={() => switchIdentity("")}
+                >
+                  <IconLogOut size={14} />
+                  退出演示身份
+                </button>
+              </div>
             )}
-          </section>
-        )}
+          </>
+        ) : (
+          <div className="identity-bar-meta">
+            <p className="muted">当前为五人协作演示场景，填写后可直接体验。</p>
+          </div>
+        )
+      }
+      headerActions={
+        <>
+          <Link href="/trips/new" className="button">
+            <IconPlus size={15} />
+            新建旅行
+          </Link>
+          {workspace && view === "collaborate" && (
+            <Link className="button primary" href={`${root}/plans`}>
+              比较旅行方案
+            </Link>
+          )}
+          {final && (view === "plan" || view === "live") && (
+            <>
+              <button onClick={() => setPersonal(!personal)}>
+                {personal ? "查看共享行程" : "只看我的行程"}
+              </button>
+              <button onClick={exportPlan}>
+                <IconDownload size={15} />
+                导出行程
+              </button>
+            </>
+          )}
+        </>
+      }
+      footerText="周末共创 · 让不同期待，走向同一段旅程。"
+      footerNote="比赛演示 · 不产生真实预订或支付"
+    >
         {error && (
           <section role="alert" className="feedback error">
             <strong>
@@ -417,10 +473,13 @@ export function TravelApp({
           </p>
         )}
         {view === "new" ? (
-          <div className="two-col">
-            <form className="panel" onSubmit={create}>
+          <div className="bento-grid-12">
+            <form className="panel span-7" onSubmit={create}>
               <div className="section-title">
-                <h2>这次想怎么出发？</h2>
+                <h2 className="inline-icon-heading">
+                  <IconCompass size={18} />
+                  这次想怎么出发？
+                </h2>
                 <span>约 1 分钟</span>
               </div>
               <p className="hint">
@@ -505,26 +564,30 @@ export function TravelApp({
                 <input type="checkbox" name="together" />
                 必须全程同行
               </label>
-              <button className="primary" disabled={busy}>
-                {busy ? "正在准备演示…" : "进入五人演示"}
-              </button>
+              <div className="actions">
+                <button className="primary" disabled={busy}>
+                  {busy ? "正在准备演示…" : "进入五人演示"}
+                </button>
+              </div>
             </form>
-            <aside className="panel story">
-              <p className="eyebrow">一个周末，五种期待</p>
-              <h2>
-                把分歧变成
-                <br />
-                可以一起走的路线。
-              </h2>
-              <p>
-                小张想控制预算，小李希望住得舒服。小王需要早回家，小李只能晚返程。
-              </p>
-              <ul>
-                <li>先保留每个人不能妥协的条件</li>
-                <li>共同活动，允许个人返程分支</li>
-                <li>每一笔费用都清楚归属</li>
-              </ul>
-              <div className="big-symbol">山 海 同 行</div>
+            <aside className="panel story span-5">
+              <div className="story-media" aria-hidden="true" />
+              <div className="story-body">
+                <h2>
+                  把分歧变成
+                  <br />
+                  可以一起走的路线。
+                </h2>
+                <p>
+                  小张想控制预算，小李希望住得舒服。小王需要早回家，小李只能晚返程。
+                </p>
+                <ul>
+                  <li>先保留每个人不能妥协的条件</li>
+                  <li>共同活动，允许个人返程分支</li>
+                  <li>每一笔费用都清楚归属</li>
+                </ul>
+                <div className="big-symbol">山 海 同 行</div>
+              </div>
             </aside>
           </div>
         ) : view === "join" ? (
@@ -590,34 +653,38 @@ export function TravelApp({
           <>
             {workspace && view === "collaborate" && (
               <>
-                <div className="workspace-grid">
-                  <section className="panel">
-                    <div className="section-title">
-                      <h2>我们的共识</h2>
-                      <span>{workspace.members.length} 位同行伙伴</span>
+                <div className="bento-summary-bar">
+                  <div className="avatars">
+                    {workspace.members.map((m) => (
+                      <span
+                        key={m.id}
+                        title={m.name}
+                        className={
+                          m.id === identity ? "avatar current" : "avatar"
+                        }
+                      >
+                        {m.name.slice(-1)}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="metric-chips">
+                    <div className="metric-chip">
+                      <IconCheck size={16} />
+                      <strong>{workspace.consensus.agreed.length}</strong>
+                      <span>已达成共识</span>
                     </div>
-                    <div className="avatars">
-                      {workspace.members.map((m) => (
-                        <span
-                          key={m.id}
-                          title={m.name}
-                          className={
-                            m.id === identity ? "avatar current" : "avatar"
-                          }
-                        >
-                          {m.name.slice(-1)}
-                        </span>
-                      ))}
+                    <div className="metric-chip">
+                      <IconShield size={16} />
+                      <strong>{workspace.consensus.conflicts.length}</strong>
+                      <span>待协调冲突</span>
                     </div>
-                    {workspace.consensus.agreed.length ? (
-                      <ul className="check-list">
-                        {workspace.consensus.agreed.map((s) => (
-                          <li key={s}>{s}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p>还没有达成共识。</p>
-                    )}
+                    <div className="metric-chip">
+                      <IconSparkles size={16} />
+                      <strong>{workspace.signals.length}</strong>
+                      <span>原始需求</span>
+                    </div>
+                  </div>
+                  <div className="actions" style={{ marginTop: 0 }}>
                     <button
                       onClick={() =>
                         void act(async () => {
@@ -631,11 +698,45 @@ export function TravelApp({
                         })
                       }
                     >
+                      <IconCopy size={15} />
                       复制演示邀请
                     </button>
+                    <Link className="button" href={`${root}/materials`}>
+                      导入群聊与截图
+                    </Link>
+                  </div>
+                </div>
+                <div className="bento-grid-12">
+                  <section className="panel span-5">
+                    <div className="section-title">
+                      <h2 className="inline-icon-heading">
+                        <IconCheck size={18} />
+                        我们的共识
+                      </h2>
+                      <span>{workspace.members.length} 位同行伙伴</span>
+                    </div>
+                    {workspace.consensus.agreed.length ? (
+                      <ul className="check-list">
+                        {workspace.consensus.agreed.map((s) => (
+                          <li key={s}>{s}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p>还没有达成共识。</p>
+                    )}
+                    <h3>仍需澄清</h3>
+                    {workspace.consensus.unknowns.map((u) => (
+                      <p key={u.id}>{u.question}</p>
+                    ))}
                   </section>
-                  <section className="panel">
-                    <h2>需要一起决定</h2>
+                  <section className="panel span-7">
+                    <div className="section-title">
+                      <h2 className="inline-icon-heading">
+                        <IconShield size={18} />
+                        需要一起决定
+                      </h2>
+                      <span>{workspace.consensus.conflicts.length} 项决策</span>
+                    </div>
                     {workspace.consensus.conflicts.map((c) => (
                       <article className={`conflict ${c.severity}`} key={c.id}>
                         <div className="section-title">
@@ -697,64 +798,61 @@ export function TravelApp({
                         )}
                       </article>
                     ))}
-                    <h3>仍需澄清</h3>
-                    {workspace.consensus.unknowns.map((u) => (
-                      <p key={u.id}>{u.question}</p>
-                    ))}
+                  </section>
+                  <section className="panel span-12">
+                    <div className="section-title">
+                      <h2 className="inline-icon-heading">
+                        <IconFileText size={18} />
+                        每个想法，都有出处
+                      </h2>
+                      <span>{workspace.signals.length} 条记录</span>
+                    </div>
+                    <div className="signal-grid">
+                      {workspace.signals.map((s) => (
+                        <article className="signal" key={s.id}>
+                          <div className="section-title">
+                            <strong>{memberName(s.memberId)}</strong>
+                            <span className="pill">
+                              {text(s.hardness)} · {text(s.status)}
+                            </span>
+                          </div>
+                          <p>{s.content}</p>
+                          <details>
+                            <summary>查看{s.source.label}</summary>
+                            <blockquote>
+                              {s.source.quote ?? "暂未提供原文"}
+                            </blockquote>
+                          </details>
+                          {s.memberId === identity && (
+                            <div className="actions">
+                              <button
+                                disabled={busy || s.status === "confirmed"}
+                                onClick={() => void patchSignal(s, "confirm")}
+                              >
+                                确认
+                              </button>
+                              <button
+                                disabled={busy}
+                                onClick={() => {
+                                  setEditing(s);
+                                  setDraft(s.content);
+                                }}
+                              >
+                                修改
+                              </button>
+                              <button
+                                disabled={busy || s.status === "rejected"}
+                                onClick={() => void patchSignal(s, "reject")}
+                              >
+                                理解有误
+                              </button>
+                            </div>
+                          )}
+                        </article>
+                      ))}
+                    </div>
                   </section>
                 </div>
-                <section className="panel">
-                  <div className="section-title">
-                    <h2>每个想法，都有出处</h2>
-                    <Link className="button" href={`${root}/materials`}>
-                      导入群聊与截图
-                    </Link>
-                  </div>
-                  <div className="signal-grid">
-                    {workspace.signals.map((s) => (
-                      <article className="signal" key={s.id}>
-                        <div className="section-title">
-                          <strong>{memberName(s.memberId)}</strong>
-                          <span className="pill">
-                            {text(s.hardness)} · {text(s.status)}
-                          </span>
-                        </div>
-                        <p>{s.content}</p>
-                        <details>
-                          <summary>查看{s.source.label}</summary>
-                          <blockquote>
-                            {s.source.quote ?? "暂未提供原文"}
-                          </blockquote>
-                        </details>
-                        {s.memberId === identity && (
-                          <div className="actions">
-                            <button
-                              disabled={busy || s.status === "confirmed"}
-                              onClick={() => void patchSignal(s, "confirm")}
-                            >
-                              确认
-                            </button>
-                            <button
-                              disabled={busy}
-                              onClick={() => {
-                                setEditing(s);
-                                setDraft(s.content);
-                              }}
-                            >
-                              修改
-                            </button>
-                            <button
-                              disabled={busy || s.status === "rejected"}
-                              onClick={() => void patchSignal(s, "reject")}
-                            >
-                              理解有误
-                            </button>
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                </section>
                 <div className="page-bottom">
                   <span>分歧可以保留，选择需要知情。</span>
                   <Link className="button primary" href={`${root}/plans`}>
@@ -766,55 +864,90 @@ export function TravelApp({
             {plans && view === "plans" && (
               <>
                 <div className="plans-grid">
-                  {plans.plans.map((p) => (
-                    <article className={`panel plan-card ${p.type}`} key={p.id}>
-                      <span className="eyebrow">{p.title}</span>
-                      <h2>{p.destination}</h2>
-                      <p className="muted">{p.summary}</p>
-                      <p className="price">
-                        {money(p.estimatedTotalCostCents)}
-                        <small>团队预计总费用</small>
-                      </p>
-                      <p>{p.durationText}</p>
-                      <span className="pill">
-                        {text(p.hardConstraintStatus)}
-                      </span>
-                      <ul className="check-list">
-                        {p.highlights.map((h) => (
-                          <li key={h}>{h}</li>
-                        ))}
-                      </ul>
-                      <h3>需要的取舍</h3>
-                      {p.tradeoffs.map((h) => (
-                        <p key={h}>{h}</p>
-                      ))}
-                      <h3>个人费用 · 演示估价</h3>
-                      {p.memberCosts.map((c) => (
-                        <div className="cost-row" key={c.memberId}>
-                          <span>{memberName(c.memberId)}</span>
-                          <strong>{money(c.estimatedCostCents)}</strong>
-                          <small>{text(c.budgetStatus)}</small>
+                  {plans.plans.map((p) => {
+                    const maxMemberCost = Math.max(
+                      1,
+                      ...p.memberCosts.map((c) => c.estimatedCostCents),
+                    );
+                    return (
+                      <article className={`panel plan-card ${p.type}`} key={p.id}>
+                        <div className="plan-card-head">
+                          <span className="plan-tier">
+                            {p.type === "safe"
+                              ? `${p.title} · 推荐共识`
+                              : p.title}
+                          </span>
+                          <h2>{p.destination}</h2>
+                          <p className="price">
+                            {money(p.estimatedTotalCostCents)}
+                            <small>团队预计总费用</small>
+                          </p>
+                          <p className="plan-meta">{p.durationText}</p>
                         </div>
-                      ))}
-                      <details>
-                        <summary>风险和待确认事项</summary>
-                        {[...p.risks, ...p.unknowns].map((h) => (
-                          <p key={h}>{h}</p>
-                        ))}
-                      </details>
-                      <button
-                        className="primary"
-                        disabled={
-                          busy ||
-                          !organizer ||
-                          p.hardConstraintStatus === "failed"
-                        }
-                        onClick={() => setPublication(p.id)}
-                      >
-                        {organizer ? "选择并发布此方案" : "由发起人发布"}
-                      </button>
-                    </article>
-                  ))}
+                        <div className="plan-card-body">
+                          <p className="muted">{p.summary}</p>
+                          <span className="pill">
+                            {text(p.hardConstraintStatus)}
+                          </span>
+                          <ul className="check-list">
+                            {p.highlights.map((h) => (
+                              <li key={h}>{h}</li>
+                            ))}
+                          </ul>
+                          <h3>需要的取舍</h3>
+                          {p.tradeoffs.map((h) => (
+                            <p key={h}>{h}</p>
+                          ))}
+                          <h3>个人费用 · 演示估价</h3>
+                          {p.memberCosts.map((c) => {
+                            const widthPct = Math.max(
+                              12,
+                              Math.round(
+                                (c.estimatedCostCents / maxMemberCost) * 100,
+                              ),
+                            );
+                            return (
+                              <div className="cost-bar-row" key={c.memberId}>
+                                <div className="cost-bar-meta">
+                                  <span>{memberName(c.memberId)}</span>
+                                  <small>{text(c.budgetStatus)}</small>
+                                  <strong>{money(c.estimatedCostCents)}</strong>
+                                </div>
+                                <div className="cost-bar-track">
+                                  <div
+                                    className={
+                                      c.budgetStatus === "at_risk" ||
+                                      c.budgetStatus === "over"
+                                        ? "cost-bar-fill at-risk"
+                                        : "cost-bar-fill"
+                                    }
+                                    style={{ width: `${widthPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <details>
+                            <summary>风险和待确认事项</summary>
+                            {[...p.risks, ...p.unknowns].map((h) => (
+                              <p key={h}>{h}</p>
+                            ))}
+                          </details>
+                          <button
+                            className="primary"
+                            disabled={
+                              busy ||
+                              !organizer ||
+                              p.hardConstraintStatus === "failed"
+                            }
+                            onClick={() => setPublication(p.id)}
+                          >
+                            {organizer ? "选择并发布此方案" : "由发起人发布"}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
                 <p className="hint">
                   全部价格、班次和风险为演示数据，不代表真实库存或报价。硬约束由服务端检查；需要分批返程的方案须先由相关成员确认。
@@ -830,7 +963,7 @@ export function TravelApp({
               <>
                 <div className="final-overview panel">
                   <div>
-                    <span className="eyebrow">已发布 · v{final.version}</span>
+                    <span className="version-tag">已发布 · v{final.version}</span>
                     <h2>{final.title}</h2>
                     <p>北京时间 · 共同行程与个人分支</p>
                   </div>
@@ -850,13 +983,17 @@ export function TravelApp({
                     </Link>
                   </div>
                 </div>
-                <div className="two-col">
-                  <section className="panel">
-                    <h2>
-                      {personal
-                        ? `${memberName(identity)}的行程`
-                        : "共享时间轴"}
-                    </h2>
+                <div className="bento-grid-12">
+                  <section className="panel span-8">
+                    <div className="section-title">
+                      <h2 className="inline-icon-heading">
+                        <IconClock size={18} />
+                        {personal
+                          ? `${memberName(identity)}的行程`
+                          : "共享时间轴"}
+                      </h2>
+                      <span>按时间排列 · 含个人分支</span>
+                    </div>
                     <div className="timeline">
                       {[
                         ...final.sharedSegments
@@ -903,8 +1040,11 @@ export function TravelApp({
                         s.participantIds.includes(identity),
                       ) && <p className="muted">当前成员没有独立返程分支。</p>}
                   </section>
-                  <aside className="panel">
-                    <h2>此刻需要处理</h2>
+                  <aside className="panel span-4">
+                    <h2 className="inline-icon-heading">
+                      <IconWallet size={18} />
+                      此刻需要处理
+                    </h2>
                     {final.tasks.map((t) => (
                       <article className="task" key={t.id}>
                         <h3>{t.title}</h3>
@@ -1128,11 +1268,6 @@ export function TravelApp({
             </section>
           </div>
         )}
-      </main>
-      <footer className="travel-footer">
-        周末共创 · 让不同期待，走向同一段旅程。
-        <span>比赛演示 · 不产生真实预订或支付</span>
-      </footer>
-    </div>
+    </AppShell>
   );
 }

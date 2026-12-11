@@ -271,37 +271,43 @@ export function FinalDraftEditor({
             </button>
           </div>
         ))}
-        <button
-          disabled={busy || branches.length >= 40}
-          onClick={() => {
-            onDirty();
-            const participant = memberIds[0];
-            const slot = defaultBranchWindow(participant);
-            setBranchHint(
-              slot.fits
-                ? ""
-                : "共同行程已占满到旅行结束，新分支会与共同时间重叠：请先把最后一段共同行程的结束时间提前，再调整分支时间。",
-            );
-            setBranches((old) => [
-              ...old,
-              {
-                id: createClientId(),
-                kind: "return_transport",
-                title: "待核对的个人返程",
-                participantIds: [participant],
-                startAt: slot.startAt,
-                endAt: slot.endAt,
-                detail: "用户安排草稿，请核对实际交通和成员确认",
-                status: "planned",
-              },
-            ]);
-          }}
-        >
-          添加个人返程分支
-        </button>
-        <button className="primary" disabled={busy} onClick={() => void save()}>
-          {busy ? "正在校验…" : "保存草稿并重新校验"}
-        </button>
+        <div className="actions">
+          <button
+            disabled={busy || branches.length >= 40}
+            onClick={() => {
+              onDirty();
+              const participant = memberIds[0];
+              const slot = defaultBranchWindow(participant);
+              setBranchHint(
+                slot.fits
+                  ? ""
+                  : "共同行程已占满到旅行结束，新分支会与共同时间重叠：请先把最后一段共同行程的结束时间提前，再调整分支时间。",
+              );
+              setBranches((old) => [
+                ...old,
+                {
+                  id: createClientId(),
+                  kind: "return_transport",
+                  title: "待核对的个人返程",
+                  participantIds: [participant],
+                  startAt: slot.startAt,
+                  endAt: slot.endAt,
+                  detail: "用户安排草稿，请核对实际交通和成员确认",
+                  status: "planned",
+                },
+              ]);
+            }}
+          >
+            添加个人返程分支
+          </button>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => void save()}
+          >
+            {busy ? "正在校验…" : "保存草稿并重新校验"}
+          </button>
+        </div>
         {branchHint && (
           <div className="actions">
             <p className="hint">{branchHint}</p>

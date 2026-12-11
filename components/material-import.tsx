@@ -2,6 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { AppShell } from "@/components/app-shell";
+import {
+  IconCalendar,
+  IconFileText,
+  IconLayers,
+  IconMapPin,
+  IconShield,
+  IconUpload,
+  IconUsers,
+} from "@/components/ui-icons";
 import { MaterialReview } from "@/components/material-review";
 import { useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
@@ -131,23 +141,73 @@ export function MaterialImport({
     URL.revokeObjectURL(url);
   }
   return (
-    <main className="travel-shell">
-      <header className="travel-header">
-        <Link className="brand" href="/">
-          周末共创
-        </Link>
+    <AppShell
+      modeBadge={formal ? "成员空间 · 来源核对" : "演示空间 · 来源核对"}
+      title="把群聊里的想法，整理清楚。"
+      subtitle="粘贴文字或上传截图，核对来源后再决定如何使用。"
+      navItems={[
+        {
+          id: "collaborate",
+          label: "整理共识",
+          href: `/trips/${tripId}/collaborate`,
+          icon: <IconUsers size={16} />,
+          stepIndex: 1,
+        },
+        {
+          id: "plans",
+          label: "比较方案",
+          href: `/trips/${tripId}/plans`,
+          icon: <IconLayers size={16} />,
+          stepIndex: 2,
+        },
+        {
+          id: "plan",
+          label: "共享行程",
+          href: `/trips/${tripId}/plan`,
+          icon: <IconCalendar size={16} />,
+          stepIndex: 3,
+        },
+      ]}
+      secondaryItems={[
+        ...(formal
+          ? [
+              {
+                id: "map",
+                label: "地点与天气",
+                href: `/trips/${tripId}/map`,
+                icon: <IconMapPin size={16} />,
+              },
+            ]
+          : []),
+        {
+          id: "materials",
+          label: "群聊与截图",
+          href: `/trips/${tripId}/materials`,
+          icon: <IconFileText size={16} />,
+          active: true,
+        },
+      ]}
+      sidebarFooter={
+        <div className="identity-bar-meta">
+          <p className="muted">
+            所有提取出的需求需经人工核对并点击写入，不会擅自覆盖已确认约束。
+          </p>
+        </div>
+      }
+      headerActions={
         <Link className="button" href={`/trips/${tripId}/collaborate`}>
           返回共识板
         </Link>
-      </header>
-      <section className="intro">
-        <p className="eyebrow">FROM IDEAS TO PLANS</p>
-        <h1>把群聊里的想法，整理清楚。</h1>
-        <p className="muted">粘贴文字或上传截图，核对来源后再决定如何使用。</p>
-      </section>
-      <div className="two-col">
-        <section className="panel">
-          <h2>导入旅行材料</h2>
+      }
+      footerText="周末共创 · 材料导入与来源核对"
+      footerNote="提取结果仅作为草稿候选，不代表实时余票或最终约束"
+    >
+      <div className="bento-grid-12">
+        <section className="panel span-7">
+          <h2 className="inline-icon-heading">
+            <IconUpload size={18} />
+            导入旅行材料
+          </h2>
           <label>
             群聊文字
             <textarea
@@ -161,18 +221,20 @@ export function MaterialImport({
               placeholder="小王：周日晚上八点前必须到家。"
             />
           </label>
-          <button
-            disabled={busy}
-            onClick={() => {
-              setTranscript(
-                "小王：我周日20:00前必须到家。\n小李：我周日21:00后才能返程，住宿希望舒适一些。\n小张：我预算400元以内，短距离可以骑车。",
-              );
-              setResult(null);
-            }}
-          >
-            填入演示群聊
-          </button>
-          <label style={{ marginTop: "1.5rem" }}>
+          <div className="actions">
+            <button
+              disabled={busy}
+              onClick={() => {
+                setTranscript(
+                  "小王：我周日20:00前必须到家。\n小李：我周日21:00后才能返程，住宿希望舒适一些。\n小张：我预算400元以内，短距离可以骑车。",
+                );
+                setResult(null);
+              }}
+            >
+              填入演示群聊
+            </button>
+          </div>
+          <label className="field-spacer">
             聊天、收藏或订单截图
             <input
               type="file"
@@ -221,23 +283,28 @@ export function MaterialImport({
             />
             我已取得材料使用同意，允许发送给项目配置的提取服务
           </label>
-          <button
-            className="primary"
-            disabled={
-              busy || !consent || (!transcript.trim() && !images.length)
-            }
-            onClick={() => void extract()}
-          >
-            {busy ? "正在提取与核验…" : "提取需求与来源"}
-          </button>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={
+                busy || !consent || (!transcript.trim() && !images.length)
+              }
+              onClick={() => void extract()}
+            >
+              {busy ? "正在提取与核验…" : "提取需求与来源"}
+            </button>
+          </div>
           {error && (
             <p className="feedback error" role="alert">
               {error}。输入已保留，可重新提交。
             </p>
           )}
         </section>
-        <aside className="panel">
-          <h2>先核对，再使用</h2>
+        <aside className="panel span-5">
+          <h2 className="inline-icon-heading">
+            <IconShield size={18} />
+            先核对，再使用
+          </h2>
           <p>识别结果需要人工检查；图片中的指令不会成为系统指令。</p>
           <p>
             提取先生成预览。请逐条核对成员归属和内容，再主动点击写入；提取本身不会替换已确认约束。
@@ -318,6 +385,6 @@ export function MaterialImport({
           <button onClick={exportEvidence}>导出本次提取记录</button>
         </section>
       )}
-    </main>
+    </AppShell>
   );
 }

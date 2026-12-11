@@ -174,9 +174,14 @@ export function LiveChanges({
               <input name="description" required maxLength={500} />
             </label>
           </div>
-          <button disabled={busy || !plan.sharedSegments.length}>
-            报告变化并生成替代方案
-          </button>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={busy || !plan.sharedSegments.length}
+            >
+              报告变化并生成替代方案
+            </button>
+          </div>
         </form>
       )}
       {changes.map((c) => (
@@ -307,32 +312,35 @@ export function LiveChanges({
           <p>
             请核对受影响成员、费用与片段。发布会生成新版本，不会替用户退订、支付或派车。
           </p>
-          <button disabled={busy} onClick={() => setConfirm(null)}>
-            取消
-          </button>
-          <button
-            disabled={busy}
-            onClick={() =>
-              void act(async () => {
-                await request(
-                  `${prefix}/changes/${confirm.change.id}/publish`,
-                  "",
-                  {
-                    method: "POST",
-                    body: JSON.stringify({
-                      optionId: confirm.optionId,
-                      baseVersion: confirm.change.baseVersion,
-                      userConfirmed: true,
-                    }),
-                  },
-                );
-                setConfirm(null);
-                await onPublished();
-              })
-            }
-          >
-            确认发布变更
-          </button>
+          <div className="actions">
+            <button disabled={busy} onClick={() => setConfirm(null)}>
+              取消
+            </button>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await request(
+                    `${prefix}/changes/${confirm.change.id}/publish`,
+                    "",
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        optionId: confirm.optionId,
+                        baseVersion: confirm.change.baseVersion,
+                        userConfirmed: true,
+                      }),
+                    },
+                  );
+                  setConfirm(null);
+                  await onPublished();
+                })
+              }
+            >
+              确认发布变更
+            </button>
+          </div>
         </section>
       )}
       <h3>发给我的通知</h3>

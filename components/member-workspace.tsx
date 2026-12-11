@@ -1,6 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { AppShell } from "@/components/app-shell";
+import {
+  IconCalendar,
+  IconCheck,
+  IconClock,
+  IconCompass,
+  IconCopy,
+  IconFileText,
+  IconLayers,
+  IconLogOut,
+  IconMapPin,
+  IconPlus,
+  IconRefresh,
+  IconShield,
+  IconSparkles,
+  IconUsers,
+  IconWallet,
+  IconZap,
+} from "@/components/ui-icons";
 import { CostLedger } from "@/components/cost-ledger";
 import { LiveChanges } from "@/components/live-changes";
 import { FinalDraftEditor } from "@/components/final-draft-editor";
@@ -564,53 +583,127 @@ export function MemberWorkspace({
     });
   }
 
+  const pageTitle =
+    view === "new"
+      ? "一起出发，从一个想法开始。"
+      : view === "join"
+        ? "加入这段共同的旅程。"
+        : (workspace?.trip.title ?? "旅行协作空间");
+  const pageSubtitle = workspace
+    ? `${workspace.trip.origin}出发 · ${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`
+    : "使用成员会话保存旅行进度，邀请链接只用于加入。";
+  const navItems =
+    view === "new" || view === "join"
+      ? [
+          {
+            id: "new",
+            label: view === "join" ? "加入旅行" : "创建旅行",
+            href: "/trips/new",
+            icon: <IconPlus size={16} />,
+            active: true,
+            stepIndex: 1,
+          },
+        ]
+      : [
+          {
+            id: "collaborate",
+            label: "整理共识",
+            href: `${root}/collaborate`,
+            icon: <IconUsers size={16} />,
+            active: view === "collaborate",
+            stepIndex: 1,
+          },
+          {
+            id: "plans",
+            label: "比较方案",
+            href: `${root}/plans`,
+            icon: <IconLayers size={16} />,
+            active: view === "plans",
+            stepIndex: 2,
+          },
+          {
+            id: "plan",
+            label: "共享行程",
+            href: `${root}/plan`,
+            icon: <IconCalendar size={16} />,
+            active: view === "plan",
+            stepIndex: 3,
+          },
+        ];
+
   return (
-    <div className="travel-shell">
-      <header className="travel-header">
-        <Link className="brand" href="/">
-          周末共创<small>共同计划，保留各自的节奏</small>
-        </Link>
-        <span className="demo-badge">成员空间 · 报价以数据来源为准</span>
-        <Link className="button" href="/trips/new">
-          新建旅行
-        </Link>
-      </header>
-      <main className="travel-main">
-        <section className="intro">
-          <p className="eyebrow">WEEKEND, TOGETHER</p>
-          <h1>
-            {view === "new"
-              ? "一起出发，从一个想法开始。"
-              : view === "join"
-                ? "加入这段共同的旅程。"
-                : (workspace?.trip.title ?? "旅行协作空间")}
-          </h1>
-          <p className="muted">
-            {workspace
-              ? `${workspace.trip.origin}出发 · ${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`
-              : "使用成员会话保存旅行进度，邀请链接只用于加入。"}
-          </p>
-        </section>
-        {member && (
-          <section className="identity-bar">
-            <strong>
-              当前成员：{member.name} · {organizer ? "发起人" : "普通成员"}
-            </strong>
-            <button disabled={busy} onClick={() => void logout()}>
-              退出成员身份
+    <AppShell
+      modeBadge="成员空间 · 报价以数据来源为准"
+      title={pageTitle}
+      subtitle={pageSubtitle}
+      navItems={navItems}
+      secondaryItems={
+        view !== "new" && view !== "join"
+          ? [
+              {
+                id: "map",
+                label: "地点与天气",
+                href: `${root}/map`,
+                icon: <IconMapPin size={16} />,
+              },
+              {
+                id: "materials",
+                label: "群聊与截图",
+                href: `${root}/materials`,
+                icon: <IconFileText size={16} />,
+              },
+              {
+                id: "live",
+                label: "行中变化与通知",
+                href: `${root}/live`,
+                icon: <IconZap size={16} />,
+                active: view === "live",
+              },
+            ]
+          : undefined
+      }
+      sidebarFooter={
+        member ? (
+          <>
+            <div className="identity-bar-meta">
+              <strong>
+                当前成员：{member.name} · {organizer ? "发起人" : "普通成员"}
+              </strong>
+              <p className="muted">成员会话已连接，刷新保留当前身份。</p>
+            </div>
+            <div className="identity-bar-actions">
+              <button disabled={busy} onClick={() => void load()}>
+                <IconRefresh size={14} />
+                同步最新状态
+              </button>
+              <button disabled={busy} onClick={() => void logout()}>
+                <IconLogOut size={14} />
+                退出成员身份
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="identity-bar-meta">
+            <p className="muted">通过邀请链接加入后将绑定个人成员会话。</p>
+          </div>
+        )
+      }
+      headerActions={
+        <>
+          <Link className="button" href="/trips/new">
+            <IconPlus size={15} />
+            新建旅行
+          </Link>
+          {final && (view === "plan" || view === "live") && (
+            <button onClick={() => setMine(!mine)}>
+              {mine ? "查看共享行程" : "只看我的行程"}
             </button>
-            <button disabled={busy} onClick={() => void load()}>
-              同步最新状态
-            </button>
-          </section>
-        )}
-        {view !== "new" && view !== "join" && (
-          <nav className="steps">
-            <Link href={`${root}/collaborate`}>整理共识</Link>
-            <Link href={`${root}/plans`}>比较方案</Link>
-            <Link href={`${root}/plan`}>共享行程</Link>
-          </nav>
-        )}
+          )}
+        </>
+      }
+      footerText="周末共创 · 成员空间"
+      footerNote="报价按来源标注，发布行程不会产生真实订单。"
+    >
         {error && (
           <section className="feedback error" role="alert">
             <h2>
@@ -661,69 +754,98 @@ export function MemberWorkspace({
           </p>
         )}
         {view === "new" ? (
-          <form className="panel narrow" onSubmit={create}>
-            <h2>创建旅行</h2>
-            <div className="form-grid">
-              <label className="full">
-                旅行名称
-                <input
-                  name="title"
-                  required
-                  maxLength={80}
-                  placeholder="朋友周末游"
-                />
-              </label>
-              <label>
-                出发地
-                <input name="origin" required defaultValue="北京" />
-              </label>
-              <label>
-                目的地偏好
-                <input name="destination" placeholder="不确定也可以" />
-              </label>
-              <label>
-                出发时间（北京时间）
-                <input type="datetime-local" name="start" required />
-              </label>
-              <label>
-                返程上限（北京时间）
-                <input type="datetime-local" name="end" required />
-              </label>
-              <label>
-                人数
-                <input
-                  type="number"
-                  name="count"
-                  min={1}
-                  max={50}
-                  defaultValue={5}
-                  required
-                />
-              </label>
-              <label>
-                你的昵称
-                <input name="name" maxLength={20} required />
-              </label>
-              <label>
-                个人预算（元，仅本人可见）
-                <input name="budget" type="number" min={0} step="0.01" />
-              </label>
-              <label>
-                共同偏好
-                <input name="preferences" placeholder="看海、拍照" />
-              </label>
-              <label className="full">
-                本人不可妥协的要求
-                <input
-                  name="constraint"
-                  placeholder="例如：周日20点前必须到家"
-                />
-              </label>
-            </div>
-            <button className="primary" disabled={busy}>
-              {busy ? "正在创建…" : "创建旅行并进入共识板"}
-            </button>
-          </form>
+          <div className="bento-grid-12">
+            <form className="panel span-7" onSubmit={create}>
+              <div className="section-title">
+                <h2 className="inline-icon-heading">
+                  <IconCompass size={18} />
+                  创建旅行
+                </h2>
+                <span>真实协作空间</span>
+              </div>
+              <div className="form-grid">
+                <label className="full">
+                  旅行名称
+                  <input
+                    name="title"
+                    required
+                    maxLength={80}
+                    placeholder="朋友周末游"
+                  />
+                </label>
+                <label>
+                  出发地
+                  <input name="origin" required defaultValue="北京" />
+                </label>
+                <label>
+                  目的地偏好
+                  <input name="destination" placeholder="不确定也可以" />
+                </label>
+                <label>
+                  出发时间（北京时间）
+                  <input type="datetime-local" name="start" required />
+                </label>
+                <label>
+                  返程上限（北京时间）
+                  <input type="datetime-local" name="end" required />
+                </label>
+                <label>
+                  人数
+                  <input
+                    type="number"
+                    name="count"
+                    min={1}
+                    max={50}
+                    defaultValue={5}
+                    required
+                  />
+                </label>
+                <label>
+                  你的昵称
+                  <input name="name" maxLength={20} required />
+                </label>
+                <label>
+                  个人预算（元，仅本人可见）
+                  <input name="budget" type="number" min={0} step="0.01" />
+                </label>
+                <label>
+                  共同偏好
+                  <input name="preferences" placeholder="看海、拍照" />
+                </label>
+                <label className="full">
+                  本人不可妥协的要求
+                  <input
+                    name="constraint"
+                    placeholder="例如：周日20点前必须到家"
+                  />
+                </label>
+              </div>
+              <div className="actions">
+                <button className="primary" disabled={busy}>
+                  {busy ? "正在创建…" : "创建旅行并进入共识板"}
+                </button>
+              </div>
+            </form>
+            <aside className="panel story span-5">
+              <div className="story-media" aria-hidden="true" />
+              <div className="story-body">
+                <h2>
+                  把群聊期待，
+                  <br />
+                  整理成一起出发的路线。
+                </h2>
+                <p>
+                  先保留每个人的时间和预算底线，再邀请同伴加入确认各自想法。
+                </p>
+                <ul>
+                  <li>个人预算与硬约束仅本人可修改</li>
+                  <li>支持共同行程与不同返程时间分支</li>
+                  <li>真实报价来源标注，不自动产生预订</li>
+                </ul>
+                <div className="big-symbol">山 海 同 行</div>
+              </div>
+            </aside>
+          </div>
         ) : loading ? (
           <section className="panel loading" role="status">
             正在核对成员身份与最新状态…
@@ -764,31 +886,37 @@ export function MemberWorkspace({
         ) : (
           <>
             {workspace && (
-              <section className="panel">
-                <div className="section-title">
-                  <h2>
+              <section className="bento-summary-bar">
+                <div>
+                  <strong>
                     {workspace.sharedState.currentVersion
                       ? `当前发布版本 v${workspace.sharedState.currentVersion}`
                       : "尚未发布"}
-                  </h2>
-                  <span>{workspace.members.length} 位成员</span>
+                  </strong>
+                  <p className="hint" style={{ padding: 0, margin: "0.2rem 0 0" }}>
+                    {workspace.sharedState.publishedByMemberId
+                      ? `发布人：${name(workspace.sharedState.publishedByMemberId)}`
+                      : "待发起人发布方案"}
+                    {workspace.sharedState.publishedAt
+                      ? ` · ${dateTime(workspace.sharedState.publishedAt)}`
+                      : ""}
+                    {" · "}最后更新：{dateTime(workspace.sharedState.lastUpdatedAt)}
+                  </p>
                 </div>
-                <p>
-                  {workspace.sharedState.publishedByMemberId
-                    ? `发布人：${name(workspace.sharedState.publishedByMemberId)}`
-                    : "待发起人发布方案"}
-                  {workspace.sharedState.publishedAt
-                    ? ` · ${dateTime(workspace.sharedState.publishedAt)}`
-                    : ""}
-                </p>
-                <p className="muted">
-                  最后更新：{dateTime(workspace.sharedState.lastUpdatedAt)} ·
-                  待确认成员：
-                  {names(workspace.sharedState.pendingConflictMemberIds) ||
-                    "无"}{" "}
-                  · 未解阻塞冲突：
-                  {workspace.sharedState.unresolvedBlockingConflictIds.length}
-                </p>
+                <div className="metric-chips">
+                  <div className="metric-chip">
+                    <IconUsers size={15} />
+                    <strong>{workspace.members.length}</strong>
+                    <span>成员</span>
+                  </div>
+                  <div className="metric-chip">
+                    <IconShield size={15} />
+                    <strong>
+                      {workspace.sharedState.unresolvedBlockingConflictIds.length}
+                    </strong>
+                    <span>未解阻塞冲突</span>
+                  </div>
+                </div>
                 {organizer && (
                   <button
                     disabled={busy}
@@ -817,6 +945,7 @@ export function MemberWorkspace({
                       })
                     }
                   >
+                    <IconCopy size={15} />
                     获取并复制邀请链接
                   </button>
                 )}
@@ -833,110 +962,76 @@ export function MemberWorkspace({
               </section>
             )}
             {workspace && view === "collaborate" && (
-              <>
-                <section className="panel">
-                  <h2>我们的共识</h2>
-                  <Link className="button" href={`${root}/map`}>
-                    搜索地点与选择行程草稿
-                  </Link>
-                  {workspace.consensus.agreed.map((v) => (
-                    <p key={v}>✓ {v}</p>
-                  ))}
+              <div className="bento-grid-12">
+                <section className="panel span-5">
+                  <div className="section-title">
+                    <h2 className="inline-icon-heading">
+                      <IconCheck size={18} />
+                      我们的共识
+                    </h2>
+                    <span>{workspace.members.length} 位同行伙伴</span>
+                  </div>
+                  <div className="avatars" style={{ marginBottom: "1rem" }}>
+                    {workspace.members.map((m) => (
+                      <span
+                        key={m.id}
+                        title={m.name}
+                        className={
+                          m.id === member.memberId ? "avatar current" : "avatar"
+                        }
+                      >
+                        {m.name.slice(-1)}
+                      </span>
+                    ))}
+                  </div>
+                  {workspace.consensus.agreed.length ? (
+                    <ul className="check-list">
+                      {workspace.consensus.agreed.map((v) => (
+                        <li key={v}>{v}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="muted">还没有达成共识。</p>
+                  )}
                   <h3>待澄清</h3>
                   {workspace.consensus.unknowns.length ? (
                     workspace.consensus.unknowns.map((v) => (
                       <p key={v.id}>{v.question}</p>
                     ))
                   ) : (
-                    <p>暂无待澄清事项。</p>
+                    <p className="muted">暂无待澄清事项。</p>
                   )}
-                  <Link className="button" href={`${root}/materials`}>
-                    导入群聊与截图
-                  </Link>
+                  <div className="actions">
+                    <Link className="button" href={`${root}/map`}>
+                      搜索地点与选择行程草稿
+                    </Link>
+                    <Link className="button" href={`${root}/materials`}>
+                      导入群聊与截图
+                    </Link>
+                  </div>
                   <p className="hint">
                     提取结果需要成员逐条确认后写入此共识板。
                   </p>
                 </section>
-                <section className="panel">
-                  <h2>补充我的约束</h2>
-                  <p className="hint">
-                    新成员加入后默认没有自己的约束。可在这里直接添加；保存后只归属当前成员，并立即重新计算共识与冲突。
-                  </p>
-                  <form onSubmit={(event) => void addOwnConstraint(event)}>
-                    <label>
-                      我的要求
-                      <textarea
-                        value={newConstraint}
-                        disabled={busy}
-                        maxLength={1000}
-                        required
-                        placeholder="例如：周日20:00前必须到家"
-                        onChange={(event) =>
-                          setNewConstraint(event.target.value)
-                        }
-                      />
-                    </label>
-                    <label>
-                      约束强度
-                      <select
-                        value={newConstraintHardness}
-                        disabled={busy}
-                        onChange={(event) =>
-                          setNewConstraintHardness(
-                            event.target.value as ConstraintHardness,
-                          )
-                        }
-                      >
-                        <option value="hard">硬约束</option>
-                        <option value="soft">偏好</option>
-                        <option value="unknown">待澄清</option>
-                      </select>
-                    </label>
-                    <button
-                      className="primary"
-                      disabled={busy || !newConstraint.trim()}
-                    >
-                      {busy ? "正在保存…" : "添加本人约束"}
-                    </button>
-                  </form>
-                </section>
-                <section className="panel">
-                  <h2>我的预算上限</h2>
-                  <p className="hint">
-                    仅本人可修改，其他成员和发起人不可见也不可代改。若最终行程因超出预算无法发布，可在这里调整后重新生成预览。
-                    {myBudgetCents === undefined
-                      ? ""
-                      : myBudgetCents === null
-                        ? " 当前：未设置上限"
-                        : ` 当前：${money(myBudgetCents)}`}
-                  </p>
-                  <form onSubmit={(event) => void updateOwnBudget(event)}>
-                    <label>
-                      预算上限（元，留空表示不设上限）
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={budgetDraft}
-                        disabled={busy}
-                        onChange={(event) => setBudgetDraft(event.target.value)}
-                      />
-                    </label>
-                    <button className="primary" disabled={busy}>
-                      {busy ? "正在保存…" : "保存我的预算"}
-                    </button>
-                  </form>
-                </section>
-                <section className="panel">
-                  <h2>冲突与确认</h2>
-                  {!workspace.consensus.conflicts.length && <p>暂无冲突。</p>}
+                <section className="panel span-7">
+                  <div className="section-title">
+                    <h2 className="inline-icon-heading">
+                      <IconShield size={18} />
+                      冲突与确认
+                    </h2>
+                    <span>{workspace.consensus.conflicts.length} 项待协调</span>
+                  </div>
+                  {!workspace.consensus.conflicts.length && (
+                    <p className="muted">暂无冲突。</p>
+                  )}
                   {workspace.consensus.conflicts.map((c) => (
-                    <article className="conflict" key={c.id}>
-                      <h3>
-                        {c.title} · {c.resolutionStatus}
-                      </h3>
+                    <article className={`conflict ${c.severity}`} key={c.id}>
+                      <div className="section-title">
+                        <h3>{c.title}</h3>
+                        <span className="pill">{c.resolutionStatus}</span>
+                      </div>
                       <p>{c.description}</p>
-                      <p>
+                      <p className="muted">
                         已确认：{names(c.confirmedByMemberIds) || "暂无"}
                         ；已拒绝：{names(c.declinedByMemberIds) || "暂无"}
                       </p>
@@ -972,105 +1067,194 @@ export function MemberWorkspace({
                     </article>
                   ))}
                 </section>
-                <section className="panel">
-                  <h2>成员需求与来源</h2>
+                <section className="panel span-7">
+                  <h2>补充我的约束</h2>
+                  <p className="hint">
+                    新成员加入后默认没有自己的约束。可在这里直接添加；保存后只归属当前成员，并立即重新计算共识与冲突。
+                  </p>
+                  <form onSubmit={(event) => void addOwnConstraint(event)}>
+                    <label>
+                      我的要求
+                      <textarea
+                        value={newConstraint}
+                        disabled={busy}
+                        maxLength={1000}
+                        required
+                        placeholder="例如：周日20:00前必须到家"
+                        onChange={(event) =>
+                          setNewConstraint(event.target.value)
+                        }
+                      />
+                    </label>
+                    <label className="field-spacer">
+                      约束强度
+                      <select
+                        value={newConstraintHardness}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setNewConstraintHardness(
+                            event.target.value as ConstraintHardness,
+                          )
+                        }
+                      >
+                        <option value="hard">硬约束</option>
+                        <option value="soft">偏好</option>
+                        <option value="unknown">待澄清</option>
+                      </select>
+                    </label>
+                    <div className="actions">
+                      <button
+                        className="primary"
+                        disabled={busy || !newConstraint.trim()}
+                      >
+                        {busy ? "正在保存…" : "添加本人约束"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+                <section className="panel span-5">
+                  <h2 className="inline-icon-heading">
+                    <IconWallet size={18} />
+                    我的预算上限
+                  </h2>
+                  <p className="hint">
+                    仅本人可修改，其他成员和发起人不可见也不可代改。若最终行程因超出预算无法发布，可在这里调整后重新生成预览。
+                    {myBudgetCents === undefined
+                      ? ""
+                      : myBudgetCents === null
+                        ? " 当前：未设置上限"
+                        : ` 当前：${money(myBudgetCents)}`}
+                  </p>
+                  <form onSubmit={(event) => void updateOwnBudget(event)}>
+                    <label>
+                      预算上限（元，留空表示不设上限）
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={budgetDraft}
+                        disabled={busy}
+                        onChange={(event) => setBudgetDraft(event.target.value)}
+                      />
+                    </label>
+                    <div className="actions">
+                      <button className="primary" disabled={busy}>
+                        {busy ? "正在保存…" : "保存我的预算"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+                <section className="panel span-12">
+                  <div className="section-title">
+                    <h2 className="inline-icon-heading">
+                      <IconSparkles size={18} />
+                      成员需求与来源
+                    </h2>
+                    <span>{workspace.signals.length} 条记录</span>
+                  </div>
                   {!workspace.signals.length && (
                     <p>暂未录入需求，可先从材料导入页核对提取结果。</p>
                   )}
-                  {workspace.signals.map((s) => (
-                    <article className="signal" key={s.id}>
-                      <h3>
-                        {name(s.memberId)} ·{" "}
-                        {s.hardness === "hard" ? "硬约束" : "偏好"} · {s.status}
-                      </h3>
-                      <p>{s.content}</p>
-                      <details>
-                        <summary>查看来源</summary>
-                        <blockquote>
-                          {s.source.quote ?? s.source.label}
-                        </blockquote>
-                      </details>
-                      {s.memberId === member.memberId && (
-                        <div className="actions">
-                          <button
-                            disabled={busy}
-                            onClick={() => void updateSignal(s, "confirm")}
-                          >
-                            确认
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() => {
-                              setEditing(s);
-                              setDraft(s.content);
-                              setEditingHardness(s.hardness);
+                  <div className="signal-grid">
+                    {workspace.signals.map((s) => (
+                      <article className="signal" key={s.id}>
+                        <div className="section-title">
+                          <strong>{name(s.memberId)}</strong>
+                          <span className="pill">
+                            {s.hardness === "hard" ? "硬约束" : "偏好"} · {s.status}
+                          </span>
+                        </div>
+                        <p>{s.content}</p>
+                        <details>
+                          <summary>查看来源</summary>
+                          <blockquote>
+                            {s.source.quote ?? s.source.label}
+                          </blockquote>
+                        </details>
+                        {s.memberId === member.memberId && (
+                          <div className="actions">
+                            <button
+                              disabled={busy}
+                              onClick={() => void updateSignal(s, "confirm")}
+                            >
+                              确认
+                            </button>
+                            <button
+                              disabled={busy}
+                              onClick={() => {
+                                setEditing(s);
+                                setDraft(s.content);
+                                setEditingHardness(s.hardness);
+                              }}
+                            >
+                              修改
+                            </button>
+                            <button
+                              disabled={busy}
+                              onClick={() => void updateSignal(s, "reject")}
+                            >
+                              理解有误
+                            </button>
+                          </div>
+                        )}
+                        {s.memberId !== member.memberId && (
+                          <p className="hint">
+                            该约束属于 {name(s.memberId)}
+                            ，只能由本人登录后修改；其他成员和发起人都不能代改。
+                          </p>
+                        )}
+                        {editing?.id === s.id && (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void updateSignal(s, "edit");
                             }}
                           >
-                            修改
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() => void updateSignal(s, "reject")}
-                          >
-                            理解有误
-                          </button>
-                        </div>
-                      )}
-                      {s.memberId !== member.memberId && (
-                        <p className="hint">
-                          该约束属于 {name(s.memberId)}
-                          ，只能由本人登录后修改；其他成员和发起人都不能代改。
-                        </p>
-                      )}
-                      {editing?.id === s.id && (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void updateSignal(s, "edit");
-                          }}
-                        >
-                          <label>
-                            纠正内容
-                            <textarea
-                              value={draft}
-                              onChange={(e) => setDraft(e.target.value)}
-                              required
-                              maxLength={1000}
-                            />
-                          </label>
-                          <label>
-                            约束强度
-                            <select
-                              value={editingHardness}
-                              disabled={busy}
-                              onChange={(event) =>
-                                setEditingHardness(
-                                  event.target
-                                    .value as ConstraintHardness,
-                                )
-                              }
-                            >
-                              <option value="hard">硬约束</option>
-                              <option value="soft">偏好</option>
-                              <option value="unknown">待澄清</option>
-                            </select>
-                          </label>
-                          <button disabled={busy || !draft.trim()}>
-                            保存修改
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setEditing(null)}
-                          >
-                            取消
-                          </button>
-                        </form>
-                      )}
-                    </article>
-                  ))}
+                            <label>
+                              纠正内容
+                              <textarea
+                                value={draft}
+                                onChange={(e) => setDraft(e.target.value)}
+                                required
+                                maxLength={1000}
+                              />
+                            </label>
+                            <label className="field-spacer">
+                              约束强度
+                              <select
+                                value={editingHardness}
+                                disabled={busy}
+                                onChange={(event) =>
+                                  setEditingHardness(
+                                    event.target
+                                      .value as ConstraintHardness,
+                                  )
+                                }
+                              >
+                                <option value="hard">硬约束</option>
+                                <option value="soft">偏好</option>
+                                <option value="unknown">待澄清</option>
+                              </select>
+                            </label>
+                            <div className="actions">
+                              <button className="primary" disabled={busy || !draft.trim()}>
+                                保存修改
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setEditing(null)}
+                              >
+                                取消
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </article>
+                    ))}
+                  </div>
                 </section>
-              </>
+              </div>
             )}
             {view === "plans" && plans && (
               <>
@@ -1129,67 +1313,103 @@ export function MemberWorkspace({
                   </section>
                 )}
                 <div className="plans-grid">
-                  {plans.plans.map((p) => (
-                    <article className="panel plan-card" key={p.id}>
-                      <span className="eyebrow">候选方案 · {p.title}</span>
-                      <h2>{p.destination}</h2>
-                      <p>{p.summary}</p>
-                      <p className="price">
-                        {money(p.estimatedTotalCostCents)}
-                      </p>
-                      <p>
-                        报价来源：{p.dataConfidence} · {p.durationText}
-                      </p>
-                      {p.tradeoffs.map((v) => (
-                        <p key={v}>{v}</p>
-                      ))}
-                      {p.memberCosts.map((c) => (
-                        <div className="cost-row" key={c.memberId}>
-                          <span>{name(c.memberId)}</span>
-                          <strong>{money(c.estimatedCostCents)}</strong>
+                  {plans.plans.map((p) => {
+                    const maxMemberCost = Math.max(
+                      1,
+                      ...p.memberCosts.map((c) => c.estimatedCostCents),
+                    );
+                    return (
+                      <article className={`panel plan-card ${p.type}`} key={p.id}>
+                        <div className="plan-card-head">
+                          <span className="plan-tier">
+                            {p.type === "safe"
+                              ? `候选方案 · ${p.title} · 推荐共识`
+                              : `候选方案 · ${p.title}`}
+                          </span>
+                          <h2>{p.destination}</h2>
+                          <p className="price">
+                            {money(p.estimatedTotalCostCents)}
+                            <small>团队预计总费用</small>
+                          </p>
+                          <p className="plan-meta">
+                            报价来源：{p.dataConfidence} · {p.durationText}
+                          </p>
                         </div>
-                      ))}
-                      <details>
-                        <summary>风险与未知项</summary>
-                        {[...p.risks, ...p.unknowns].map((v) => (
-                          <p key={v}>{v}</p>
-                        ))}
-                      </details>
-                      <button
-                        className="primary"
-                        disabled={
-                          busy ||
-                          !organizer ||
-                          p.hardConstraintStatus === "failed"
-                        }
-                        onClick={() =>
-                          void act(async () => {
-                            const version =
-                              workspace!.sharedState.currentVersion;
-                            const selectedPlaces =
-                              parseSelectedPlacesDraft(tripId);
-                            const r = await api<FinalPreviewData>(
-                              `${prefix}/plans/${p.id}/finalize`,
-                              {
-                                method: "POST",
-                                body: JSON.stringify({
-                                  baseVersion: version,
-                                  selectedPlaces,
-                                }),
-                              },
+                        <div className="plan-card-body">
+                          <p className="muted">{p.summary}</p>
+                          {p.tradeoffs.map((v) => (
+                            <p key={v}>{v}</p>
+                          ))}
+                          {p.memberCosts.map((c) => {
+                            const widthPct = Math.max(
+                              12,
+                              Math.round(
+                                (c.estimatedCostCents / maxMemberCost) * 100,
+                              ),
                             );
-                            const nextSelected = { id: p.id, version };
-                            setFinalPreview(r);
-                            setPreviewDirty(false);
-                            setSelected(nextSelected);
-                            savePreviewDraft(tripId, nextSelected, r);
-                          })
-                        }
-                      >
-                        生成最终行程预览
-                      </button>
-                    </article>
-                  ))}
+                            return (
+                              <div className="cost-bar-row" key={c.memberId}>
+                                <div className="cost-bar-meta">
+                                  <span>{name(c.memberId)}</span>
+                                  <strong>{money(c.estimatedCostCents)}</strong>
+                                </div>
+                                <div className="cost-bar-track">
+                                  <div
+                                    className={
+                                      c.budgetStatus === "at_risk" ||
+                                      c.budgetStatus === "over"
+                                        ? "cost-bar-fill at-risk"
+                                        : "cost-bar-fill"
+                                    }
+                                    style={{ width: `${widthPct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                          <details>
+                            <summary>风险与未知项</summary>
+                            {[...p.risks, ...p.unknowns].map((v) => (
+                              <p key={v}>{v}</p>
+                            ))}
+                          </details>
+                          <button
+                            className="primary"
+                            disabled={
+                              busy ||
+                              !organizer ||
+                              p.hardConstraintStatus === "failed"
+                            }
+                            onClick={() =>
+                              void act(async () => {
+                                const version =
+                                  workspace!.sharedState.currentVersion;
+                                const selectedPlaces =
+                                  parseSelectedPlacesDraft(tripId);
+                                const r = await api<FinalPreviewData>(
+                                  `${prefix}/plans/${p.id}/finalize`,
+                                  {
+                                    method: "POST",
+                                    body: JSON.stringify({
+                                      baseVersion: version,
+                                      selectedPlaces,
+                                    }),
+                                  },
+                                );
+                                const nextSelected = { id: p.id, version };
+                                setFinalPreview(r);
+                                setPreviewDirty(false);
+                                setSelected(nextSelected);
+                                savePreviewDraft(tripId, nextSelected, r);
+                              })
+                            }
+                          >
+                            生成最终行程预览
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
                 {!plans.plans.length && (
                   <section className="panel">
@@ -1325,43 +1545,98 @@ export function MemberWorkspace({
             )}
             {final && (view === "plan" || view === "live") && (
               <>
-                <section className="panel">
-                  <h2>
-                    {final.title} · 当前版本 v{final.version}
-                  </h2>
-                  <p className="price">
-                    {money(final.totals.teamTotalCents)}
-                    <small>团队预计费用 · 各费用来源见明细</small>
-                  </p>
-                  <button onClick={() => setMine(!mine)}>
-                    {mine ? "查看共享行程" : "只看我的行程"}
-                  </button>
-                  <div className="timeline">
-                    {[
-                      ...final.sharedSegments.map((s) => ({
-                        ...s,
-                        detail: s.location,
-                      })),
-                      ...final.branches,
-                    ]
-                      .filter(
-                        (s) =>
-                          !mine || s.participantIds.includes(member.memberId),
-                      )
-                      .sort((a, b) => a.startAt.localeCompare(b.startAt))
-                      .map((s) => (
-                        <article className="timeline-item" key={s.id}>
-                          <time>
-                            {dateTime(s.startAt)} — {dateTime(s.endAt)}
-                          </time>
-                          <h3>{s.title}</h3>
-                          <p>
-                            {s.detail} · {names(s.participantIds)}
-                          </p>
-                        </article>
-                      ))}
+                <div className="final-overview panel">
+                  <div>
+                    <span className="version-tag">当前版本 · v{final.version}</span>
+                    <h2>{final.title}</h2>
+                    <p>北京时间 · 共同行程与个人分支</p>
                   </div>
-                </section>
+                  <div>
+                    <p className="price">
+                      {money(final.totals.teamTotalCents)}
+                      <small>团队预计费用 · 各费用来源见明细</small>
+                    </p>
+                  </div>
+                  <div className="actions">
+                    <button onClick={() => setMine(!mine)}>
+                      {mine ? "查看共享行程" : "只看我的行程"}
+                    </button>
+                    <Link className="button" href={`${root}/live`}>
+                      行中变化与我的通知
+                    </Link>
+                  </div>
+                </div>
+                <div className="bento-grid-12">
+                  <section className="panel span-8">
+                    <div className="section-title">
+                      <h2 className="inline-icon-heading">
+                        <IconClock size={18} />
+                        {mine ? `${member.name}的行程` : "共享时间轴"}
+                      </h2>
+                      <span>共同主线与个人分支</span>
+                    </div>
+                    <div className="timeline">
+                      {[
+                        ...final.sharedSegments.map((s) => ({
+                          ...s,
+                          detail: s.location,
+                          branch: false,
+                        })),
+                        ...final.branches.map((s) => ({ ...s, branch: true })),
+                      ]
+                        .filter(
+                          (s) =>
+                            !mine || s.participantIds.includes(member.memberId),
+                        )
+                        .sort((a, b) => a.startAt.localeCompare(b.startAt))
+                        .map((s) => (
+                          <article
+                            className={
+                              s.branch
+                                ? "timeline-item branch-item"
+                                : "timeline-item"
+                            }
+                            key={s.id}
+                          >
+                            <time>
+                              {dateTime(s.startAt)} — {dateTime(s.endAt)}
+                            </time>
+                            <h3>{s.title}</h3>
+                            <p>
+                              {s.detail} · {names(s.participantIds)}
+                            </p>
+                          </article>
+                        ))}
+                    </div>
+                  </section>
+                  <aside className="panel span-4">
+                    <h2 className="inline-icon-heading">
+                      <IconWallet size={18} />
+                      任务、风险与分摊
+                    </h2>
+                    <h3>成员预计费用</h3>
+                    {final.totals.memberTotals
+                      .filter((c) => !mine || c.memberId === member.memberId)
+                      .map((c) => (
+                        <div className="cost-row" key={c.memberId}>
+                          <span>{name(c.memberId)}</span>
+                          <strong>{money(c.costCents)}</strong>
+                        </div>
+                      ))}
+                    <h3>待办任务</h3>
+                    {final.tasks.map((t) => (
+                      <p key={t.id}>
+                        {t.title} · {name(t.ownerMemberId)} · {dateTime(t.dueAt)}
+                      </p>
+                    ))}
+                    <h3>风险提醒</h3>
+                    {final.risks.map((r) => (
+                      <p key={r.id}>
+                        {r.title}：{r.description}
+                      </p>
+                    ))}
+                  </aside>
+                </div>
                 <section className="panel">
                   <h2>费用明细</h2>
                   {final.costItems
@@ -1387,14 +1662,6 @@ export function MemberWorkspace({
                         <strong>{money(c.amountCents)}</strong>
                       </div>
                     ))}
-                  <h3>成员预计费用</h3>
-                  {final.totals.memberTotals
-                    .filter((c) => !mine || c.memberId === member.memberId)
-                    .map((c) => (
-                      <p key={c.memberId}>
-                        {name(c.memberId)}：{money(c.costCents)}
-                      </p>
-                    ))}
                 </section>
                 {view === "plan" && workspace && (
                   <CostLedger
@@ -1404,19 +1671,6 @@ export function MemberWorkspace({
                     mine={mine}
                   />
                 )}
-                <section className="panel">
-                  <h2>任务与风险</h2>
-                  {final.tasks.map((t) => (
-                    <p key={t.id}>
-                      {t.title} · {name(t.ownerMemberId)} · {dateTime(t.dueAt)}
-                    </p>
-                  ))}
-                  {final.risks.map((r) => (
-                    <p key={r.id}>
-                      {r.title}：{r.description}
-                    </p>
-                  ))}
-                </section>
                 <section className="panel">
                   <h2>核价与预订入口</h2>
                   <p className="hint">
@@ -1478,11 +1732,6 @@ export function MemberWorkspace({
             )}
           </>
         )}
-      </main>
-      <footer className="travel-footer">
-        周末共创 · 成员空间
-        <span>报价按来源标注，发布行程不会产生真实订单。</span>
-      </footer>
-    </div>
+      </AppShell>
   );
 }
