@@ -439,6 +439,29 @@ export async function publishDatabasePlan(params: {
       );
     }
 
+    const attachedTransport = await tx.userTransportEvidence.findMany({
+      where: {
+        tripId: params.tripId,
+        planId: plan.id,
+        selectionStatus: "organizer_selected",
+      },
+      select: {
+        id: true,
+        dataConfidence: true,
+      },
+    });
+    if (
+      attachedTransport.some(
+        (item) => item.dataConfidence !== "user_confirmed_screenshot",
+      )
+    ) {
+      throw new MockServiceError(
+        409,
+        "UNRESOLVED_TRANSPORT_EVIDENCE",
+        "待发布交通仍包含未确认截图",
+      );
+    }
+
     const version = trip.currentVersion + 1;
 
     // Publish the reviewed estimates to the ledger in the same transaction as the version.

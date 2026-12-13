@@ -10,8 +10,17 @@ import {
   IconRoute,
   IconUsers,
 } from "@/components/ui-icons";
-import { useEffect, useState, type FormEvent } from "react";
-import { dateTime, identityKey, request } from "@/lib/web-client";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  dateTime,
+  identityKey,
+  LONG_REQUEST_TIMEOUT_MS,
+  request,
+} from "@/lib/web-client";
+import type {
+  MemberSession,
+  TripWorkspaceV04,
+} from "@/types/trip";
 type Place = {
   name: string;
   address: string | null;
@@ -59,6 +68,15 @@ type DisplayRoute = RouteResult & {
   cached: boolean;
   metadata: { source: string; fetchedAt: string };
 };
+type DestinationRecommendation = {
+  city: string;
+  region: string;
+  theme: string;
+  whyFit: string;
+  estimatedTotalPerPersonCents: number;
+  distanceKm: number | null;
+  withinBudget: boolean | null;
+};
 export const placeDraftKey = (tripId: string) => `weekend:places:${tripId}`;
 const regionDraftKey = (tripId: string) => `weekend:places-region:${tripId}`;
 /** 多段路线查询并发上限，避免触发地图 QPS / 分钟配额限制。 */
@@ -94,7 +112,16 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [routes, setRoutes] = useState<
       Array<DisplayRoute & { fromName: string; toName: string }>
     >([]),
-    [routeError, setRouteError] = useState("");
+    [routeError, setRouteError] = useState(""),
+    [recommendationBusy, setRecommendationBusy] = useState(false),
+    [recommendationError, setRecommendationError] = useState(""),
+    [recommendationSummary, setRecommendationSummary] = useState(""),
+    [recommendations, setRecommendations] = useState<
+      DestinationRecommendation[]
+    >([]),
+    [recommendationNotice, setRecommendationNotice] = useState("");
+  const recommendationFormRef = useRef<HTMLFormElement | null>(null);
+  const queryInputRef = useRef<HTMLInputElement | null>(null);
   // 演示旅行需要携带演示身份头；正式旅行由 Cookie 识别，此值为空。
   const actor = () => {
     try {
@@ -117,9 +144,14 @@ export function MapPlaces({ tripId }: { tripId: string }) {
   }, [tripId]);
   async function search(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy) return;
     const f = new FormData(e.currentTarget);
-    const nextRegion = String(f.get("region") ?? "").trim();
+    await runSearch(
+      String(f.get("region") ?? "").trim(),
+      String(f.get("query") ?? "").trim(),
+    );
+  }
+  async function runSearch(nextRegion: string, nextQuery: string) {
+    if (busy) return;
     setBusy(true);
     setError("");
     setWeatherError("");
@@ -129,7 +161,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           places: Place[];
           metadata: { fetchedAt: string };
         }>(
-          `/api/maps/places?tripId=${encodeURIComponent(tripId)}&query=${encodeURIComponent(String(f.get("query")))}&region=${encodeURIComponent(nextRegion)}`,
+          `/api/maps/places?tripId=${encodeURIComponent(tripId)}&query=${encodeURIComponent(nextQuery)}&region=${encodeURIComponent(nextRegion)}`,
           actor(),
         );
         setPlaces(r.places.map((p) => ({ ...p, city: nextRegion })));
@@ -221,6 +253,92 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       setBusy(false);
     }
   }
+  async function recommendCities() {
+    if (recommendationBusy) return;
+    setRecommendationBusy(true);
+    setRecommendationError("");
+    setRecommendationSummary("");
+    setRecommendationNotice("");
+    try {
+      const session = await request<{ member: MemberSession }>(
+        `/api/session?tripId=${encodeURIComponent(tripId)}`,
+        actor(),
+      );
+      const workspace = await request<TripWorkspaceV04>(
+        `/api/trips/${encodeURIComponent(tripId)}/workspace`,
+        actor(),
+      );
+      let budgetCents: number | undefined;
+      try {
+        const ledger = await request<{
+          memberBudgets: Array<{
+            memberId: string;
+            maxBudgetCents: number | null;
+          }>;
+        }>(
+          `/api/trips/${encodeURIComponent(tripId)}/costs`,
+          actor(),
+        );
+        budgetCents =
+          ledger.memberBudgets.find(
+            (item) => item.memberId === session.member.memberId,
+          )?.maxBudgetCents ?? undefined;
+      } catch {
+        budgetCents = undefined;
+      }
+      const result = await request<{
+        summary: string;
+        destinations: DestinationRecommendation[];
+      }>("/api/destination-recommendations", "", {
+        method: "POST",
+        timeoutMs: LONG_REQUEST_TIMEOUT_MS.plans,
+        body: JSON.stringify({
+          origin: workspace.trip.origin,
+          startAt: workspace.trip.startAt,
+          endAt: workspace.trip.endAt,
+          expectedMemberCount: workspace.trip.expectedMemberCount,
+          ...(budgetCents !== undefined
+            ? { perPersonBudgetCents: budgetCents }
+            : {}),
+          preferences: workspace.consensus.agreed,
+          hardConstraint: workspace.signals
+            .filter(
+              (signal) =>
+                signal.status === "confirmed" &&
+                signal.kind === "hard_constraint",
+            )
+            .map((signal) => signal.content)
+            .join("；"),
+        }),
+      });
+      setRecommendations(result.destinations);
+      setRecommendationSummary(result.summary);
+    } catch (recommendationFailure) {
+      setRecommendationError(
+        (recommendationFailure as Error).message,
+      );
+    } finally {
+      setRecommendationBusy(false);
+    }
+  }
+  function selectRecommendedCity(city: string) {
+    setRegion(city);
+    sessionStorage.setItem(regionDraftKey(tripId), city);
+    if (queryInputRef.current && !queryInputRef.current.value.trim()) {
+      queryInputRef.current.value = "景点";
+    }
+    setRecommendationNotice(
+      `已选择${city}，可直接搜索景点，也可以修改地点关键词。`,
+    );
+    requestAnimationFrame(() => {
+      recommendationFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+      queryInputRef.current?.focus();
+    });
+    void runSearch(city, "景点");
+  }
   function save(next: Place[]) {
     setSelected(next);
     sessionStorage.setItem(placeDraftKey(tripId), JSON.stringify(next));
@@ -267,6 +385,12 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           href: `/trips/${tripId}/materials`,
           icon: <IconFileText size={16} />,
         },
+        {
+          id: "transport",
+          label: "交通截图",
+          href: `/trips/${tripId}/transport`,
+          icon: <IconRoute size={16} />,
+        },
       ]}
       sidebarFooter={
         <div className="identity-bar-meta">
@@ -283,7 +407,11 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       footerText="周末共创 · 地点与路线参考"
       footerNote="地点与路线信息不代表门票或交通余票库存"
     >
-      <form className="panel" onSubmit={search}>
+      <form
+        ref={recommendationFormRef}
+        className="panel"
+        onSubmit={search}
+      >
         <div className="form-grid">
           <label>
             城市 / 地区
@@ -297,7 +425,12 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           </label>
           <label>
             地点关键词
-            <input required name="query" placeholder="博物馆 / 酒店 / 景点" />
+            <input
+              ref={queryInputRef}
+              required
+              name="query"
+              placeholder="博物馆 / 酒店 / 景点"
+            />
           </label>
         </div>
         <div className="actions">
@@ -305,7 +438,68 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             <IconMapPin size={15} />
             {busy ? "搜索中…" : "搜索地点"}
           </button>
+          <button
+            type="button"
+            disabled={recommendationBusy || busy}
+            onClick={() => void recommendCities()}
+          >
+            {recommendationBusy
+              ? "正在分析预算与距离…"
+              : "目的地没想好，推荐城市"}
+          </button>
         </div>
+        {recommendationError && (
+          <p className="feedback error" role="alert">
+            {recommendationError}
+          </p>
+        )}
+        {recommendationNotice && (
+          <p className="feedback" role="status">
+            {recommendationNotice}
+          </p>
+        )}
+        {recommendations.length > 0 && (
+          <div className="signal-grid">
+            {recommendations.map((item) => (
+              <article className="signal" key={`${item.city}-${item.region}`}>
+                <div className="section-title">
+                  <h3>
+                    {item.city} · {item.theme}
+                  </h3>
+                  <span className="pill">
+                    {item.withinBudget === null
+                      ? "预算待填写"
+                      : item.withinBudget
+                        ? "预算内"
+                        : "可能超预算"}
+                  </span>
+                </div>
+                <p>{item.whyFit}</p>
+                <p className="hint">
+                  参考总费用 ¥
+                  {(item.estimatedTotalPerPersonCents / 100).toFixed(0)}
+                  /人
+                  {item.distanceKm === null
+                    ? ""
+                    : ` · 距出发地约 ${item.distanceKm} 公里（直线）`}
+                </p>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => selectRecommendedCity(item.city)}
+                >
+                  用 {item.city} 搜索景点
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+        {recommendationSummary && (
+          <p className="hint">
+            {recommendationSummary}
+            。费用为 AI 估算，距离为百度坐标之间的直线距离。
+          </p>
+        )}
       </form>
       {error && (
         <p className="feedback error" role="alert">

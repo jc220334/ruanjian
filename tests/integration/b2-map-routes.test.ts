@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST as mapRoutesRoute } from "@/app/api/maps/routes/route";
-import { resetMapAccessStateForTests } from "@/lib/maps/map-access";
+import {
+  consumeMapQuota,
+  resetMapAccessStateForTests,
+} from "@/lib/maps/map-access";
 
 const origin = { latitude: 36.068902, longitude: 120.39097 };
 const destination = { latitude: 36.062, longitude: 120.384 };
@@ -57,8 +60,9 @@ function routeResponse() {
 beforeEach(() => {
   vi.stubEnv("TRIP_DATA_MODE", "mock");
   vi.stubEnv("MAP_RATE_LIMIT_PER_MINUTE", "20");
-  vi.stubEnv("MAP_DAILY_QUOTA", "200");
-  vi.stubEnv("MAP_ROUTE_CACHE_TTL_SECONDS", "300");
+  vi.stubEnv("MAP_DAILY_QUOTA", "80");
+  vi.stubEnv("MAP_PROVIDER_DAILY_QUOTA", "80");
+  vi.stubEnv("MAP_ROUTE_CACHE_TTL_SECONDS", "900");
   resetMapAccessStateForTests();
 });
 
@@ -141,6 +145,31 @@ describe("B2-05 authenticated map routes", () => {
     expect(exhausted.status).toBe(429);
     expect(exhaustedPayload.error.code).toBe(
       "MAP_DAILY_QUOTA_EXHAUSTED",
+    );
+  });
+
+  it("enforces the shared provider daily quota across members", async () => {
+    vi.stubEnv("MAP_DAILY_QUOTA", "80");
+    vi.stubEnv("MAP_PROVIDER_DAILY_QUOTA", "1");
+    const now = new Date("2026-12-13T10:00:00+08:00");
+
+    await consumeMapQuota({
+      tripId: "demo-five-person",
+      memberId: "member-a",
+      now,
+    });
+
+    await expect(
+      consumeMapQuota({
+        tripId: "demo-five-person",
+        memberId: "member-b",
+        now,
+      }),
+    ).rejects.toThrowError(
+      expect.objectContaining({
+        code: "MAP_DAILY_QUOTA_EXHAUSTED",
+        status: 429,
+      }),
     );
   });
 

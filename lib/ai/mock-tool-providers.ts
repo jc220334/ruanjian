@@ -52,9 +52,10 @@ export function createMockToolHandlers(
       const args = GetWeatherInputSchema.parse(rawArgs);
       if (options.liveWeather) {
         try {
-          const districtId = resolveBaiduWeatherDistrictId(
+          const resolution = await resolveBaiduWeatherDistrictId(
             args.destination,
           );
+          const districtId = resolution.districtId;
           if (!districtId) {
             throw new Error("目的地没有可用的百度天气行政区编码");
           }

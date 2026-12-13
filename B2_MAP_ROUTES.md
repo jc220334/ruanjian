@@ -88,13 +88,18 @@ GET /api/maps/geocode?tripId=...&address=五四广场&city=青岛市
 
 ```env
 MAP_RATE_LIMIT_PER_MINUTE=20
-MAP_DAILY_QUOTA=200
-MAP_ROUTE_CACHE_TTL_SECONDS=300
+MAP_DAILY_QUOTA=80
+MAP_PROVIDER_DAILY_QUOTA=80
+MAP_ROUTE_CACHE_TTL_SECONDS=900
+MAP_STALE_CACHE_TTL_SECONDS=86400
 ```
 
 - 每个旅行成员单独计算分钟限流和每日额度；
+- 所有成员共享百度账号级每日总额度，默认80次；
 - 相同路线的缓存命中不消耗新的供应商额度；
 - 缓存键包含旅行、模式、坐标和城市；
+- 路线结果默认缓存15分钟，减少重复查询；
+- 额度耗尽时允许复用24小时内的过期缓存并明确标注；
 - 运行期状态保存在进程内，重启后重置；
 - 多实例部署时应把计数和缓存迁移到Redis或数据库。
 

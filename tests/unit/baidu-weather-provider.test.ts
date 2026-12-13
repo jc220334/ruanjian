@@ -1,12 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   fetchBaiduWeather,
+  resetBaiduWeatherDistrictCacheForTests,
   resolveBaiduWeatherDistrictId,
   WeatherProviderError,
 } from "@/lib/providers";
 
 describe("Baidu weather provider", () => {
+  beforeEach(() => {
+    resetBaiduWeatherDistrictCacheForTests();
+  });
+
   it("normalizes current weather, forecasts, hourly data, and alerts", async () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
@@ -93,10 +98,67 @@ describe("Baidu weather provider", () => {
     expect(JSON.stringify(result)).not.toContain("test-server-key");
   });
 
-  it("resolves common destinations and reports provider quota errors", async () => {
-    expect(resolveBaiduWeatherDistrictId("青岛市")).toBe("370200");
-    expect(resolveBaiduWeatherDistrictId("北京市")).toBe("110100");
-    expect(resolveBaiduWeatherDistrictId("不存在的地方")).toBeNull();
+  it("uses static destinations and resolves other locations through geocoding", async () => {
+    const staticResult = await resolveBaiduWeatherDistrictId("青岛市");
+    expect(staticResult).toMatchObject({
+      districtId: "370200",
+      providerCalls: 0,
+      cached: true,
+    });
+
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            location: { lat: 37.513, lng: 122.12 },
+            level: "城市",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            formatted_address: "山东省威海市环翠区",
+            addressComponent: {
+              province: "山东省",
+              city: "威海市",
+              district: "环翠区",
+              adcode: "371002",
+            },
+          },
+        }),
+      );
+
+    const first = await resolveBaiduWeatherDistrictId("威海", {
+      apiKey: "test-server-key",
+      fetchFn,
+    });
+    expect(first).toMatchObject({
+      districtId: "371002",
+      city: "威海市",
+      district: "环翠区",
+      source: "geocode",
+      cached: false,
+      providerCalls: 2,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+
+    const second = await resolveBaiduWeatherDistrictId("威海市", {
+      apiKey: "test-server-key",
+      fetchFn,
+    });
+    expect(second).toMatchObject({
+      districtId: "371002",
+      cached: true,
+      providerCalls: 0,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports provider quota errors", async () => {
 
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({

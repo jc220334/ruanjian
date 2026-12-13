@@ -14,6 +14,7 @@ import {
   IconMapPin,
   IconPlus,
   IconRefresh,
+  IconRoute,
   IconShield,
   IconSparkles,
   IconUsers,
@@ -56,6 +57,22 @@ import type {
 } from "@/types/trip";
 
 type View = "new" | "join" | "collaborate" | "plans" | "plan" | "live";
+
+type DestinationRecommendation = {
+  city: string;
+  region: string;
+  theme: string;
+  whyFit: string;
+  estimatedTotalPerPersonCents: number;
+  estimatedTransportPerPersonCents: number;
+  suggestedTransport: string;
+  highlights: string[];
+  tradeoffs: string[];
+  distanceKm: number | null;
+  withinBudget: boolean | null;
+  dataConfidence: "estimated";
+  distanceSource: "straight_line_baidu_geocode" | null;
+};
 type Version = {
   id: string;
   planId: string;
@@ -188,6 +205,18 @@ export function MemberWorkspace({
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [invite, setInvite] = useState("");
   const [inviteUrl, setInviteUrl] = useState("");
+  const [destinationDraft, setDestinationDraft] = useState("");
+  const [destinationRecommendations, setDestinationRecommendations] =
+    useState<DestinationRecommendation[]>([]);
+  const [destinationRecommendationSummary, setDestinationRecommendationSummary] =
+    useState("");
+  const [destinationRecommendationError, setDestinationRecommendationError] =
+    useState("");
+  const [invalidRecommendationFields, setInvalidRecommendationFields] =
+    useState<string[]>([]);
+  const [destinationRecommendationBusy, setDestinationRecommendationBusy] =
+    useState(false);
+  const destinationInputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<RequestError | null>(null);
@@ -223,9 +252,9 @@ export function MemberWorkspace({
   const [rejectPlanId, setRejectPlanId] = useState<string | null>(null);
   const [rejectReasonDraft, setRejectReasonDraft] = useState("");
   const generation = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (showLoading = true) => {
     const sequence = ++generation.current;
-    setLoading(true);
+    if (showLoading) setLoading(true);
     setError(null);
     try {
       if (view === "new") return;
@@ -452,6 +481,77 @@ export function MemberWorkspace({
       router.push(result.nextPage);
     });
   }
+  async function recommendDestination(form: HTMLFormElement | null) {
+    if (!form || destinationRecommendationBusy) return;
+    const values = new FormData(form);
+    const origin = String(values.get("origin") ?? "").trim();
+    const start = String(values.get("start") ?? "");
+    const end = String(values.get("end") ?? "");
+    const members = Number(values.get("count") ?? 0);
+    const budget = Number(values.get("budget") ?? 0);
+    if (!origin || !start || !end || members < 1) {
+      const missing = [
+        ...(!origin ? ["origin"] : []),
+        ...(!start ? ["start"] : []),
+        ...(!end ? ["end"] : []),
+        ...(members < 1 ? ["count"] : []),
+      ];
+      setInvalidRecommendationFields(missing);
+      setDestinationRecommendationError(
+        "还不能推荐城市：请先补全出发地、出发时间、返程时间和人数。",
+      );
+      requestAnimationFrame(() => {
+        const field = form.querySelector<HTMLInputElement>(
+          `[name="${missing[0]}"]`,
+        );
+        field?.scrollIntoView({ behavior: "smooth", block: "center" });
+        field?.focus();
+      });
+      return;
+    }
+    setInvalidRecommendationFields([]);
+    setDestinationRecommendationBusy(true);
+    setDestinationRecommendationError("");
+    setDestinationRecommendationSummary("");
+    try {
+      const result = await request<{
+        summary: string;
+        destinations: DestinationRecommendation[];
+      }>("/api/destination-recommendations", "", {
+        method: "POST",
+        timeoutMs: LONG_REQUEST_TIMEOUT_MS.plans,
+        body: JSON.stringify({
+          origin,
+          startAt: `${start}:00+08:00`,
+          endAt: `${end}:00+08:00`,
+          expectedMemberCount: members,
+          ...(budget > 0
+            ? { perPersonBudgetCents: Math.round(budget * 100) }
+            : {}),
+          preferences: String(values.get("preferences") ?? "")
+            .split(/[、,，;；\s]+/)
+            .map((item) => item.trim())
+            .filter(Boolean),
+          hardConstraint: String(values.get("constraint") ?? "").trim(),
+        }),
+      });
+      setDestinationRecommendations(result.destinations);
+      setDestinationRecommendationSummary(result.summary);
+    } catch (recommendationError) {
+      setDestinationRecommendationError(
+        (recommendationError as Error).message,
+      );
+    } finally {
+      setDestinationRecommendationBusy(false);
+    }
+  }
+  function clearRecommendationField(name: string) {
+    const next = invalidRecommendationFields.filter((item) => item !== name);
+    setInvalidRecommendationFields(next);
+    if (next.length === 0) {
+      setDestinationRecommendationError("");
+    }
+  }
   async function join(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -626,7 +726,7 @@ export function MemberWorkspace({
         }),
       });
       setEditing(null);
-      await load();
+      await load(false);
     });
   }
   async function addOwnConstraint(e: FormEvent<HTMLFormElement>) {
@@ -673,7 +773,7 @@ export function MemberWorkspace({
       });
       setNewConstraint("");
       setNotice("已添加本人约束，并重新计算共识与冲突。");
-      await load();
+      await load(false);
     });
   }
   async function updateOwnBudget(e: FormEvent<HTMLFormElement>) {
@@ -738,7 +838,7 @@ export function MemberWorkspace({
       setNotice(
         "已更新本人预算上限。如候选方案因预算无法发布，请重新生成最终行程预览。",
       );
-      await load();
+      await load(false);
     });
   }
   async function publish() {
@@ -817,6 +917,8 @@ export function MemberWorkspace({
       title={pageTitle}
       subtitle={pageSubtitle}
       navItems={navItems}
+      headerActionsPlacement="header"
+      secondaryItemsPlacement="stage"
       secondaryItems={
         view !== "new" && view !== "join"
           ? [
@@ -831,6 +933,12 @@ export function MemberWorkspace({
                 label: "群聊与截图",
                 href: `${root}/materials`,
                 icon: <IconFileText size={16} />,
+              },
+              {
+                id: "transport",
+                label: "交通截图",
+                href: `${root}/transport`,
+                icon: <IconRoute size={16} />,
               },
               {
                 id: "live",
@@ -959,19 +1067,45 @@ export function MemberWorkspace({
                 </label>
                 <label>
                   出发地
-                  <input name="origin" required defaultValue="北京" />
+                  <input
+                    name="origin"
+                    required
+                    defaultValue="北京"
+                    aria-invalid={invalidRecommendationFields.includes("origin")}
+                    onChange={() => clearRecommendationField("origin")}
+                  />
                 </label>
                 <label>
                   目的地偏好
-                  <input name="destination" placeholder="不确定也可以" />
+                  <input
+                    ref={destinationInputRef}
+                    name="destination"
+                    value={destinationDraft}
+                    placeholder="例如：距离远近"
+                    onChange={(event) =>
+                      setDestinationDraft(event.target.value)
+                    }
+                  />
                 </label>
                 <label>
                   出发时间（北京时间）
-                  <input type="datetime-local" name="start" required />
+                  <input
+                    type="datetime-local"
+                    name="start"
+                    required
+                    aria-invalid={invalidRecommendationFields.includes("start")}
+                    onChange={() => clearRecommendationField("start")}
+                  />
                 </label>
                 <label>
                   返程上限（北京时间）
-                  <input type="datetime-local" name="end" required />
+                  <input
+                    type="datetime-local"
+                    name="end"
+                    required
+                    aria-invalid={invalidRecommendationFields.includes("end")}
+                    onChange={() => clearRecommendationField("end")}
+                  />
                 </label>
                 <label>
                   人数
@@ -982,6 +1116,8 @@ export function MemberWorkspace({
                     max={50}
                     defaultValue={5}
                     required
+                    aria-invalid={invalidRecommendationFields.includes("count")}
+                    onChange={() => clearRecommendationField("count")}
                   />
                 </label>
                 <label>
@@ -1000,10 +1136,95 @@ export function MemberWorkspace({
                   本人不可妥协的要求
                   <input
                     name="constraint"
-                    placeholder="例如：周日20点前必须到家"
+                    placeholder="例如：往返时间安排、住宿环境要求、交通方式选择、景点类型选择"
                   />
                 </label>
               </div>
+              {destinationRecommendationError && (
+                <div
+                  className="recommendation-alert"
+                  role="alert"
+                  aria-live="assertive"
+                >
+                  <strong>推荐条件未填写完整</strong>
+                  <p>{destinationRecommendationError}</p>
+                </div>
+              )}
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={destinationRecommendationBusy || busy}
+                  onClick={(event) =>
+                    void recommendDestination(event.currentTarget.form)
+                  }
+                >
+                  {destinationRecommendationBusy
+                    ? "正在分析预算与距离…"
+                    : "不知道去哪，帮我推荐城市"}
+                </button>
+              </div>
+              {destinationRecommendations.length > 0 && (
+                <div className="signal-grid">
+                  {destinationRecommendations.map((item) => (
+                    <article className="signal" key={`${item.city}-${item.region}`}>
+                      <div className="section-title">
+                        <h3>
+                          {item.city} · {item.theme}
+                        </h3>
+                        <span className="pill">
+                          {item.withinBudget === null
+                            ? "预算待填写"
+                            : item.withinBudget
+                              ? "预算内"
+                              : "可能超预算"}
+                        </span>
+                      </div>
+                      <p>{item.whyFit}</p>
+                      <p className="hint">
+                        参考总费用 {money(item.estimatedTotalPerPersonCents)}/人 ·
+                        交通 {money(item.estimatedTransportPerPersonCents)}/人
+                        {item.distanceKm === null
+                          ? ""
+                          : ` · 距出发地约 ${item.distanceKm} 公里（直线）`}
+                      </p>
+                      <p className="hint">
+                        建议交通：{item.suggestedTransport} · 亮点：
+                        {item.highlights.join("、")}
+                      </p>
+                      {item.tradeoffs.length > 0 && (
+                        <p className="warning-text">
+                          取舍：{item.tradeoffs.join("、")}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => {
+                          setDestinationDraft(item.city);
+                          setNotice(
+                            `已选择${item.city}，请继续填写旅行名称和昵称后创建旅行。`,
+                          );
+                          requestAnimationFrame(() => {
+                            destinationInputRef.current?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "center",
+                            });
+                            destinationInputRef.current?.focus();
+                          });
+                        }}
+                      >
+                        使用 {item.city} 并返回表单
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )}
+              {destinationRecommendationSummary && (
+                <p className="hint">
+                  {destinationRecommendationSummary}
+                  。费用为 AI 估算，距离为百度坐标之间的直线距离。
+                </p>
+              )}
               <div className="actions">
                 <button className="primary" disabled={busy}>
                   {busy ? "正在创建…" : "创建旅行并进入共识板"}
@@ -1030,7 +1251,7 @@ export function MemberWorkspace({
               </div>
             </aside>
           </div>
-        ) : loading ? (
+        ) : loading && !workspace ? (
           <section className="panel loading" role="status">
             正在核对成员身份与最新状态…
           </section>
@@ -1599,7 +1820,7 @@ export function MemberWorkspace({
                                       }),
                                     },
                                   );
-                                  await load();
+                                  await load(false);
                                 })
                               }
                             >
@@ -1626,7 +1847,7 @@ export function MemberWorkspace({
                         disabled={busy}
                         maxLength={1000}
                         required
-                        placeholder="例如：周日20:00前必须到家"
+                        placeholder="例如：往返时间安排、住宿环境要求、交通方式选择、景点类型选择"
                         onChange={(event) =>
                           setNewConstraint(event.target.value)
                         }
@@ -1843,7 +2064,7 @@ export function MemberWorkspace({
                             ),
                             ...response.warnings,
                           ]);
-                          await load();
+                          await load(false);
                           setNotice(
                             response.savedToCandidates
                               ? "三套候选方案已保存，请逐项核对来源和取舍。"

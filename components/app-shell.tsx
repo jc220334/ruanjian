@@ -19,6 +19,8 @@ type AppShellProps = {
   secondaryItems?: NavItem[];
   sidebarFooter?: ReactNode;
   headerActions?: ReactNode;
+  headerActionsPlacement?: "header" | "stage";
+  secondaryItemsPlacement?: "header" | "stage";
   footerText: string;
   footerNote: string;
   children: ReactNode;
@@ -32,10 +34,36 @@ export function AppShell({
   secondaryItems,
   sidebarFooter,
   headerActions,
+  headerActionsPlacement = "stage",
+  secondaryItemsPlacement = "header",
   footerText,
   footerNote,
   children,
 }: AppShellProps) {
+  const secondaryNavigation =
+    secondaryItems && secondaryItems.length > 0 ? (
+      <nav
+        className={
+          secondaryItemsPlacement === "stage"
+            ? "tool-nav stage-tool-nav"
+            : "tool-nav"
+        }
+        aria-label="协作工具"
+      >
+        {secondaryItems.map((item) => (
+          <Link
+            key={item.id}
+            href={item.href}
+            className={item.active ? "tool-link active" : "tool-link"}
+            aria-current={item.active ? "page" : undefined}
+          >
+            <span className="tool-link-icon">{item.icon}</span>
+            <span>{item.label}</span>
+          </Link>
+        ))}
+      </nav>
+    ) : null;
+
   return (
     <div className="coastal-shell">
       <header className="coastal-header">
@@ -69,20 +97,9 @@ export function AppShell({
             ))}
           </nav>
 
-          {secondaryItems && secondaryItems.length > 0 && (
-            <nav className="tool-nav" aria-label="协作工具">
-              {secondaryItems.map((item) => (
-                <Link
-                  key={item.id}
-                  href={item.href}
-                  className={item.active ? "tool-link active" : "tool-link"}
-                  aria-current={item.active ? "page" : undefined}
-                >
-                  <span className="tool-link-icon">{item.icon}</span>
-                  <span>{item.label}</span>
-                </Link>
-              ))}
-            </nav>
+          {secondaryItemsPlacement === "header" && secondaryNavigation}
+          {headerActionsPlacement === "header" && headerActions && (
+            <div className="header-primary-actions">{headerActions}</div>
           )}
         </div>
       </header>
@@ -99,8 +116,12 @@ export function AppShell({
             <h1>{title}</h1>
             <p className="stage-subtitle">{subtitle}</p>
           </div>
-          {headerActions && (
-            <div className="stage-actions">{headerActions}</div>
+          {(secondaryItemsPlacement === "stage" ||
+            headerActionsPlacement === "stage") && (
+            <div className="stage-actions">
+              {secondaryItemsPlacement === "stage" && secondaryNavigation}
+              {headerActionsPlacement === "stage" && headerActions}
+            </div>
           )}
         </div>
 

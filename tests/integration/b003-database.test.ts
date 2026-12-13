@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MEMBER_SESSION_COOKIE } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
@@ -12,6 +12,16 @@ import {
   getDatabasePlans,
   publishDatabasePlan,
 } from "@/lib/db-services/plan-service";
+import {
+  cacheMapRoute,
+  consumeMapQuota,
+  getCachedMapRoutePersistent,
+  resetMapAccessStateForTests,
+} from "@/lib/maps/map-access";
+import {
+  resetBaiduWeatherDistrictCacheForTests,
+  resolveBaiduWeatherDistrictId,
+} from "@/lib/providers";
 import {
   createTripInDatabase,
   getDatabaseWorkspace,
@@ -142,6 +152,10 @@ function buildPlanFixture(params: {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  resetMapAccessStateForTests();
+  resetBaiduWeatherDistrictCacheForTests();
   if (createdTripIds.length > 0) {
     await prisma.trip.deleteMany({
       where: {
@@ -294,5 +308,131 @@ describe("B-003 database workflow", () => {
         (member) => !Object.hasOwn(member, "maxBudgetCents"),
       ),
     ).toBe(true);
+  });
+
+  it("persists the shared Baidu daily quota across in-memory resets", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    vi.stubEnv("MAP_DAILY_QUOTA", "80");
+    vi.stubEnv("MAP_PROVIDER_DAILY_QUOTA", "1");
+    const now = new Date("2026-12-18T10:00:00+08:00");
+
+    await consumeMapQuota({
+      tripId: "quota-test-trip-a",
+      memberId: "quota-test-member-a",
+      now,
+    });
+    resetMapAccessStateForTests();
+
+    await expect(
+      consumeMapQuota({
+        tripId: "quota-test-trip-b",
+        memberId: "quota-test-member-b",
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: "MAP_DAILY_QUOTA_EXHAUSTED",
+      status: 429,
+    });
+
+    const providerCounter = await prisma.mapQuotaCounter.findUnique({
+      where: {
+        scopeKey_dayKey: {
+          scopeKey: "provider:baidu",
+          dayKey: "2026-12-18",
+        },
+      },
+    });
+    expect(providerCounter?.count).toBe(1);
+
+    await prisma.mapQuotaCounter.deleteMany({
+      where: { dayKey: "2026-12-18" },
+    });
+  });
+
+  it("persists map routes across in-memory resets", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    vi.stubEnv("MAP_ROUTE_CACHE_TTL_SECONDS", "900");
+    const key = "route-cache-persistence-test";
+    const value = {
+      mode: "walking" as const,
+      origin: { latitude: 36.06, longitude: 120.38 },
+      destination: { latitude: 36.07, longitude: 120.39 },
+      routes: [
+        {
+          id: "route-cache-test",
+          distanceMeters: 800,
+          durationSeconds: 600,
+          durationMinutes: 10,
+          trafficCondition: null,
+          tollCents: 0,
+          fareCents: 0,
+          summary: "测试路线",
+          steps: [],
+          polyline: [],
+        },
+      ],
+      metadata: {
+        provider: "baidu" as const,
+        source: "verified_live_api" as const,
+        fetchedAt: new Date().toISOString(),
+      },
+    };
+
+    await cacheMapRoute(key, value);
+    resetMapAccessStateForTests();
+
+    const restored = await getCachedMapRoutePersistent(key);
+    expect(restored).toMatchObject({
+      routes: [{ id: "route-cache-test" }],
+    });
+
+    await prisma.mapCacheEntry.deleteMany({
+      where: { key: { startsWith: "route-cache-persistence-test" } },
+    });
+  });
+
+  it("persists dynamically resolved weather districts", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            location: { lat: 37.513, lng: 122.12 },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            formatted_address: "山东省威海市环翠区",
+            addressComponent: {
+              city: "威海市",
+              district: "环翠区",
+              adcode: "371002",
+            },
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchFn);
+    resetBaiduWeatherDistrictCacheForTests();
+
+    const first = await resolveBaiduWeatherDistrictId("威海");
+    expect(first.districtId).toBe("371002");
+
+    resetBaiduWeatherDistrictCacheForTests();
+    const restored = await resolveBaiduWeatherDistrictId("威海市");
+    expect(restored).toMatchObject({
+      districtId: "371002",
+      cached: true,
+      providerCalls: 0,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+
+    await prisma.mapCacheEntry.deleteMany({
+      where: { key: "weather-district:威海" },
+    });
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET as weatherRoute } from "@/app/api/weather/route";
 import { resetMapAccessStateForTests } from "@/lib/maps/map-access";
+import { resetBaiduWeatherDistrictCacheForTests } from "@/lib/providers";
 import { resetWeatherCacheForTests } from "@/lib/services/weather-service";
 
 function weatherRequest(params?: {
@@ -70,6 +71,7 @@ beforeEach(() => {
   vi.stubEnv("WEATHER_API_KEY", "");
   vi.stubEnv("MAP_API_KEY", "test-server-key");
   resetMapAccessStateForTests();
+  resetBaiduWeatherDistrictCacheForTests();
   resetWeatherCacheForTests();
 });
 
@@ -77,6 +79,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   resetMapAccessStateForTests();
+  resetBaiduWeatherDistrictCacheForTests();
   resetWeatherCacheForTests();
 });
 
@@ -110,6 +113,56 @@ describe("B2-06 authenticated Baidu weather", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it("resolves an arbitrary city through geocoding and reverse geocoding", async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            location: { lat: 37.513, lng: 122.12 },
+            level: "城市",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            formatted_address: "山东省威海市环翠区",
+            addressComponent: {
+              province: "山东省",
+              city: "威海市",
+              district: "环翠区",
+              adcode: "371002",
+            },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(weatherResponse());
+    vi.stubGlobal("fetch", fetchFn);
+
+    const first = await weatherRoute(
+      weatherRequest({ location: "威海" }),
+    );
+    const firstPayload = (await first.json()) as {
+      data: { cached: boolean; location: { districtId: string } };
+    };
+    expect(first.status).toBe(200);
+    expect(firstPayload.data.cached).toBe(false);
+    expect(firstPayload.data.location.districtId).toBe("370200");
+
+    const second = await weatherRoute(
+      weatherRequest({ location: "威海市" }),
+    );
+    const secondPayload = (await second.json()) as {
+      data: { cached: boolean };
+    };
+    expect(second.status).toBe(200);
+    expect(secondPayload.data.cached).toBe(true);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+  });
+
   it("rejects unknown members and unmapped locations without provider calls", async () => {
     const fetchFn = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchFn);
@@ -119,6 +172,31 @@ describe("B2-06 authenticated Baidu weather", () => {
     );
     expect(forbidden.status).toBe(403);
 
+    fetchFn
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            location: { lat: 1, lng: 1 },
+            level: "城市",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            formatted_address: "未知地区",
+            addressComponent: {
+              province: "",
+              city: "",
+              district: "",
+              adcode: "",
+            },
+          },
+        }),
+      );
+
     const notFound = await weatherRoute(
       weatherRequest({ location: "不存在的地方" }),
     );
@@ -127,6 +205,6 @@ describe("B2-06 authenticated Baidu weather", () => {
     };
     expect(notFound.status).toBe(400);
     expect(payload.error.code).toBe("WEATHER_DISTRICT_NOT_FOUND");
-    expect(fetchFn).not.toHaveBeenCalled();
+    expect(fetchFn).toHaveBeenCalledTimes(2);
   });
 });

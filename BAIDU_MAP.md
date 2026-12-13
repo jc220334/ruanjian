@@ -7,8 +7,10 @@
 ```env
 MAP_API_KEY=服务端AK
 MAP_RATE_LIMIT_PER_MINUTE=20
-MAP_DAILY_QUOTA=200
-MAP_ROUTE_CACHE_TTL_SECONDS=300
+MAP_DAILY_QUOTA=80
+MAP_PROVIDER_DAILY_QUOTA=80
+MAP_ROUTE_CACHE_TTL_SECONDS=900
+MAP_STALE_CACHE_TTL_SECONDS=86400
 ```
 
 浏览器端地图AK不能代替这个变量。当前接口只从服务端调用百度地图。
@@ -27,6 +29,14 @@ GET /api/maps/places?tripId=trip-id&query=景点&region=青岛&page=0&pageSize=1
 ```text
 GET /api/maps/geocode?tripId=trip-id&address=北京市海淀区&city=北京市
 ```
+
+Provider 还支持坐标转行政区：
+
+```text
+reverseGeocodeBaiduLocation({ latitude, longitude })
+```
+
+返回百度逆地理编码中的`adcode`，用于天气等需要行政区编码的服务。
 
 ## 路线规划
 
@@ -53,9 +63,12 @@ GET /api/weather?tripId=trip-id&districtId=370200
 - 超时时间为15秒；
 - 所有地图接口均校验旅行成员身份；
 - 按成员执行分钟限流和每日查询额度；
-- 路线结果缓存默认5分钟；
+- 账号级总查询额度默认每天80次，避免多人分别计数后突破百度免费额度；
+- 路线结果缓存默认15分钟；
+- 额度耗尽时最多复用24小时内的过期路线缓存，并标记为只读降级；
 - 百度错误统一为`MAP_PROVIDER_ERROR`；
 - 未配置AK时返回`503 MAP_PROVIDER_CONFIG`；
 - 参数错误返回`400 INVALID_REQUEST`。
 
-当前接入地点搜索和地理编码。路线规划、周边检索和静态地图可在同一Provider中继续扩展。
+当前接入地点搜索、正向地理编码、逆地理编码、路线规划和天气。周边检索和
+静态地图可在同一Provider中继续扩展。

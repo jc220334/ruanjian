@@ -12,6 +12,7 @@
 - [PROTOTYPE.md](PROTOTYPE.md)：第一版（MVP）技术架构、Mock 设计、规则引擎与验收标准
 - [TASKS.md](TASKS.md)：三人 AI 协作分工、任务编号（`A/B/C`）、Sprint 节奏与 PR 规范
 - [TASK2.md](TASK2.md)：真实业务闭环、比赛交付与 Task 2 分工
+- [TASK3.md](TASK3.md)：外部核价截图回填、最小硬约束与 Task 3 分工
 - [API_CONTRACT.md](API_CONTRACT.md)：当前后端与页面联调 API 契约（`v0.5`）
 - [ROLE_A_P0_CHECKLIST.md](ROLE_A_P0_CHECKLIST.md)：A-001 一页 P0 流程与验收检查表
 - [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)：A 对硬约束、冲突、费用、状态机与方案发布的确认
@@ -33,6 +34,7 @@
 - [B2_CHANGE_AI.md](B2_CHANGE_AI.md)：真实旅行变更、DeepSeek方案生成与规则降级
 - [B2_INVITES.md](B2_INVITES.md)：真实成员邀请、有效期、轮换和撤销
 - [B2_PRODUCTION_SECURITY.md](B2_PRODUCTION_SECURITY.md)：AI额度、安全响应头和生产启动检查
+- [B3_TRANSPORT_EVIDENCE.md](B3_TRANSPORT_EVIDENCE.md)：外部核价截图、成员确认与创建人定稿
 - [FINAL_INTEGRATION.md](FINAL_INTEGRATION.md)：C页面与B真实服务的最终合并说明
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 

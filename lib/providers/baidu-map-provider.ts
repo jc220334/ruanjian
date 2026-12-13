@@ -46,7 +46,40 @@ const BaiduGeocodeResponseSchema = z
         confidence: z.number().optional(),
         comprehension: z.number().optional(),
         level: z.string().optional(),
+        ad_info: z
+          .object({
+            adcode: z.string().optional(),
+            province: z.string().optional(),
+            city: z.string().optional(),
+            district: z.string().optional(),
+          })
+          .passthrough()
+          .optional(),
       })
+      .optional(),
+  })
+  .passthrough();
+
+const BaiduReverseGeocodeResponseSchema = z
+  .object({
+    status: z.number(),
+    message: z.string().optional(),
+    result: z
+      .object({
+        formatted_address: z.string().optional(),
+        addressComponent: z
+          .object({
+            country: z.string().optional(),
+            province: z.string().optional(),
+            city: z.string().optional(),
+            district: z.string().optional(),
+            town: z.string().optional(),
+            adcode: z.string().optional(),
+          })
+          .passthrough()
+          .optional(),
+      })
+      .passthrough()
       .optional(),
   })
   .passthrough();
@@ -200,11 +233,27 @@ export type MapPlaceSearchResult = {
 export type MapGeocodeResult = {
   address: string;
   city: string | null;
+  districtId: string | null;
+  province: string | null;
+  district: string | null;
   latitude: number;
   longitude: number;
   precision: number | null;
   confidence: number | null;
   level: string | null;
+  metadata: MapQueryMetadata;
+};
+
+export type MapReverseGeocodeResult = {
+  formattedAddress: string | null;
+  districtId: string | null;
+  country: string | null;
+  province: string | null;
+  city: string | null;
+  district: string | null;
+  town: string | null;
+  latitude: number;
+  longitude: number;
   metadata: MapQueryMetadata;
 };
 
@@ -235,6 +284,7 @@ export type MapRouteSearchResult = {
   destination: BaiduRouteInput["destination"];
   routes: MapRouteOption[];
   metadata: MapQueryMetadata;
+  stale?: boolean;
 };
 
 export class MapProviderError extends Error {
@@ -278,7 +328,7 @@ function parsePath(
     );
 }
 
-type BaiduMapOptions = {
+export type BaiduMapOptions = {
   apiKey?: string;
   fetchFn?: typeof fetch;
 };
@@ -425,12 +475,70 @@ export async function geocodeBaiduAddress(
 
   return {
     address: input.address,
-    city: input.city ?? null,
+    city: parsed.data.result.ad_info?.city ?? input.city ?? null,
+    districtId: parsed.data.result.ad_info?.adcode ?? null,
+    province: parsed.data.result.ad_info?.province ?? null,
+    district: parsed.data.result.ad_info?.district ?? null,
     latitude: parsed.data.result.location.lat,
     longitude: parsed.data.result.location.lng,
     precision: parsed.data.result.precise ?? null,
     confidence: parsed.data.result.confidence ?? null,
     level: parsed.data.result.level ?? null,
+    metadata: {
+      provider: "baidu",
+      source: "verified_live_api",
+      fetchedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export const BaiduReverseGeocodeInputSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
+
+export type BaiduReverseGeocodeInput = z.infer<
+  typeof BaiduReverseGeocodeInputSchema
+>;
+
+export async function reverseGeocodeBaiduLocation(
+  rawInput: BaiduReverseGeocodeInput,
+  options: BaiduMapOptions = {},
+): Promise<MapReverseGeocodeResult> {
+  const input = BaiduReverseGeocodeInputSchema.parse(rawInput);
+  const payload = await requestBaiduMap(
+    "/reverse_geocoding/v3/",
+    {
+      location: `${input.latitude},${input.longitude}`,
+    },
+    options,
+  );
+  const parsed = BaiduReverseGeocodeResponseSchema.safeParse(payload);
+
+  if (!parsed.success || !parsed.data.result) {
+    throw new MapProviderError(
+      "MAP_INVALID_RESPONSE",
+      "百度地图逆地理编码结果格式异常",
+    );
+  }
+  if (parsed.data.status !== 0) {
+    throw new MapProviderError(
+      "MAP_PROVIDER_ERROR",
+      parsed.data.message || "百度地图逆地理编码失败",
+    );
+  }
+
+  const components = parsed.data.result.addressComponent;
+  return {
+    formattedAddress: parsed.data.result.formatted_address ?? null,
+    districtId: components?.adcode?.trim() || null,
+    country: components?.country ?? null,
+    province: components?.province ?? null,
+    city: components?.city ?? null,
+    district: components?.district ?? null,
+    town: components?.town ?? null,
+    latitude: input.latitude,
+    longitude: input.longitude,
     metadata: {
       provider: "baidu",
       source: "verified_live_api",

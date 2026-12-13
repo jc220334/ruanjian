@@ -5,10 +5,11 @@ import {
   searchBaiduRoutes,
 } from "@/lib/providers";
 import {
+  MapAccessError,
   authorizeMapAccess,
   cacheMapRoute,
   consumeMapQuota,
-  getCachedMapRoute,
+  getCachedMapRoutePersistent,
   routeCacheKey,
 } from "@/lib/maps/map-access";
 
@@ -30,7 +31,7 @@ export async function searchAuthenticatedMapRoutes(params: {
   });
   const { tripId, ...routeInput } = parsed;
   const cacheKey = routeCacheKey({ tripId, ...routeInput });
-  const cached = getCachedMapRoute(cacheKey);
+  const cached = await getCachedMapRoutePersistent(cacheKey);
   if (cached) {
     return {
       ...cached,
@@ -38,12 +39,31 @@ export async function searchAuthenticatedMapRoutes(params: {
     };
   }
 
-  consumeMapQuota({
-    tripId: parsed.tripId,
-    memberId: access.memberId,
-  });
+  try {
+    await consumeMapQuota({
+      tripId: parsed.tripId,
+      memberId: access.memberId,
+    });
+  } catch (error) {
+    if (
+      error instanceof MapAccessError &&
+      error.code === "MAP_DAILY_QUOTA_EXHAUSTED"
+    ) {
+      const stale = await getCachedMapRoutePersistent(cacheKey, {
+        allowStale: true,
+      });
+      if (stale) {
+        return {
+          ...stale,
+          cached: true,
+          stale: true,
+        };
+      }
+    }
+    throw error;
+  }
   const result = await searchBaiduRoutes(routeInput);
-  cacheMapRoute(cacheKey, result);
+  await cacheMapRoute(cacheKey, result);
   return {
     ...result,
     cached: false,

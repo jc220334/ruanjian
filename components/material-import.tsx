@@ -8,6 +8,7 @@ import {
   IconFileText,
   IconLayers,
   IconMapPin,
+  IconRoute,
   IconShield,
   IconUpload,
   IconUsers,
@@ -41,6 +42,8 @@ export function MaterialImport({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
+  const [deleteOriginalsAfterExtraction, setDeleteOriginalsAfterExtraction] =
+    useState(true);
   async function upload(files: FileList | null) {
     if (!files) return;
     setError("");
@@ -124,6 +127,9 @@ export function MaterialImport({
         },
       );
       setResult(value);
+      if (deleteOriginalsAfterExtraction) {
+        setImages([]);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -185,6 +191,12 @@ export function MaterialImport({
           href: `/trips/${tripId}/materials`,
           icon: <IconFileText size={16} />,
           active: true,
+        },
+        {
+          id: "transport",
+          label: "交通截图",
+          href: `/trips/${tripId}/transport`,
+          icon: <IconRoute size={16} />,
         },
       ]}
       sidebarFooter={
@@ -250,6 +262,20 @@ export function MaterialImport({
           <p className="hint">
             最多三张，每张不超过 3MB。不上传证件、联系方式或无关聊天。
           </p>
+          <aside className="privacy-notice" aria-label="截图和隐私">
+            <h3>截图和隐私</h3>
+            <p>上传页面应提示使用者：</p>
+            <ul className="privacy-list">
+              <li>可以上传“查询结果”截图，不要求上传完整支付订单。</li>
+              <li>上传前遮盖身份证号、手机号、支付卡号和完整订单号。</li>
+              <li>截图仅用于提取本次交通选择。</li>
+              <li>
+                截图将发送至视觉识别模型做结构化提取，本系统不持久化保存原图。
+              </li>
+              <li>用户可以设置提取完成后删除原图。</li>
+              <li>个人价格默认只对本人可见。</li>
+            </ul>
+          </aside>
           {images.map((img) => (
             <article className="signal" key={img.sourceId}>
               <Image
@@ -274,6 +300,17 @@ export function MaterialImport({
               </button>
             </article>
           ))}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={deleteOriginalsAfterExtraction}
+              disabled={busy}
+              onChange={(e) =>
+                setDeleteOriginalsAfterExtraction(e.target.checked)
+              }
+            />
+            提取完成后删除原图
+          </label>
           <label className="check">
             <input
               type="checkbox"

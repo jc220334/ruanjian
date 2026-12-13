@@ -3,6 +3,7 @@ import { demoMembers } from "@/lib/mock-data/five-person-trip";
 import { getRequestMemberId, isDemoTrip } from "@/lib/mock-services/store";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
+import { prisma } from "@/lib/db";
 
 export class MapAccessError extends Error {
   constructor(
@@ -92,11 +93,11 @@ export async function authorizeMapAccess(params: {
   return { memberId: member.id, role: member.role };
 }
 
-export function consumeMapQuota(params: {
+export async function consumeMapQuota(params: {
   tripId: string;
   memberId: string;
   now?: Date;
-}): void {
+}): Promise<void> {
   const state = getState();
   const now = params.now ?? new Date();
   const minuteWindow = Math.floor(now.getTime() / 60_000);
@@ -104,10 +105,15 @@ export function consumeMapQuota(params: {
     "MAP_RATE_LIMIT_PER_MINUTE",
     20,
   );
-  const dailyLimit = positiveInteger("MAP_DAILY_QUOTA", 200);
+  const dailyLimit = positiveInteger("MAP_DAILY_QUOTA", 80);
+  const providerDailyLimit = positiveInteger(
+    "MAP_PROVIDER_DAILY_QUOTA",
+    80,
+  );
   const actorKey = `${params.tripId}:${params.memberId}`;
   const minuteKey = `${actorKey}:${minuteWindow}`;
   const dayKey = `${actorKey}:${chinaDayKey(now)}`;
+  const providerDayKey = `baidu-provider:${chinaDayKey(now)}`;
 
   const currentMinute = state.minuteBuckets.get(minuteKey);
   if (currentMinute && currentMinute.count >= minuteLimit) {
@@ -121,12 +127,95 @@ export function consumeMapQuota(params: {
     );
   }
 
+  if (isDatabaseMode()) {
+    const dayKey = chinaDayKey(now);
+    await prisma.$transaction(async (tx) => {
+      const memberRows = await tx.$queryRaw<Array<{ count: number }>>`
+        INSERT INTO "MapQuotaCounter" (
+          "id",
+          "scopeKey",
+          "dayKey",
+          "count",
+          "updatedAt"
+        )
+        VALUES (
+          ${crypto.randomUUID()},
+          ${`member:${actorKey}`},
+          ${dayKey},
+          1,
+          CURRENT_TIMESTAMP
+        )
+        ON CONFLICT("scopeKey", "dayKey")
+        DO UPDATE SET
+          "count" = "MapQuotaCounter"."count" + 1,
+          "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "MapQuotaCounter"."count" < ${dailyLimit}
+        RETURNING "count"
+      `;
+      if (memberRows.length === 0) {
+        throw new MapAccessError(
+          429,
+          "MAP_DAILY_QUOTA_EXHAUSTED",
+          "今日地图查询额度已用完，请明天再试",
+        );
+      }
+
+      const providerRows = await tx.$queryRaw<Array<{ count: number }>>`
+        INSERT INTO "MapQuotaCounter" (
+          "id",
+          "scopeKey",
+          "dayKey",
+          "count",
+          "updatedAt"
+        )
+        VALUES (
+          ${crypto.randomUUID()},
+          ${"provider:baidu"},
+          ${dayKey},
+          1,
+          CURRENT_TIMESTAMP
+        )
+        ON CONFLICT("scopeKey", "dayKey")
+        DO UPDATE SET
+          "count" = "MapQuotaCounter"."count" + 1,
+          "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "MapQuotaCounter"."count" < ${providerDailyLimit}
+        RETURNING "count"
+      `;
+      if (providerRows.length === 0) {
+        throw new MapAccessError(
+          429,
+          "MAP_DAILY_QUOTA_EXHAUSTED",
+          "今日地图服务总额度已达到免费额度保护上限，请明天再试",
+        );
+      }
+    });
+
+    state.minuteBuckets.set(minuteKey, {
+      windowStart: minuteWindow,
+      count: (currentMinute?.count ?? 0) + 1,
+    });
+    return;
+  }
+
   const currentDay = state.dailyBuckets.get(dayKey);
   if (currentDay && currentDay.count >= dailyLimit) {
     throw new MapAccessError(
       429,
       "MAP_DAILY_QUOTA_EXHAUSTED",
       "今日地图查询额度已用完，请明天再试",
+    );
+  }
+
+  const currentProviderDay = state.dailyBuckets.get(providerDayKey);
+  if (
+    currentProviderDay &&
+    currentProviderDay.count >= providerDailyLimit
+  ) {
+    throw new MapAccessError(
+      429,
+      "MAP_DAILY_QUOTA_EXHAUSTED",
+      "今日地图服务总额度已达到免费额度保护上限，请明天再试",
     );
   }
 
@@ -137,6 +226,10 @@ export function consumeMapQuota(params: {
   state.dailyBuckets.set(dayKey, {
     windowStart: now.getTime(),
     count: (currentDay?.count ?? 0) + 1,
+  });
+  state.dailyBuckets.set(providerDayKey, {
+    windowStart: now.getTime(),
+    count: (currentProviderDay?.count ?? 0) + 1,
   });
 
   if (state.minuteBuckets.size > 2_000) {
@@ -181,16 +274,91 @@ export function getCachedMapRoute(key: string): MapRouteSearchResult | null {
   return structuredClone(entry.value);
 }
 
-export function cacheMapRoute(
+export async function getCachedMapRoutePersistent(
   key: string,
-  value: MapRouteSearchResult,
-): void {
-  const ttlSeconds = positiveInteger("MAP_ROUTE_CACHE_TTL_SECONDS", 300);
+  options: { allowStale?: boolean } = {},
+): Promise<MapRouteSearchResult | null> {
   const state = getState();
+  const now = Date.now();
+  const memory = state.routeCache.get(key);
+  if (memory) {
+    if (memory.expiresAt > now) return structuredClone(memory.value);
+    if (!options.allowStale) state.routeCache.delete(key);
+  }
+  if (!isDatabaseMode()) {
+    return memory && options.allowStale
+      ? structuredClone(memory.value)
+      : null;
+  }
+
+  const cached = await prisma.mapCacheEntry.findUnique({
+    where: { key },
+  });
+  if (
+    !cached ||
+    (!options.allowStale && cached.expiresAt.getTime() <= now) ||
+    (options.allowStale && cached.staleUntil.getTime() <= now)
+  ) {
+    return null;
+  }
+
+  let parsed: MapRouteSearchResult;
+  try {
+    parsed = JSON.parse(cached.valueJson) as MapRouteSearchResult;
+  } catch {
+    await prisma.mapCacheEntry.delete({ where: { key } });
+    return null;
+  }
+  const value = {
+    ...parsed,
+    ...(cached.expiresAt.getTime() <= now ? { stale: true } : {}),
+  };
   state.routeCache.set(key, {
-    expiresAt: Date.now() + ttlSeconds * 1000,
+    expiresAt: cached.expiresAt.getTime(),
     value: structuredClone(value),
   });
+  return value;
+}
+
+export async function cacheMapRoute(
+  key: string,
+  value: MapRouteSearchResult,
+): Promise<void> {
+  const ttlSeconds = positiveInteger("MAP_ROUTE_CACHE_TTL_SECONDS", 900);
+  const staleTtlSeconds = positiveInteger(
+    "MAP_STALE_CACHE_TTL_SECONDS",
+    86_400,
+  );
+  const fetchedAt = new Date();
+  const expiresAt = new Date(fetchedAt.getTime() + ttlSeconds * 1000);
+  const staleUntil = new Date(
+    expiresAt.getTime() + staleTtlSeconds * 1000,
+  );
+  const state = getState();
+  state.routeCache.set(key, {
+    expiresAt: expiresAt.getTime(),
+    value: structuredClone(value),
+  });
+  if (isDatabaseMode()) {
+    await prisma.mapCacheEntry.upsert({
+      where: { key },
+      create: {
+        key,
+        kind: "route",
+        valueJson: JSON.stringify(value),
+        fetchedAt,
+        expiresAt,
+        staleUntil,
+      },
+      update: {
+        kind: "route",
+        valueJson: JSON.stringify(value),
+        fetchedAt,
+        expiresAt,
+        staleUntil,
+      },
+    });
+  }
   if (state.routeCache.size > 500) {
     const now = Date.now();
     for (const [entryKey, entry] of state.routeCache) {

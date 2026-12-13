@@ -34,7 +34,7 @@ export async function GET(request: Request) {
 
   try {
     const access = await authorizeMapAccess({ request, tripId });
-    consumeMapQuota({ tripId, memberId: access.memberId });
+    await consumeMapQuota({ tripId, memberId: access.memberId });
     return apiSuccess(await geocodeBaiduAddress(parsed.data));
   } catch (error) {
     if (error instanceof MockServiceError) {

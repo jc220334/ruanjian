@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+import {
+  geocodeBaiduAddress,
+  MapProviderError,
+  reverseGeocodeBaiduLocation,
+  type BaiduMapOptions,
+} from "./baidu-map-provider";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
+import { prisma } from "@/lib/db";
+
 const BAIDU_WEATHER_BASE_URL = "https://api.map.baidu.com";
 
 const OptionalNumberSchema = z.preprocess(
@@ -176,6 +185,63 @@ type BaiduWeatherOptions = {
   apiKey?: string;
   fetchFn?: typeof fetch;
 };
+
+type WeatherDistrictOptions = BaiduMapOptions & {
+  beforeProviderCall?: () => void | Promise<void>;
+};
+
+export type WeatherDistrictResolution = {
+  districtId: string | null;
+  displayName: string;
+  province: string | null;
+  city: string | null;
+  district: string | null;
+  source: "input" | "static" | "geocode";
+  cached: boolean;
+  providerCalls: number;
+};
+
+type WeatherDistrictCacheEntry = {
+  expiresAt: number;
+  value: WeatherDistrictResolution;
+};
+
+const globalWeatherDistrict = globalThis as typeof globalThis & {
+  __weekendWeatherDistrictCache?: Map<
+    string,
+    WeatherDistrictCacheEntry
+  >;
+  __weekendWeatherDistrictPending?: Map<
+    string,
+    Promise<WeatherDistrictResolution>
+  >;
+};
+
+function getDistrictCache(): Map<string, WeatherDistrictCacheEntry> {
+  if (!globalWeatherDistrict.__weekendWeatherDistrictCache) {
+    globalWeatherDistrict.__weekendWeatherDistrictCache = new Map();
+  }
+  return globalWeatherDistrict.__weekendWeatherDistrictCache;
+}
+
+function getPendingDistricts(): Map<
+  string,
+  Promise<WeatherDistrictResolution>
+> {
+  if (!globalWeatherDistrict.__weekendWeatherDistrictPending) {
+    globalWeatherDistrict.__weekendWeatherDistrictPending = new Map();
+  }
+  return globalWeatherDistrict.__weekendWeatherDistrictPending;
+}
+
+function positiveIntegerEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name] ?? fallback);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+function normalizeLocation(location: string): string {
+  return location.trim().replace(/\s+/g, "").replace(/市$/, "");
+}
 
 function resolveApiKey(override: string | undefined): string {
   const key = (
@@ -380,13 +446,9 @@ const CITY_DISTRICT_IDS: Record<string, string> = {
   长春: "220100",
 };
 
-export function resolveBaiduWeatherDistrictId(
-  location: string,
+function resolveStaticDistrictId(
+  normalized: string,
 ): string | null {
-  const normalized = location
-    .trim()
-    .replace(/\s+/g, "")
-    .replace(/市$/, "");
   if (/^\d{6}$/.test(normalized)) return normalized;
   if (CITY_DISTRICT_IDS[normalized]) {
     return CITY_DISTRICT_IDS[normalized];
@@ -395,4 +457,180 @@ export function resolveBaiduWeatherDistrictId(
     normalized.includes(city),
   );
   return match ? CITY_DISTRICT_IDS[match] : null;
+}
+
+function weatherDistrictProviderError(
+  error: MapProviderError,
+): WeatherProviderError {
+  if (error.code === "MAP_PROVIDER_CONFIG") {
+    return new WeatherProviderError(
+      "WEATHER_PROVIDER_CONFIG",
+      error.message,
+    );
+  }
+  if (error.code === "MAP_PROVIDER_QUOTA_EXHAUSTED") {
+    return new WeatherProviderError(
+      "WEATHER_PROVIDER_QUOTA_EXHAUSTED",
+      error.message,
+    );
+  }
+  if (error.code === "MAP_PROVIDER_TIMEOUT") {
+    return new WeatherProviderError(
+      "WEATHER_PROVIDER_TIMEOUT",
+      error.message,
+    );
+  }
+  return new WeatherProviderError(
+    "WEATHER_PROVIDER_ERROR",
+    error.message,
+  );
+}
+
+export async function resolveBaiduWeatherDistrictId(
+  location: string,
+  options: WeatherDistrictOptions = {},
+): Promise<WeatherDistrictResolution> {
+  const normalized = normalizeLocation(location);
+  const staticDistrictId = resolveStaticDistrictId(normalized);
+  if (staticDistrictId) {
+    return {
+      districtId: staticDistrictId,
+      displayName: normalized,
+      province: null,
+      city: normalized,
+      district: null,
+      source: "input",
+      cached: true,
+      providerCalls: 0,
+    };
+  }
+
+  const cacheKey = normalized.toLocaleLowerCase("zh-CN");
+  const cache = getDistrictCache();
+  const cached = cache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      ...structuredClone(cached.value),
+      cached: true,
+      providerCalls: 0,
+    };
+  }
+  const databaseCacheKey = `weather-district:${cacheKey}`;
+  if (isDatabaseMode()) {
+    const databaseEntry = await prisma.mapCacheEntry.findUnique({
+      where: { key: databaseCacheKey },
+    });
+    if (
+      databaseEntry &&
+      databaseEntry.expiresAt.getTime() > Date.now()
+    ) {
+      try {
+        const value = JSON.parse(
+          databaseEntry.valueJson,
+        ) as WeatherDistrictResolution;
+        cache.set(cacheKey, {
+          expiresAt: databaseEntry.expiresAt.getTime(),
+          value: structuredClone(value),
+        });
+        return {
+          ...value,
+          cached: true,
+          providerCalls: 0,
+        };
+      } catch {
+        await prisma.mapCacheEntry.delete({
+          where: { key: databaseCacheKey },
+        });
+      }
+    }
+  }
+
+  const pending = getPendingDistricts();
+  const existing = pending.get(cacheKey);
+  if (existing) return existing;
+
+  const resolution = (async () => {
+    try {
+      await options.beforeProviderCall?.();
+      const geocoded = await geocodeBaiduAddress(
+        { address: location },
+        options,
+      );
+      await options.beforeProviderCall?.();
+      const reversed = await reverseGeocodeBaiduLocation(
+        {
+          latitude: geocoded.latitude,
+          longitude: geocoded.longitude,
+        },
+        options,
+      );
+      const districtId = reversed.districtId?.trim() || null;
+      const administrativeName = [
+        reversed.city,
+        reversed.district,
+      ]
+        .filter(Boolean)
+        .join("");
+      const value: WeatherDistrictResolution = {
+        districtId,
+        displayName:
+          reversed.formattedAddress ??
+          (administrativeName || location),
+        province: reversed.province,
+        city: reversed.city,
+        district: reversed.district,
+        source: "geocode",
+        cached: false,
+        providerCalls: 2,
+      };
+      const ttlSeconds = positiveIntegerEnv(
+        districtId
+          ? "WEATHER_DISTRICT_CACHE_TTL_SECONDS"
+          : "WEATHER_DISTRICT_MISS_CACHE_TTL_SECONDS",
+        districtId ? 2_592_000 : 3_600,
+      );
+      const fetchedAt = new Date();
+      const expiresAt = new Date(fetchedAt.getTime() + ttlSeconds * 1000);
+      cache.set(cacheKey, {
+        expiresAt: expiresAt.getTime(),
+        value: structuredClone(value),
+      });
+      if (isDatabaseMode()) {
+        await prisma.mapCacheEntry.upsert({
+          where: { key: databaseCacheKey },
+          create: {
+            key: databaseCacheKey,
+            kind: "weather_district",
+            valueJson: JSON.stringify(value),
+            fetchedAt,
+            expiresAt,
+            staleUntil: expiresAt,
+          },
+          update: {
+            kind: "weather_district",
+            valueJson: JSON.stringify(value),
+            fetchedAt,
+            expiresAt,
+            staleUntil: expiresAt,
+          },
+        });
+      }
+      return value;
+    } catch (error) {
+      if (error instanceof MapProviderError) {
+        throw weatherDistrictProviderError(error);
+      }
+      throw error;
+    } finally {
+      pending.delete(cacheKey);
+    }
+  })();
+
+  pending.set(cacheKey, resolution);
+  return resolution;
+}
+
+export function resetBaiduWeatherDistrictCacheForTests(): void {
+  globalWeatherDistrict.__weekendWeatherDistrictCache = new Map();
+  globalWeatherDistrict.__weekendWeatherDistrictPending = new Map();
 }

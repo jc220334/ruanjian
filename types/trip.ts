@@ -92,6 +92,96 @@ export const dataConfidences = [
 
 export type DataConfidence = (typeof dataConfidences)[number];
 
+export const transportEvidenceDirections = [
+  "outbound",
+  "return",
+  "transfer",
+] as const;
+export type TransportEvidenceDirection =
+  (typeof transportEvidenceDirections)[number];
+
+export const transportEvidenceScopes = [
+  "shared",
+  "branch",
+  "personal",
+] as const;
+export type TransportEvidenceScope =
+  (typeof transportEvidenceScopes)[number];
+
+export const transportEvidenceCategories = ["rail", "flight"] as const;
+export type TransportEvidenceCategory =
+  (typeof transportEvidenceCategories)[number];
+
+export const transportEvidenceChannels = [
+  "12306",
+  "airline",
+  "other",
+] as const;
+export type TransportEvidenceChannel =
+  (typeof transportEvidenceChannels)[number];
+
+export const transportEvidenceSelectionStatuses = [
+  "pending_extraction",
+  "extraction_failed",
+  "pending_confirmation",
+  "confirmed",
+  "member_selected",
+  "organizer_selected",
+  "not_selected",
+  "cancelled",
+] as const;
+export type TransportEvidenceSelectionStatus =
+  (typeof transportEvidenceSelectionStatuses)[number];
+
+export const transportEvidenceBookingStatuses = [
+  "unbooked",
+  "self_booked",
+] as const;
+export type TransportEvidenceBookingStatus =
+  (typeof transportEvidenceBookingStatuses)[number];
+
+export const transportPriceVisibilities = [
+  "public_reference",
+  "private_personal",
+] as const;
+export type TransportPriceVisibility =
+  (typeof transportPriceVisibilities)[number];
+
+export type UserTransportEvidence = {
+  id: string;
+  tripId: string;
+  planId: string | null;
+  uploadedByMemberId: string;
+  direction: TransportEvidenceDirection;
+  scope: TransportEvidenceScope;
+  applicableMemberIds: string[];
+  category: TransportEvidenceCategory;
+  channel: TransportEvidenceChannel;
+  serviceNumber: string;
+  originName: string;
+  destinationName: string;
+  departAt: string;
+  arriveAt: string;
+  dateInferred: boolean;
+  uncertainFields: string[];
+  durationMinutes: number | null;
+  passengerCount: number | null;
+  priceCents: number | null;
+  priceVisibility: TransportPriceVisibility;
+  seatClass: string | null;
+  baggage: string | null;
+  transferInfo: string | null;
+  source: "user_screenshot";
+  dataConfidence:
+    | "unconfirmed_screenshot"
+    | "user_confirmed_screenshot";
+  selectionStatus: TransportEvidenceSelectionStatus;
+  bookingStatus: TransportEvidenceBookingStatus;
+  extractionConfidence: number;
+  uploadedAt: string;
+  userConfirmedAt: string | null;
+};
+
 export const costScopes = ["shared", "branch", "personal"] as const;
 
 export type CostScope = (typeof costScopes)[number];

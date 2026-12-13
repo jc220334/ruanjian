@@ -503,8 +503,7 @@ export function TravelApp({
                   目的地偏好
                   <input
                     name="destination"
-                    defaultValue="海边"
-                    placeholder="不确定也没关系"
+                    placeholder="例如：距离远近"
                   />
                 </label>
                 <label>

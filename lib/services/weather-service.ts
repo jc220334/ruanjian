@@ -96,22 +96,32 @@ export async function getAuthenticatedWeather(params: {
     );
   }
 
-  const districtId =
-    parsed.districtId ??
-    (parsed.location
-      ? resolveBaiduWeatherDistrictId(parsed.location)
-      : null);
-  if (!districtId) {
-    throw new WeatherProviderError(
-      "WEATHER_DISTRICT_NOT_FOUND",
-      "无法将地点转换为百度行政区编码，请直接提供districtId",
-    );
-  }
-
   const access = await authorizeMapAccess({
     request: params.request,
     tripId: parsed.tripId,
   });
+
+  let districtId = parsed.districtId ?? null;
+  if (!districtId && parsed.location) {
+    const resolution = await resolveBaiduWeatherDistrictId(
+      parsed.location,
+      {
+        beforeProviderCall: () => {
+          return consumeMapQuota({
+            tripId: parsed.tripId,
+            memberId: access.memberId,
+          });
+        },
+      },
+    );
+    districtId = resolution.districtId;
+  }
+  if (!districtId) {
+    throw new WeatherProviderError(
+      "WEATHER_DISTRICT_NOT_FOUND",
+      "无法识别目的地的百度行政区编码，请选择更明确的市或区县后重试",
+    );
+  }
 
   const cacheKey = JSON.stringify([
     districtId,
@@ -127,7 +137,7 @@ export async function getAuthenticatedWeather(params: {
     };
   }
 
-  consumeMapQuota({
+  await consumeMapQuota({
     tripId: parsed.tripId,
     memberId: access.memberId,
   });

@@ -7,15 +7,16 @@ GET /api/weather?tripId={tripId}&districtId=370200
 GET /api/weather?tripId={tripId}&location=青岛&startDate=2026-12-12&endDate=2026-12-13
 ```
 
-`districtId`为百度行政区编码。也支持常用城市名称自动映射，例如：
+`districtId`为百度行政区编码。传`location`时优先使用常用城市快捷映射；
+未命中时会动态执行“正向地理编码 → 逆地理编码”取得`adcode`，因此不要求
+城市预先写入代码。
 
 ```text
-北京 → 110100
-青岛 → 370200
-上海 → 310100
+威海 → 正向坐标 → 山东省威海市环翠区 → 371002
 ```
 
-其他城市或区县建议直接传入百度`districtId`。
+城市或区县解析结果会按规范化后的地点名称缓存。调用方仍可直接传
+`districtId`跳过解析。
 
 ## 2. 环境变量
 
@@ -24,6 +25,8 @@ WEATHER_PROVIDER_MODE=live
 WEATHER_PROVIDER_NAME=baidu
 WEATHER_API_KEY=
 WEATHER_CACHE_TTL_SECONDS=1200
+WEATHER_DISTRICT_CACHE_TTL_SECONDS=2592000
+WEATHER_DISTRICT_MISS_CACHE_TTL_SECONDS=3600
 ```
 
 `WEATHER_API_KEY`为空时自动复用`MAP_API_KEY`。AK只在服务端读取。
@@ -46,7 +49,10 @@ WEATHER_CACHE_TTL_SECONDS=1200
 - 使用与地图相同的旅行成员鉴权；
 - 每个成员受分钟限流和每日额度限制；
 - 结果默认缓存20分钟；
+- 行政区编码成功解析后默认缓存30天；
+- 无法解析的行政区默认缓存1小时，避免重复消耗接口额度；
 - 缓存命中不重复消耗百度额度；
+- 动态解析会依次调用正向和逆地理编码，两次供应商请求都计入账号额度；
 - 无法识别地点时返回`WEATHER_DISTRICT_NOT_FOUND`。
 
 ## 5. AI工具
