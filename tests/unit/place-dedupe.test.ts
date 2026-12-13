@@ -61,4 +61,31 @@ describe("place refresh de-duplication", () => {
       }),
     );
   });
+
+  it("deduplicates the same attraction even when Baidu returns different UIDs", () => {
+    const existing = [
+      {
+        id: "uid-page-1",
+        name: "成都武侯祠博物馆",
+        latitude: 30.65,
+        longitude: 104.05,
+      },
+    ];
+    const incoming = [
+      {
+        id: "uid-page-2",
+        name: "武侯祠",
+        latitude: 30.6503,
+        longitude: 104.0502,
+      },
+      {
+        id: "uid-page-3",
+        name: "成都武侯祠博物馆",
+        latitude: 30.6501,
+        longitude: 104.0501,
+      },
+    ];
+
+    expect(dedupePlaces(incoming, existing)).toEqual([]);
+  });
 });
