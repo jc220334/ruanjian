@@ -96,3 +96,46 @@ export function resetAiRateLimitForTests(): void {
     dailyBuckets: new Map(),
   };
 }
+
+const globalRecoveryLimit = globalThis as typeof globalThis & {
+  __weekendRecoveryRateLimit?: Map<string, Bucket>;
+};
+
+function getRecoveryBuckets(): Map<string, Bucket> {
+  if (!globalRecoveryLimit.__weekendRecoveryRateLimit) {
+    globalRecoveryLimit.__weekendRecoveryRateLimit = new Map();
+  }
+  return globalRecoveryLimit.__weekendRecoveryRateLimit;
+}
+
+export function consumeRecoveryAttemptQuota(
+  tripId: string,
+  now: Date = new Date(),
+): void {
+  const buckets = getRecoveryBuckets();
+  const minuteWindow = Math.floor(now.getTime() / 60_000);
+  const key = `${tripId}:${minuteWindow}`;
+  const bucket = buckets.get(key);
+  if (bucket && bucket.count >= 10) {
+    throw new MockServiceError(
+      429,
+      "RATE_LIMITED",
+      "恢复码尝试过于频繁，请稍后再试",
+    );
+  }
+  buckets.set(key, {
+    windowStart: minuteWindow,
+    count: (bucket?.count ?? 0) + 1,
+  });
+  if (buckets.size > 1_000) {
+    for (const [entryKey, entry] of buckets) {
+      if (entry.windowStart < minuteWindow - 2) {
+        buckets.delete(entryKey);
+      }
+    }
+  }
+}
+
+export function resetRecoveryRateLimitForTests(): void {
+  globalRecoveryLimit.__weekendRecoveryRateLimit = new Map();
+}

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   buildBudgetVisibilityView,
   computeCostLedger,
+  computeCostSettlement,
   type CostItem as ContractCostItem,
   type Member as ContractMember,
 } from "@/ai";
@@ -133,6 +134,14 @@ function buildLedgerResponse(params: {
       item.participantIds.includes(params.viewer.id),
   );
 
+  const settlement = computeCostSettlement({
+    members: params.members.map(toContractMember),
+    costItems: params.items.map((item) => ({
+      ...toContractCostItem(item),
+      status: item.status,
+    })),
+  });
+
   return {
     tripId: params.tripId,
     isDemo: params.isDemo,
@@ -140,6 +149,7 @@ function buildLedgerResponse(params: {
     teamTotalCents: ledger.totals.teamTotalCents,
     memberBudgets,
     overBudgetMemberIds: ledger.overBudgetMemberIds,
+    settlement,
   };
 }
 
@@ -199,12 +209,13 @@ function validateCostInput(
 
   if (
     input.scope === "shared" &&
-    actor.role !== "organizer"
+    actor.role !== "organizer" &&
+    input.payerId !== actor.id
   ) {
     throw new MockServiceError(
       403,
       "FORBIDDEN",
-      "只有发起人可以添加共同费用",
+      "普通成员仅可记录由本人垫付的共同费用",
     );
   }
 
@@ -486,13 +497,18 @@ function assertCostMutationPermission(
   item: CostItem,
   actor: LedgerMember,
 ) {
-  if (item.scope === "shared" && actor.role === "organizer") return;
+  if (
+    item.scope === "shared" &&
+    (actor.role === "organizer" || item.payerId === actor.id)
+  ) {
+    return;
+  }
 
   if (item.scope === "shared") {
     throw new MockServiceError(
       403,
       "FORBIDDEN",
-      "普通成员不能修改共同费用",
+      "普通成员只能修改自己垫付的共同费用",
     );
   }
 

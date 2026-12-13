@@ -1975,6 +1975,218 @@ tbody tr:hover td {
 }
 
 /* ==========================================================================
+   P0: MY TRIPS, RECOVERY BANNER, 30S CONFIRM CARD, PLAN VOTING & AA SETTLEMENT
+   ========================================================================== */
+
+.my-trips-section {
+  max-width: 1240px;
+  margin: 0 auto 2.5rem;
+  padding: 0 2rem;
+}
+
+.my-trips-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.my-trips-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+}
+
+.my-trips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.trip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.trip-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--coastal-mint);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.trip-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.trip-card-role {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.trip-card h3 {
+  margin: 0.15rem 0 0;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+}
+
+.trip-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+}
+
+.trip-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+
+.trip-card-enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--coastal-teal);
+}
+
+.recovery-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.15rem;
+  border: 1px solid rgba(15, 118, 110, 0.28);
+  border-radius: 16px;
+  background: #edf8f6;
+}
+
+.recovery-banner code {
+  padding: 0.15rem 0.45rem;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  font-size: 0.92rem;
+  letter-spacing: 0.04em;
+}
+
+.quick-confirm-card {
+  border-color: rgba(224, 122, 95, 0.42);
+  background: linear-gradient(180deg, #fffaf7 0%, #ffffff 100%);
+}
+
+.member-manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.member-manage-row:last-of-type {
+  border-bottom: 0;
+}
+
+.vote-panel {
+  margin: 0.85rem 0 1rem;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-subtle-soft);
+}
+
+.vote-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+}
+
+.vote-btn {
+  min-height: 36px;
+  padding: 0.38rem 0.6rem;
+  font-size: 0.82rem;
+  border-radius: 10px;
+}
+
+.vote-btn.active {
+  background: var(--coastal-teal);
+  border-color: var(--coastal-teal);
+  color: #ffffff;
+}
+
+.vote-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.vote-reject-pill {
+  background: #fff1ee;
+  border-color: rgba(201, 98, 71, 0.38);
+  color: #9f3620;
+}
+
+.settlement-box {
+  margin-top: 1.2rem;
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--bg-subtle-soft);
+}
+
+.transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.transfer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+
+.net-positive {
+  color: var(--coastal-teal-deep);
+}
+
+.net-negative {
+  color: var(--sunset-coral-deep);
+}
+
+/* ==========================================================================
    RESPONSIVE BREAKPOINTS
    ========================================================================== */
 
@@ -2026,6 +2238,14 @@ tbody tr:hover td {
 }
 
 @media (max-width: 640px) {
+  .my-trips-section {
+    padding: 0 1.15rem;
+  }
+  .my-trips-head,
+  .member-manage-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
   .landing-nav-inner,
   .landing-bento-wrap,
   .landing-footer-inner {

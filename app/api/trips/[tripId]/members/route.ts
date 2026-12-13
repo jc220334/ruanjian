@@ -3,9 +3,9 @@ import { z } from "zod";
 import {
   apiError,
   apiSuccess,
-  appendSetCookie,
+  appendSetCookies,
 } from "@/lib/api-response";
-import { serializeMemberSessionCookie } from "@/lib/auth/session";
+import { buildSessionSetCookies } from "@/lib/auth/session";
 import {
   createMemberSession,
   findExistingTripSession,
@@ -54,14 +54,15 @@ export async function POST(
     const response = apiSuccess(
       {
         member: joined.member,
+        recoveryCode: joined.recoveryCode,
         nextPage: `/trips/${tripId}/collaborate`,
       },
       201,
     );
 
-    return appendSetCookie(
+    return appendSetCookies(
       response,
-      serializeMemberSessionCookie(joined.token, joined.expiresAt),
+      buildSessionSetCookies(request, tripId, joined.token, joined.expiresAt),
     );
   } catch (error) {
     return handleRouteError(error);

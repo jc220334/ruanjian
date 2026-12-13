@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
+import { MyTripsSection } from "@/components/my-trips-section";
 import {
   IconArrowRight,
   IconGitBranch,
@@ -177,6 +178,8 @@ export default function Home() {
           </article>
         </div>
       </section>
+
+      {databaseMode && <MyTripsSection />}
 
       <footer className="landing-footer">
         <div className="landing-footer-inner">

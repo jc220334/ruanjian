@@ -11,6 +11,7 @@ import type {
   FinalTripPlan,
   MemberSummary,
   PlanSummary,
+  PlanVoteItem,
   TripWorkspace,
 } from "@/types/trip";
 
@@ -19,6 +20,7 @@ export type MockTripState = {
   plans: PlanSummary[];
   finalPlans: Record<string, FinalTripPlan>;
   selectedPlanId: string | null;
+  planVotes: Record<string, PlanVoteItem[]>;
   costItems: CostItem[];
   memberBudgets: Record<string, number | null>;
   materialApplication: {
@@ -37,6 +39,7 @@ function createInitialState(): MockTripState {
     plans: demoPlans,
     finalPlans: demoFinalPlans,
     selectedPlanId: null,
+    planVotes: {},
     costItems: structuredClone(demoFinalPlans["plan-experience"].costItems),
     memberBudgets: Object.fromEntries(
       demoMembers.map((member) => [

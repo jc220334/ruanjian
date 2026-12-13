@@ -44,3 +44,13 @@ export function appendSetCookie<T>(
   response.headers.append("Set-Cookie", cookie);
   return response;
 }
+
+export function appendSetCookies<T>(
+  response: NextResponse<T>,
+  cookies: string[],
+): NextResponse<T> {
+  for (const cookie of cookies) {
+    response.headers.append("Set-Cookie", cookie);
+  }
+  return response;
+}

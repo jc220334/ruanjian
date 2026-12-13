@@ -241,3 +241,146 @@ export function buildBudgetVisibilityView(
     };
   });
 }
+
+export type SettlementMemberBalance = {
+  memberId: string;
+  paidCents: number;
+  owedCents: number;
+  netCents: number;
+};
+
+export type SettlementTransfer = {
+  fromMemberId: string;
+  toMemberId: string;
+  amountCents: number;
+};
+
+export type CostSettlementResult = {
+  settledTotalCents: number;
+  settledItemCount: number;
+  unsettledItemCount: number;
+  memberBalances: SettlementMemberBalance[];
+  transfers: SettlementTransfer[];
+};
+
+/**
+ * Computes deterministic AA settlement balances and minimal-transfer paths
+ * across multi-party `paid` shared/branch cost items with valid `payerId`.
+ * Personal items and single-member self-paid branches are excluded so private
+ * spending is never leaked through settlement transfers.
+ */
+export function computeCostSettlement(params: {
+  members: Array<Pick<Member, "id">>;
+  costItems: Array<
+    CostItem & { status?: "estimated" | "confirmed" | "paid" }
+  >;
+}): CostSettlementResult {
+  const memberOrder = params.members.map((m) => m.id);
+  const memberSet = new Set(memberOrder);
+  const paidMap = new Map<string, number>();
+  const owedMap = new Map<string, number>();
+
+  for (const id of memberOrder) {
+    paidMap.set(id, 0);
+    owedMap.set(id, 0);
+  }
+
+  let settledTotalCents = 0;
+  let settledItemCount = 0;
+  let unsettledItemCount = 0;
+
+  for (const item of params.costItems) {
+    if (item.scope === "personal") {
+      continue;
+    }
+    const uniqueParticipants = Array.from(new Set(item.participantIds));
+    if (
+      uniqueParticipants.length === 1 &&
+      uniqueParticipants[0] === item.payerId
+    ) {
+      continue;
+    }
+
+    const validPayer = Boolean(item.payerId && memberSet.has(item.payerId));
+    if (item.status !== "paid" || !validPayer) {
+      unsettledItemCount += 1;
+      continue;
+    }
+
+    for (const participantId of uniqueParticipants) {
+      if (!memberSet.has(participantId)) {
+        throw new Error(
+          `费用条目 (${item.id}) 引用了不属于当前旅行的成员 (${participantId})`,
+        );
+      }
+    }
+
+    const payerId = item.payerId!;
+    paidMap.set(payerId, (paidMap.get(payerId) ?? 0) + item.amountCents);
+    const shares = allocateCostItemCents(item);
+    for (const share of shares) {
+      owedMap.set(
+        share.memberId,
+        (owedMap.get(share.memberId) ?? 0) + share.amountCents,
+      );
+    }
+    settledItemCount += 1;
+    settledTotalCents += item.amountCents;
+  }
+
+  const memberBalances: SettlementMemberBalance[] = memberOrder.map(
+    (memberId) => {
+      const paidCents = paidMap.get(memberId) ?? 0;
+      const owedCents = owedMap.get(memberId) ?? 0;
+      return {
+        memberId,
+        paidCents,
+        owedCents,
+        netCents: paidCents - owedCents,
+      };
+    },
+  );
+
+  const creditors = memberBalances
+    .filter((b) => b.netCents > 0)
+    .map((b) => ({ memberId: b.memberId, remaining: b.netCents }))
+    .sort(
+      (a, b) =>
+        b.remaining - a.remaining || a.memberId.localeCompare(b.memberId),
+    );
+  const debtors = memberBalances
+    .filter((b) => b.netCents < 0)
+    .map((b) => ({ memberId: b.memberId, remaining: -b.netCents }))
+    .sort(
+      (a, b) =>
+        b.remaining - a.remaining || a.memberId.localeCompare(b.memberId),
+    );
+
+  const transfers: SettlementTransfer[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < creditors.length && j < debtors.length) {
+    const creditor = creditors[i]!;
+    const debtor = debtors[j]!;
+    const amount = Math.min(creditor.remaining, debtor.remaining);
+    if (amount > 0) {
+      transfers.push({
+        fromMemberId: debtor.memberId,
+        toMemberId: creditor.memberId,
+        amountCents: amount,
+      });
+      creditor.remaining -= amount;
+      debtor.remaining -= amount;
+    }
+    if (creditor.remaining === 0) i += 1;
+    if (debtor.remaining === 0) j += 1;
+  }
+
+  return {
+    settledTotalCents,
+    settledItemCount,
+    unsettledItemCount,
+    memberBalances,
+    transfers,
+  };
+}

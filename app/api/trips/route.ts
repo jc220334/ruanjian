@@ -1,9 +1,10 @@
 import {
   apiError,
   apiSuccess,
-  appendSetCookie,
+  appendSetCookies,
 } from "@/lib/api-response";
-import { serializeMemberSessionCookie } from "@/lib/auth/session";
+import { buildSessionSetCookies } from "@/lib/auth/session";
+import { listTripsForRequest } from "@/lib/db-services/member-service";
 import {
   createTripInDatabase,
   isDatabaseMode,
@@ -13,6 +14,19 @@ import {
   createTripSchema,
 } from "@/lib/mock-services/trip-service";
 import { handleRouteError } from "@/lib/route-error";
+
+export async function GET(request: Request) {
+  if (!isDatabaseMode()) {
+    return apiSuccess({ isDemo: true, trips: [] });
+  }
+
+  try {
+    const trips = await listTripsForRequest(request);
+    return apiSuccess({ isDemo: false, trips });
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}
 
 export async function POST(request: Request) {
   let body: unknown;
@@ -48,14 +62,17 @@ export async function POST(request: Request) {
         status: "collecting" as const,
         isDemo: false,
         shareToken: created.shareToken,
+        recoveryCode: created.recoveryCode,
         nextPage: `/trips/${created.tripId}/collaborate`,
       },
       201,
     );
 
-    return appendSetCookie(
+    return appendSetCookies(
       response,
-      serializeMemberSessionCookie(
+      buildSessionSetCookies(
+        request,
+        created.tripId,
         created.sessionToken,
         created.sessionExpiresAt,
       ),

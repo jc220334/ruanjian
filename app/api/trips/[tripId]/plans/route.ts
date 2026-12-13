@@ -13,7 +13,7 @@ export async function GET(
     return apiSuccess(
       isDatabaseMode()
         ? await getDatabasePlans({ request: _request, tripId })
-        : getPlans(tripId),
+        : getPlans(tripId, _request),
     );
   } catch (error) {
     return handleRouteError(error);

@@ -1,7 +1,9 @@
 export const MEMBER_SESSION_COOKIE = "trip_member_session";
+export const MEMBER_SESSIONS_COOKIE = "trip_member_sessions";
 export const MEMBER_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+const MAX_MULTI_TRIP_SESSIONS = 20;
 
-export function readSessionToken(request: Request): string | null {
+function readCookieValue(request: Request, cookieName: string): string | null {
   const cookieHeader = request.headers.get("cookie");
 
   if (!cookieHeader) {
@@ -10,12 +12,57 @@ export function readSessionToken(request: Request): string | null {
 
   for (const part of cookieHeader.split(";")) {
     const [name, ...valueParts] = part.trim().split("=");
-    if (name === MEMBER_SESSION_COOKIE) {
+    if (name === cookieName) {
       return decodeURIComponent(valueParts.join("="));
     }
   }
 
   return null;
+}
+
+export function readSessionTokenMap(request: Request): Record<string, string> {
+  const raw = readCookieValue(request, MEMBER_SESSIONS_COOKIE);
+  if (!raw) {
+    return {};
+  }
+
+  const map: Record<string, string> = {};
+  for (const entry of raw.split(",")) {
+    const colon = entry.indexOf(":");
+    if (colon <= 0) continue;
+    const tripId = entry.slice(0, colon).trim();
+    const token = entry.slice(colon + 1).trim();
+    if (tripId && token) {
+      map[tripId] = token;
+    }
+  }
+  return map;
+}
+
+export function readSessionToken(
+  request: Request,
+  tripId?: string,
+): string | null {
+  if (tripId) {
+    const mapped = readSessionTokenMap(request)[tripId];
+    if (mapped) {
+      return mapped;
+    }
+  }
+  return readCookieValue(request, MEMBER_SESSION_COOKIE);
+}
+
+export function readAllSessionTokens(request: Request): string[] {
+  const tokens = new Set<string>();
+  const map = readSessionTokenMap(request);
+  for (const token of Object.values(map)) {
+    if (token) tokens.add(token);
+  }
+  const legacy = readCookieValue(request, MEMBER_SESSION_COOKIE);
+  if (legacy) {
+    tokens.add(legacy);
+  }
+  return Array.from(tokens);
 }
 
 export function serializeMemberSessionCookie(
@@ -25,26 +72,109 @@ export function serializeMemberSessionCookie(
   const secure =
     process.env.SESSION_COOKIE_SECURE === "true" ? "; Secure" : "";
 
-  return [
-    `${MEMBER_SESSION_COOKIE}=${encodeURIComponent(token)}`,
-    "HttpOnly",
-    "SameSite=Lax",
-    "Path=/",
-    `Expires=${expiresAt.toUTCString()}`,
-    `Max-Age=${MEMBER_SESSION_MAX_AGE_SECONDS}`,
-  ].join("; ") + secure;
+  return (
+    [
+      `${MEMBER_SESSION_COOKIE}=${encodeURIComponent(token)}`,
+      "HttpOnly",
+      "SameSite=Lax",
+      "Path=/",
+      `Expires=${expiresAt.toUTCString()}`,
+      `Max-Age=${MEMBER_SESSION_MAX_AGE_SECONDS}`,
+    ].join("; ") + secure
+  );
 }
 
 export function serializeClearedMemberSessionCookie(): string {
   const secure =
     process.env.SESSION_COOKIE_SECURE === "true" ? "; Secure" : "";
 
+  return (
+    [
+      `${MEMBER_SESSION_COOKIE}=`,
+      "HttpOnly",
+      "SameSite=Lax",
+      "Path=/",
+      "Max-Age=0",
+      "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    ].join("; ") + secure
+  );
+}
+
+function serializeSessionMapCookie(
+  entries: Array<[string, string]>,
+  expiresAt: Date,
+): string {
+  const secure =
+    process.env.SESSION_COOKIE_SECURE === "true" ? "; Secure" : "";
+  const encoded = encodeURIComponent(
+    entries.map(([id, token]) => `${id}:${token}`).join(","),
+  );
+  return (
+    [
+      `${MEMBER_SESSIONS_COOKIE}=${encoded}`,
+      "HttpOnly",
+      "SameSite=Lax",
+      "Path=/",
+      `Expires=${expiresAt.toUTCString()}`,
+      `Max-Age=${MEMBER_SESSION_MAX_AGE_SECONDS}`,
+    ].join("; ") + secure
+  );
+}
+
+function serializeClearedSessionMapCookie(): string {
+  const secure =
+    process.env.SESSION_COOKIE_SECURE === "true" ? "; Secure" : "";
+  return (
+    [
+      `${MEMBER_SESSIONS_COOKIE}=`,
+      "HttpOnly",
+      "SameSite=Lax",
+      "Path=/",
+      "Max-Age=0",
+      "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    ].join("; ") + secure
+  );
+}
+
+export function buildSessionSetCookies(
+  request: Request,
+  tripId: string,
+  token: string,
+  expiresAt: Date,
+): string[] {
+  const current = readSessionTokenMap(request);
+  const filtered = Object.entries(current).filter(([id]) => id !== tripId);
+  const entry: [string, string] = [tripId, token];
+  const nextEntries: Array<[string, string]> = [
+    ...filtered,
+    entry,
+  ].slice(-MAX_MULTI_TRIP_SESSIONS);
+
   return [
-    `${MEMBER_SESSION_COOKIE}=`,
-    "HttpOnly",
-    "SameSite=Lax",
-    "Path=/",
-    "Max-Age=0",
-    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
-  ].join("; ") + secure;
+    serializeMemberSessionCookie(token, expiresAt),
+    serializeSessionMapCookie(nextEntries, expiresAt),
+  ];
+}
+
+export function buildClearedSessionSetCookies(
+  request: Request,
+  tripId?: string,
+): string[] {
+  if (!tripId) {
+    return [
+      serializeClearedMemberSessionCookie(),
+      serializeClearedSessionMapCookie(),
+    ];
+  }
+  const current = readSessionTokenMap(request);
+  const remaining = Object.entries(current).filter(([id]) => id !== tripId);
+  const expiresAt = new Date(
+    Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
+  );
+  return [
+    serializeClearedMemberSessionCookie(),
+    remaining.length > 0
+      ? serializeSessionMapCookie(remaining, expiresAt)
+      : serializeClearedSessionMapCookie(),
+  ];
 }

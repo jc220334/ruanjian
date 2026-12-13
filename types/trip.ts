@@ -325,6 +325,27 @@ export type MemberBudgetView = {
   isRedactedForViewer: boolean;
 };
 
+export type SettlementMemberBalance = {
+  memberId: string;
+  paidCents: number;
+  owedCents: number;
+  netCents: number;
+};
+
+export type SettlementTransfer = {
+  fromMemberId: string;
+  toMemberId: string;
+  amountCents: number;
+};
+
+export type CostSettlementSummary = {
+  settledTotalCents: number;
+  settledItemCount: number;
+  unsettledItemCount: number;
+  memberBalances: SettlementMemberBalance[];
+  transfers: SettlementTransfer[];
+};
+
 export type CostLedgerResponse = {
   tripId: string;
   isDemo: boolean;
@@ -332,6 +353,7 @@ export type CostLedgerResponse = {
   teamTotalCents: number;
   memberBudgets: MemberBudgetView[];
   overBudgetMemberIds: string[];
+  settlement?: CostSettlementSummary;
 };
 
 export type CreateCostInput = {
@@ -484,11 +506,57 @@ export type PublishPlanInput = {
   baseVersion: number;
 };
 
+export const planVoteStances = [
+  "love",
+  "acceptable",
+  "reluctant",
+  "reject",
+] as const;
+
+export type PlanVoteStance = (typeof planVoteStances)[number];
+
+export type PlanVoteItem = {
+  memberId: string;
+  stance: PlanVoteStance;
+  comment: string | null;
+  updatedAt: string;
+};
+
+export type PlanVoteSummary = {
+  planId: string;
+  counts: Record<PlanVoteStance, number>;
+  votes: PlanVoteItem[];
+  myVote: PlanVoteItem | null;
+};
+
+export type MyTripListItem = {
+  tripId: string;
+  title: string;
+  origin: string;
+  destinationPreference: string | null;
+  startAt: string;
+  endAt: string;
+  status: TripStatus;
+  memberCount: number;
+  currentVersion: number;
+  updatedAt: string;
+  myMemberId: string;
+  myMemberName: string;
+  myRole: MemberRole;
+  nextPage: string;
+};
+
+export type MyTripListResponse = {
+  isDemo: boolean;
+  trips: MyTripListItem[];
+};
+
 export type PlanList = {
   tripId: string;
   isDemo: boolean;
   plans: PlanSummary[];
   nextPageAfterSelection: string;
+  votesByPlanId?: Record<string, PlanVoteSummary>;
 };
 
 export type SignalAction = "confirm" | "edit" | "reject";

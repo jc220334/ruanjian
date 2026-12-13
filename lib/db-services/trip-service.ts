@@ -4,7 +4,12 @@ import {
   MEMBER_SESSION_COOKIE,
   MEMBER_SESSION_MAX_AGE_SECONDS,
 } from "@/lib/auth/session";
-import { createOpaqueToken, hashOpaqueToken } from "@/lib/auth/token";
+import {
+  createOpaqueToken,
+  createRecoveryCode,
+  hashOpaqueToken,
+  hashRecoveryCode,
+} from "@/lib/auth/token";
 import {
   buildConsensusBoard,
   detectDeterministicConflicts,
@@ -121,12 +126,14 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
   sessionToken: string;
   sessionExpiresAt: Date;
   shareToken: string;
+  recoveryCode: string;
 }> {
   const shareToken = createOpaqueToken();
   const inviteDates = createInviteTokenDates();
   const shareTokenCreatedAt = inviteDates.createdAt;
   const shareTokenExpiresAt = inviteDates.expiresAt;
   const sessionToken = createOpaqueToken();
+  const recoveryCode = createRecoveryCode();
   const sessionExpiresAt = new Date(
     Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
   );
@@ -157,6 +164,7 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
         name: input.organizer.name,
         role: "organizer",
         maxBudget: input.organizer.maxBudgetCents,
+        recoveryCodeHash: hashRecoveryCode(recoveryCode),
       },
     });
 
@@ -221,6 +229,7 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
     sessionToken,
     sessionExpiresAt,
     shareToken,
+    recoveryCode,
   };
 }
 

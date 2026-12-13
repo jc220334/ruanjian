@@ -36,22 +36,26 @@ model Trip {
   changes               ChangeEventRecord[]
   notifications         Notification[]
   changeConfirmations   ChangeConfirmation[]
+  planVotes             PlanVote[]
 
   @@index([createdAt])
 }
 
 model Member {
-  id        String          @id @default(cuid())
-  tripId    String
-  name      String
-  role      String          @default("member")
-  maxBudget Int?
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-  trip      Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  sessions  MemberSession[]
+  id               String          @id @default(cuid())
+  tripId           String
+  name             String
+  role             String          @default("member")
+  maxBudget        Int?
+  recoveryCodeHash String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  trip             Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  sessions         MemberSession[]
+  planVotes        PlanVote[]
 
   @@index([tripId])
+  @@index([tripId, recoveryCodeHash])
 }
 
 model MemberSession {
@@ -77,8 +81,26 @@ model Plan {
   updatedAt        DateTime      @updatedAt
   trip             Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
   versions         PlanVersion[]
+  votes            PlanVote[]
 
   @@index([tripId])
+}
+
+model PlanVote {
+  id        String   @id @default(cuid())
+  tripId    String
+  planId    String
+  memberId  String
+  stance    String
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, memberId])
+  @@index([tripId, planId])
 }
 
 model PlanVersion {

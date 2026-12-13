@@ -1,3 +1,4 @@
+import { buildPlanVoteSummaries } from "@/lib/db-services/plan-service";
 import { DEMO_TRIP_PATH } from "@/lib/mock-data/five-person-trip";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import {
@@ -5,21 +6,104 @@ import {
   getRequestMemberId,
   isDemoTrip,
 } from "@/lib/mock-services/store";
-import type { FinalTripPlan, PlanList } from "@/types/trip";
+import type {
+  FinalTripPlan,
+  PlanList,
+  PlanVoteItem,
+  PlanVoteStance,
+  PlanVoteSummary,
+} from "@/types/trip";
 
-export function getPlans(tripId: string): PlanList {
+export function getPlans(tripId: string, request?: Request): PlanList {
   if (!isDemoTrip(tripId)) {
     throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行", "tripId");
   }
 
   const state = getMockStore();
+  const viewerId = request ? getRequestMemberId(request) : "";
+  const rows = Object.entries(state.planVotes).flatMap(([planId, votes]) =>
+    votes.map((vote) => ({
+      planId,
+      memberId: vote.memberId,
+      stance: vote.stance,
+      comment: vote.comment,
+      updatedAt: vote.updatedAt,
+    })),
+  );
+  const votesByPlanId = buildPlanVoteSummaries(
+    state.plans.map((p) => p.id),
+    rows,
+    viewerId,
+  );
 
   return {
     tripId,
     isDemo: true,
     plans: state.plans,
     nextPageAfterSelection: `${DEMO_TRIP_PATH}/plan`,
+    votesByPlanId,
   };
+}
+
+export function voteOnMockPlan(params: {
+  request: Request;
+  tripId: string;
+  planId: string;
+  stance: PlanVoteStance;
+  comment?: string;
+}): { vote: PlanVoteItem; summary: PlanVoteSummary } {
+  if (!isDemoTrip(params.tripId)) {
+    throw new MockServiceError(
+      404,
+      "TRIP_NOT_FOUND",
+      "找不到该旅行",
+      "tripId",
+    );
+  }
+
+  const state = getMockStore();
+  const actorId = getRequestMemberId(params.request);
+  const actor = state.workspace.members.find((m) => m.id === actorId);
+  if (!actor) {
+    throw new MockServiceError(403, "FORBIDDEN", "当前成员不在旅行中");
+  }
+  const plan = state.plans.find((p) => p.id === params.planId);
+  if (!plan) {
+    throw new MockServiceError(404, "PLAN_NOT_FOUND", "找不到该方案", "planId");
+  }
+  const trimmedComment = params.comment?.trim() || null;
+  if (params.stance === "reject" && !trimmedComment) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "选择无法接受时请填写一句话原因",
+      "comment",
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const existingVotes = (state.planVotes[params.planId] ?? []).filter(
+    (v) => v.memberId !== actor.id,
+  );
+  const vote: PlanVoteItem = {
+    memberId: actor.id,
+    stance: params.stance,
+    comment: trimmedComment,
+    updatedAt: nowIso,
+  };
+  state.planVotes[params.planId] = [vote, ...existingVotes];
+
+  const rows = state.planVotes[params.planId].map((v) => ({
+    planId: params.planId,
+    memberId: v.memberId,
+    stance: v.stance,
+    comment: v.comment,
+    updatedAt: v.updatedAt,
+  }));
+  const summary = buildPlanVoteSummaries([params.planId], rows, actor.id)[
+    params.planId
+  ]!;
+  return { vote, summary };
 }
 
 export function selectPlan(

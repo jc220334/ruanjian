@@ -1,9 +1,9 @@
 import {
   apiError,
   apiSuccess,
-  appendSetCookie,
+  appendSetCookies,
 } from "@/lib/api-response";
-import { serializeClearedMemberSessionCookie } from "@/lib/auth/session";
+import { buildClearedSessionSetCookies } from "@/lib/auth/session";
 import {
   getCurrentMember,
   revokeCurrentSession,
@@ -26,11 +26,12 @@ export async function GET(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const tripId = new URL(request.url).searchParams.get("tripId") ?? undefined;
   try {
-    await revokeCurrentSession(request);
-    return appendSetCookie(
-      apiSuccess({ signedOut: true }),
-      serializeClearedMemberSessionCookie(),
+    await revokeCurrentSession(request, tripId);
+    return appendSetCookies(
+      apiSuccess({ signedOut: true, tripId: tripId ?? null }),
+      buildClearedSessionSetCookies(request, tripId),
     );
   } catch (error) {
     return handleRouteError(error);

@@ -46,6 +46,8 @@ import type {
   MemberSession,
   TripWorkspaceV04,
   PlanList,
+  PlanVoteStance,
+  PlanVoteSummary,
   FinalTripPlan,
   MemberSignal,
   OrganizerInviteLink,
@@ -70,7 +72,21 @@ type FinalPreviewData = Extract<FinalizePlanResult, { ok: true }> & {
 const api = <T,>(path: string, init?: RequestInit & { timeoutMs?: number }) =>
   request<T>(path, "", init);
 const inviteKey = (id: string) => `weekend:invite:${id}`;
+const recoveryKey = (id: string) => `weekend:recovery:${id}`;
 const previewDraftKey = (id: string) => `weekend:final-preview:${id}`;
+
+const VOTE_STANCE_LABELS: Record<PlanVoteStance, string> = {
+  love: "很想体验",
+  acceptable: "可以接受",
+  reluctant: "勉强接受",
+  reject: "无法接受",
+};
+
+const SIGNAL_STATUS_LABELS: Record<MemberSignal["status"], string> = {
+  pending: "待本人确认",
+  confirmed: "已确认",
+  rejected: "已否定",
+};
 
 function savePreviewDraft(
   tripId: string,
@@ -197,6 +213,15 @@ export function MemberWorkspace({
     null,
   );
   const [generationNotes, setGenerationNotes] = useState<string[]>([]);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryInput, setRecoveryInput] = useState("");
+  const [memberActionConfirm, setMemberActionConfirm] = useState<{
+    type: "remove" | "transfer" | "leave";
+    memberId: string;
+    memberName: string;
+  } | null>(null);
+  const [rejectPlanId, setRejectPlanId] = useState<string | null>(null);
+  const [rejectReasonDraft, setRejectReasonDraft] = useState("");
   const generation = useRef(0);
   const load = useCallback(async () => {
     const sequence = ++generation.current;
@@ -236,6 +261,14 @@ export function MemberWorkspace({
       if (sequence !== generation.current) return;
       setMember(session.member);
       setWorkspace(w);
+      try {
+        const savedRecovery = sessionStorage.getItem(recoveryKey(tripId)) ?? "";
+        if (savedRecovery) {
+          setRecoveryCode(savedRecovery);
+        }
+      } catch {
+        // ignore storage read error
+      }
       if (view === "collaborate") {
         try {
           const ledger = await api<CostLedgerResponse>(`${prefix}/costs`);
@@ -342,6 +375,21 @@ export function MemberWorkspace({
       text,
     );
   const organizer = member?.role === "organizer";
+  const pendingOwnSignals =
+    member && workspace
+      ? workspace.signals.filter(
+          (s) => s.memberId === member.memberId && s.status === "pending",
+        )
+      : [];
+  const pendingOwnConflicts =
+    member && workspace
+      ? workspace.consensus.conflicts.filter(
+          (c) =>
+            c.memberIds.includes(member.memberId) &&
+            !c.confirmedByMemberIds.includes(member.memberId) &&
+            !c.declinedByMemberIds.includes(member.memberId),
+        )
+      : [];
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -359,6 +407,7 @@ export function MemberWorkspace({
       const result = await api<{
         tripId: string;
         shareToken: string;
+        recoveryCode?: string;
         nextPage: string;
       }>("/api/trips", {
         method: "POST",
@@ -394,6 +443,12 @@ export function MemberWorkspace({
       });
       // Only the invitation is retained locally; the member credential stays in HttpOnly Cookie.
       sessionStorage.setItem(inviteKey(result.tripId), result.shareToken);
+      if (result.recoveryCode) {
+        sessionStorage.setItem(
+          recoveryKey(result.tripId),
+          result.recoveryCode,
+        );
+      }
       router.push(result.nextPage);
     });
   }
@@ -401,22 +456,72 @@ export function MemberWorkspace({
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     await act(async () => {
-      const result = await api<{ nextPage: string }>(`${prefix}/members`, {
-        method: "POST",
-        body: JSON.stringify({
-          shareToken: invite,
-          name: String(f.get("name")).trim(),
-        }),
-      });
+      const result = await api<{ recoveryCode?: string; nextPage: string }>(
+        `${prefix}/members`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            shareToken: invite,
+            name: String(f.get("name")).trim(),
+          }),
+        },
+      );
+      if (result.recoveryCode) {
+        sessionStorage.setItem(recoveryKey(tripId), result.recoveryCode);
+      }
       router.push(result.nextPage);
+    });
+  }
+  async function recover(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!recoveryInput.trim()) return;
+    await act(async () => {
+      const result = await api<{ nextPage: string }>(
+        `${prefix}/session/recover`,
+        {
+          method: "POST",
+          body: JSON.stringify({ recoveryCode: recoveryInput.trim() }),
+        },
+      );
+      setRecoveryInput("");
+      if (view === "join") {
+        router.replace(result.nextPage);
+      } else {
+        await load();
+        setNotice("已找回原成员身份。");
+      }
+    });
+  }
+  async function rotateRecoveryCode() {
+    await act(async () => {
+      const result = await api<{ recoveryCode: string }>(
+        `${prefix}/session/recovery-code`,
+        { method: "POST" },
+      );
+      setRecoveryCode(result.recoveryCode);
+      try {
+        sessionStorage.setItem(recoveryKey(tripId), result.recoveryCode);
+      } catch {
+        // ignore storage quota errors
+      }
+      const copied = await copyText(result.recoveryCode);
+      setNotice(
+        copied
+          ? "已生成并复制身份恢复码（旧恢复码已失效），建议发给自己微信保存。"
+          : "已生成新的身份恢复码（旧恢复码已失效），请手动复制保存。",
+      );
     });
   }
   async function logout() {
     await act(async () => {
-      await api("/api/session", { method: "DELETE" });
+      await api(`/api/session?tripId=${encodeURIComponent(tripId)}`, {
+        method: "DELETE",
+      });
       generation.current++;
       sessionStorage.removeItem(inviteKey(tripId));
+      sessionStorage.removeItem(recoveryKey(tripId));
       clearPreviewDraft(tripId);
+      setRecoveryCode("");
       setMember(null);
       setWorkspace(null);
       setPlans(null);
@@ -427,7 +532,82 @@ export function MemberWorkspace({
       setEditing(null);
       setDraft("");
       setMyBudgetCents(undefined);
-      setNotice("已退出成员身份。请使用邀请链接重新加入。");
+      setNotice("已退出本次旅行的身份。可使用恢复码或邀请链接重新进入。");
+    });
+  }
+  async function confirmAllPendingSignals(pendingSignals: MemberSignal[]) {
+    if (!pendingSignals.length) return;
+    await act(async () => {
+      for (const s of pendingSignals) {
+        await api(`${prefix}/signals/${encodeURIComponent(s.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ action: "confirm" }),
+        });
+      }
+      await load();
+      setNotice(`已一键确认 ${pendingSignals.length} 条个人需求。`);
+    });
+  }
+  async function executeMemberAction() {
+    if (!memberActionConfirm) return;
+    const target = memberActionConfirm;
+    await act(async () => {
+      if (target.type === "transfer") {
+        await api(
+          `${prefix}/members/${encodeURIComponent(target.memberId)}/transfer`,
+          { method: "POST" },
+        );
+        setMemberActionConfirm(null);
+        await load();
+        setNotice(`已将发起人权限转让给 ${target.memberName}。`);
+        return;
+      }
+      const result = await api<{ selfLeft: boolean }>(
+        `${prefix}/members/${encodeURIComponent(target.memberId)}`,
+        { method: "DELETE" },
+      );
+      setMemberActionConfirm(null);
+      if (result.selfLeft) {
+        sessionStorage.removeItem(inviteKey(tripId));
+        sessionStorage.removeItem(recoveryKey(tripId));
+        clearPreviewDraft(tripId);
+        router.push("/");
+        return;
+      }
+      await load();
+      setNotice(`已移除成员 ${target.memberName}。`);
+    });
+  }
+  async function votePlan(
+    planId: string,
+    stance: PlanVoteStance,
+    comment?: string,
+  ) {
+    await act(async () => {
+      const res = await api<{ summary: PlanVoteSummary }>(
+        `${prefix}/plans/${encodeURIComponent(planId)}/vote`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            stance,
+            ...(comment?.trim() ? { comment: comment.trim() } : {}),
+          }),
+        },
+      );
+      setPlans((prev) =>
+        prev
+          ? {
+              ...prev,
+              votesByPlanId: {
+                ...(prev.votesByPlanId ?? {}),
+                [planId]: res.summary,
+              },
+            }
+          : prev,
+      );
+      setRejectPlanId(null);
+      setRejectReasonDraft("");
+      setNotice(`已记录你的表态：${VOTE_STANCE_LABELS[stance]}。`);
     });
   }
   async function updateSignal(
@@ -676,6 +856,10 @@ export function MemberWorkspace({
                 <IconRefresh size={14} />
                 同步最新状态
               </button>
+              <button disabled={busy} onClick={() => void rotateRecoveryCode()}>
+                <IconShield size={14} />
+                身份恢复码
+              </button>
               <button disabled={busy} onClick={() => void logout()}>
                 <IconLogOut size={14} />
                 退出成员身份
@@ -851,40 +1035,126 @@ export function MemberWorkspace({
             正在核对成员身份与最新状态…
           </section>
         ) : view === "join" ? (
-          preview && (
-            <form className="panel narrow" onSubmit={join}>
-              <h2>{preview.title}</h2>
-              <p>
-                {dateTime(preview.startAt)} — {dateTime(preview.endAt)}
+          <div className="bento-grid-12">
+            {preview && (
+              <form className="panel span-7" onSubmit={join}>
+                <h2>{preview.title}</h2>
+                <p>
+                  {dateTime(preview.startAt)} — {dateTime(preview.endAt)}
+                </p>
+                <p>发起人：{preview.organizerName}</p>
+                <label>
+                  你的昵称
+                  <input
+                    name="name"
+                    minLength={1}
+                    maxLength={20}
+                    required
+                    autoComplete="nickname"
+                  />
+                </label>
+                <p className="hint">
+                  加入前不展示成员预算、约束和候选方案。已有有效身份会直接进入共识板。
+                </p>
+                <button className="primary" disabled={busy}>
+                  {busy ? "正在加入…" : "加入旅行"}
+                </button>
+              </form>
+            )}
+            <form
+              className={preview ? "panel span-5" : "panel narrow"}
+              onSubmit={recover}
+            >
+              <h2>已有身份？用恢复码找回</h2>
+              <p className="hint">
+                如果此前已加入过本次旅行，可输入保存的 12 位身份恢复码恢复原成员与发起人身份，无需重复建号。
               </p>
-              <p>发起人：{preview.organizerName}</p>
               <label>
-                你的昵称
+                身份恢复码
                 <input
-                  name="name"
-                  minLength={1}
-                  maxLength={20}
+                  value={recoveryInput}
+                  disabled={busy}
                   required
-                  autoComplete="nickname"
+                  placeholder="例如：AB12-CD34-EF56"
+                  onChange={(e) => setRecoveryInput(e.target.value)}
                 />
               </label>
-              <p className="hint">
-                加入前不展示成员预算、约束和候选方案。已有有效身份会直接进入共识板。
-              </p>
-              <button className="primary" disabled={busy}>
-                {busy ? "正在加入…" : "加入旅行"}
-              </button>
+              <div className="actions">
+                <button className="primary" disabled={busy || !recoveryInput.trim()}>
+                  {busy ? "正在找回…" : "找回原身份"}
+                </button>
+              </div>
             </form>
-          )
+          </div>
         ) : !member ? (
-          <section className="panel">
-            <h2>使用邀请链接加入</h2>
+          <section className="panel narrow">
+            <h2>使用邀请链接或恢复码进入</h2>
             <p>
-              请向发起人获取这次旅行的邀请链接。这里不会自动创建或模拟成员身份。
+              新加入请向发起人获取邀请链接；如果此前已加入过本次旅行，可用恢复码直接找回原身份。
             </p>
+            <form onSubmit={recover}>
+              <label>
+                身份恢复码
+                <input
+                  value={recoveryInput}
+                  disabled={busy}
+                  required
+                  placeholder="例如：AB12-CD34-EF56"
+                  onChange={(e) => setRecoveryInput(e.target.value)}
+                />
+              </label>
+              <div className="actions">
+                <button className="primary" disabled={busy || !recoveryInput.trim()}>
+                  {busy ? "正在找回…" : "用恢复码找回身份"}
+                </button>
+              </div>
+            </form>
           </section>
         ) : (
           <>
+            {recoveryCode && (
+              <section className="recovery-banner" role="status">
+                <div>
+                  <strong>
+                    你的本次旅行身份恢复码：<code>{recoveryCode}</code>
+                  </strong>
+                  <p className="hint" style={{ padding: 0, margin: "0.2rem 0 0" }}>
+                    可发给自己微信保存，换设备或清缓存后用恢复码找回本人/发起人身份。
+                  </p>
+                </div>
+                <div className="actions" style={{ marginTop: 0 }}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void copyText(recoveryCode).then((ok) =>
+                        setNotice(
+                          ok
+                            ? "恢复码已复制。"
+                            : "当前浏览器不支持自动复制，请手动复制恢复码。",
+                        ),
+                      )
+                    }
+                  >
+                    <IconCopy size={14} />
+                    复制恢复码
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecoveryCode("");
+                      try {
+                        sessionStorage.removeItem(recoveryKey(tripId));
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                  >
+                    我已保存，收起
+                  </button>
+                </div>
+              </section>
+            )}
             {workspace && (
               <section className="bento-summary-bar">
                 <div>
@@ -963,6 +1233,195 @@ export function MemberWorkspace({
             )}
             {workspace && view === "collaborate" && (
               <div className="bento-grid-12">
+                {(pendingOwnSignals.length > 0 ||
+                  pendingOwnConflicts.length > 0) && (
+                  <section className="panel span-12 quick-confirm-card">
+                    <div className="section-title">
+                      <h2 className="inline-icon-heading">
+                        <IconSparkles size={18} />
+                        30 秒个人确认卡
+                      </h2>
+                      {pendingOwnSignals.length > 0 && (
+                        <button
+                          type="button"
+                          className="primary"
+                          disabled={busy}
+                          onClick={() =>
+                            void confirmAllPendingSignals(pendingOwnSignals)
+                          }
+                        >
+                          全部确认（{pendingOwnSignals.length} 条）
+                        </button>
+                      )}
+                    </div>
+                    <p className="hint" style={{ padding: 0 }}>
+                      以下内容由发起人代录或涉及你的刚性安排，核对没问题点「全部确认」即可加入排程。
+                    </p>
+                    {pendingOwnSignals.map((s) => (
+                      <article className="signal" key={`quick-${s.id}`}>
+                        <div className="section-title">
+                          <strong>{s.content}</strong>
+                          <span className="pill">
+                            {s.hardness === "hard"
+                              ? "硬约束"
+                              : s.hardness === "soft"
+                                ? "偏好"
+                                : "待澄清"}
+                          </span>
+                        </div>
+                        <p className="hint" style={{ padding: 0 }}>
+                          来源：{s.source.quote ?? s.source.label}
+                        </p>
+                        <div className="actions">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void updateSignal(s, "confirm")}
+                          >
+                            确认
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setEditing(s);
+                              setDraft(s.content);
+                              setEditingHardness(s.hardness);
+                            }}
+                          >
+                            修改
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void updateSignal(s, "reject")}
+                          >
+                            理解有误
+                          </button>
+                        </div>
+                        {editing?.id === s.id && (
+                          <form
+                            style={{ marginTop: "0.75rem" }}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void updateSignal(s, "edit");
+                            }}
+                          >
+                            <label>
+                              纠正内容
+                              <textarea
+                                value={draft}
+                                onChange={(e) => setDraft(e.target.value)}
+                                required
+                                maxLength={1000}
+                              />
+                            </label>
+                            <label className="field-spacer">
+                              约束强度
+                              <select
+                                value={editingHardness}
+                                disabled={busy}
+                                onChange={(event) =>
+                                  setEditingHardness(
+                                    event.target
+                                      .value as ConstraintHardness,
+                                  )
+                                }
+                              >
+                                <option value="hard">硬约束</option>
+                                <option value="soft">偏好</option>
+                                <option value="unknown">待澄清</option>
+                              </select>
+                            </label>
+                            <div className="actions">
+                              <button
+                                className="primary"
+                                disabled={busy || !draft.trim()}
+                              >
+                                保存修改
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => setEditing(null)}
+                              >
+                                取消
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </article>
+                    ))}
+                    {pendingOwnConflicts.map((c) => (
+                      <article
+                        className={`conflict ${c.severity}`}
+                        key={`quick-conflict-${c.id}`}
+                      >
+                        <div className="section-title">
+                          <strong>待协调冲突：{c.title}</strong>
+                          <span className="pill">{c.resolutionStatus}</span>
+                        </div>
+                        <p>{c.description}</p>
+                        <div className="actions">
+                          {(["accept", "decline"] as const).map((decision) => (
+                            <button
+                              key={decision}
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void act(async () => {
+                                  await api(
+                                    `${prefix}/conflicts/${c.id}/confirm`,
+                                    {
+                                      method: "POST",
+                                      body: JSON.stringify({
+                                        memberId: member.memberId,
+                                        decision,
+                                      }),
+                                    },
+                                  );
+                                  await load();
+                                })
+                              }
+                            >
+                              {decision === "accept"
+                                ? "我接受这个安排"
+                                : "我暂不接受"}
+                            </button>
+                          ))}
+                        </div>
+                      </article>
+                    ))}
+                    {myBudgetCents === null && (
+                      <form
+                        className="actions"
+                        style={{ alignItems: "flex-end", flexWrap: "wrap" }}
+                        onSubmit={(event) => void updateOwnBudget(event)}
+                      >
+                        <label style={{ flex: "1 1 220px" }}>
+                          顺便设置个人预算上限（元，选填，仅本人可见）
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            placeholder="例如：500"
+                            value={budgetDraft}
+                            disabled={busy}
+                            onChange={(event) =>
+                              setBudgetDraft(event.target.value)
+                            }
+                          />
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={busy || !budgetDraft.trim()}
+                        >
+                          保存我的预算
+                        </button>
+                      </form>
+                    )}
+                  </section>
+                )}
                 <section className="panel span-5">
                   <div className="section-title">
                     <h2 className="inline-icon-heading">
@@ -984,6 +1443,93 @@ export function MemberWorkspace({
                       </span>
                     ))}
                   </div>
+                  <details style={{ marginBottom: "1rem" }}>
+                    <summary>成员管理（{workspace.members.length} 人）</summary>
+                    {workspace.members.map((m) => (
+                      <div className="member-manage-row" key={m.id}>
+                        <span>
+                          <strong>{m.name}</strong> ·{" "}
+                          {m.role === "organizer" ? "发起人" : "普通成员"}
+                          {m.id === member.memberId ? "（我）" : ""}
+                        </span>
+                        <div className="actions" style={{ marginTop: 0 }}>
+                          {organizer && m.id !== member.memberId && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  setMemberActionConfirm({
+                                    type: "transfer",
+                                    memberId: m.id,
+                                    memberName: m.name,
+                                  })
+                                }
+                              >
+                                设为发起人
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  setMemberActionConfirm({
+                                    type: "remove",
+                                    memberId: m.id,
+                                    memberName: m.name,
+                                  })
+                                }
+                              >
+                                移除
+                              </button>
+                            </>
+                          )}
+                          {!organizer && m.id === member.memberId && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                setMemberActionConfirm({
+                                  type: "leave",
+                                  memberId: m.id,
+                                  memberName: m.name,
+                                })
+                              }
+                            >
+                              退出本次旅行
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                    {memberActionConfirm && (
+                      <div className="feedback" style={{ marginTop: "0.75rem" }}>
+                        <p style={{ margin: 0 }}>
+                          {memberActionConfirm.type === "transfer"
+                            ? `确认将发起人权限转让给「${memberActionConfirm.memberName}」？转让后你将变为普通成员。`
+                            : memberActionConfirm.type === "remove"
+                              ? `确认移除成员「${memberActionConfirm.memberName}」？若该成员已有记账记录则无法直接移除。`
+                              : "确认退出本次旅行？退出后需要新邀请或恢复码才能再进入。"}
+                        </p>
+                        <div className="actions">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setMemberActionConfirm(null)}
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={busy}
+                            onClick={() => void executeMemberAction()}
+                          >
+                            确认执行
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </details>
                   {workspace.consensus.agreed.length ? (
                     <ul className="check-list">
                       {workspace.consensus.agreed.map((v) => (
@@ -1161,7 +1707,12 @@ export function MemberWorkspace({
                         <div className="section-title">
                           <strong>{name(s.memberId)}</strong>
                           <span className="pill">
-                            {s.hardness === "hard" ? "硬约束" : "偏好"} · {s.status}
+                            {s.hardness === "hard"
+                              ? "硬约束"
+                              : s.hardness === "soft"
+                                ? "偏好"
+                                : "待澄清"}{" "}
+                            · {SIGNAL_STATUS_LABELS[s.status] ?? s.status}
                           </span>
                         </div>
                         <p>{s.content}</p>
@@ -1373,6 +1924,140 @@ export function MemberWorkspace({
                               <p key={v}>{v}</p>
                             ))}
                           </details>
+                          {(() => {
+                            const voteSummary = plans.votesByPlanId?.[p.id];
+                            const myStance = voteSummary?.myVote?.stance;
+                            const rejectVotes = (voteSummary?.votes ?? []).filter(
+                              (v) => v.stance === "reject",
+                            );
+                            return (
+                              <div className="vote-panel">
+                                <div className="section-title">
+                                  <strong>同伴表态</strong>
+                                  <span className="hint" style={{ padding: 0 }}>
+                                    想体验 {voteSummary?.counts.love ?? 0} · 可接受{" "}
+                                    {voteSummary?.counts.acceptable ?? 0} · 勉强{" "}
+                                    {voteSummary?.counts.reluctant ?? 0} · 不接受{" "}
+                                    {voteSummary?.counts.reject ?? 0}
+                                  </span>
+                                </div>
+                                <div className="vote-buttons">
+                                  {(
+                                    [
+                                      "love",
+                                      "acceptable",
+                                      "reluctant",
+                                      "reject",
+                                    ] as const
+                                  ).map((stance) => (
+                                    <button
+                                      key={stance}
+                                      type="button"
+                                      disabled={busy}
+                                      className={
+                                        myStance === stance
+                                          ? "vote-btn active"
+                                          : "vote-btn"
+                                      }
+                                      onClick={() => {
+                                        if (stance === "reject") {
+                                          setRejectPlanId(p.id);
+                                          setRejectReasonDraft(
+                                            voteSummary?.myVote?.stance ===
+                                              "reject"
+                                              ? (voteSummary.myVote.comment ??
+                                                  "")
+                                              : "",
+                                          );
+                                          return;
+                                        }
+                                        void votePlan(p.id, stance);
+                                      }}
+                                    >
+                                      {VOTE_STANCE_LABELS[stance]}
+                                    </button>
+                                  ))}
+                                </div>
+                                {rejectPlanId === p.id && (
+                                  <form
+                                    style={{ marginTop: "0.65rem" }}
+                                    onSubmit={(e) => {
+                                      e.preventDefault();
+                                      if (!rejectReasonDraft.trim()) return;
+                                      void votePlan(
+                                        p.id,
+                                        "reject",
+                                        rejectReasonDraft,
+                                      );
+                                    }}
+                                  >
+                                    <label>
+                                      填写无法接受的原因（必填）
+                                      <input
+                                        required
+                                        maxLength={200}
+                                        disabled={busy}
+                                        value={rejectReasonDraft}
+                                        placeholder="例如：太赶了 / 超过个人预算预期"
+                                        onChange={(e) =>
+                                          setRejectReasonDraft(e.target.value)
+                                        }
+                                      />
+                                    </label>
+                                    <div className="actions">
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => setRejectPlanId(null)}
+                                      >
+                                        取消
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        className="primary"
+                                        disabled={
+                                          busy || !rejectReasonDraft.trim()
+                                        }
+                                      >
+                                        提交不接受原因
+                                      </button>
+                                    </div>
+                                  </form>
+                                )}
+                                {voteSummary && voteSummary.votes.length > 0 && (
+                                  <div className="vote-list">
+                                    {voteSummary.votes.map((v) => (
+                                      <span
+                                        className={
+                                          v.stance === "reject"
+                                            ? "pill vote-reject-pill"
+                                            : "pill"
+                                        }
+                                        key={v.memberId}
+                                      >
+                                        {name(v.memberId)}：
+                                        {VOTE_STANCE_LABELS[v.stance]}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {rejectVotes.map((v) => (
+                                  <p
+                                    className="hint"
+                                    style={{ padding: 0, color: "#9f3620" }}
+                                    key={`reason-${v.memberId}`}
+                                  >
+                                    {name(v.memberId)} 无法接受原因：{v.comment}
+                                  </p>
+                                ))}
+                                {organizer && rejectVotes.length > 0 && (
+                                  <p className="hint" style={{ padding: 0 }}>
+                                    有成员标记无法接受，建议先看原因或协调分支后再定稿。
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
                           <button
                             className="primary"
                             disabled={

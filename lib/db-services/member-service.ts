@@ -1,14 +1,34 @@
 import type { Member, MemberSession, Trip } from "@prisma/client";
 
 import {
+  buildConsensusBoard,
+  canLeaveTrip,
+  canRemoveTripMember,
+  type TripStatus as ContractTripStatus,
+} from "@/ai";
+import {
   MEMBER_SESSION_MAX_AGE_SECONDS,
+  readAllSessionTokens,
   readSessionToken,
 } from "@/lib/auth/session";
-import { createOpaqueToken, hashOpaqueToken } from "@/lib/auth/token";
+import {
+  createOpaqueToken,
+  createRecoveryCode,
+  hashOpaqueToken,
+  hashRecoveryCode,
+  normalizeRecoveryCode,
+} from "@/lib/auth/token";
 import { prisma } from "@/lib/db";
 import { assertInviteTokenActive } from "@/lib/invite-token";
 import { MockServiceError } from "@/lib/mock-services/errors";
-import type { MemberSession as MemberSessionView } from "@/types/trip";
+import { consumeRecoveryAttemptQuota } from "@/lib/security/rate-limit";
+import type {
+  ConsensusCard,
+  MemberSession as MemberSessionView,
+  MemberSignal,
+  MyTripListItem,
+  TripStatus,
+} from "@/types/trip";
 
 export type ActiveMemberContext = {
   member: Member;
@@ -29,7 +49,7 @@ export async function getActiveMemberContext(
   request: Request,
   tripId: string,
 ): Promise<ActiveMemberContext> {
-  const token = readSessionToken(request);
+  const token = readSessionToken(request, tripId);
 
   if (!token) {
     throw new MockServiceError(401, "SESSION_INVALID", "成员身份已失效");
@@ -64,7 +84,7 @@ export async function findExistingTripSession(
   request: Request,
   tripId: string,
 ): Promise<MemberSessionView | null> {
-  const token = readSessionToken(request);
+  const token = readSessionToken(request, tripId);
 
   if (!token) {
     return null;
@@ -95,6 +115,7 @@ export async function createMemberSession(params: {
   member: MemberSessionView;
   token: string;
   expiresAt: Date;
+  recoveryCode: string;
 }> {
   const trip = await prisma.trip.findFirst({
     where: {
@@ -114,6 +135,7 @@ export async function createMemberSession(params: {
   assertInviteTokenActive(trip);
 
   const token = createOpaqueToken();
+  const recoveryCode = createRecoveryCode();
   const expiresAt = new Date(
     Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
   );
@@ -124,6 +146,7 @@ export async function createMemberSession(params: {
         tripId: trip.id,
         name: params.name,
         role: "member",
+        recoveryCodeHash: hashRecoveryCode(recoveryCode),
       },
     });
 
@@ -142,6 +165,7 @@ export async function createMemberSession(params: {
     member: toMemberView(result),
     token,
     expiresAt,
+    recoveryCode,
   };
 }
 
@@ -176,20 +200,359 @@ export async function getCurrentMember(
   return toMemberView(context.member);
 }
 
-export async function revokeCurrentSession(request: Request): Promise<void> {
-  const token = readSessionToken(request);
+export async function revokeCurrentSession(
+  request: Request,
+  tripId?: string,
+): Promise<void> {
+  const tokens = tripId
+    ? (() => {
+        const token = readSessionToken(request, tripId);
+        return token ? [token] : [];
+      })()
+    : readAllSessionTokens(request);
 
-  if (!token) {
+  if (!tokens.length) {
     return;
   }
 
   await prisma.memberSession.updateMany({
     where: {
-      tokenHash: hashOpaqueToken(token),
+      tokenHash: { in: tokens.map(hashOpaqueToken) },
       revokedAt: null,
     },
     data: {
       revokedAt: new Date(),
     },
   });
+}
+
+export async function listTripsForRequest(
+  request: Request,
+): Promise<MyTripListItem[]> {
+  const tokens = readAllSessionTokens(request);
+  if (!tokens.length) {
+    return [];
+  }
+
+  const now = new Date();
+  const sessions = await prisma.memberSession.findMany({
+    where: {
+      tokenHash: { in: tokens.map(hashOpaqueToken) },
+      revokedAt: null,
+      expiresAt: { gt: now },
+    },
+    include: {
+      member: {
+        include: {
+          trip: {
+            include: {
+              _count: {
+                select: { members: true },
+              },
+            },
+          },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  const byTripId = new Map<string, MyTripListItem>();
+  for (const session of sessions) {
+    const { member } = session;
+    const { trip } = member;
+    if (byTripId.has(trip.id)) {
+      continue;
+    }
+    byTripId.set(trip.id, {
+      tripId: trip.id,
+      title: trip.title,
+      origin: trip.origin,
+      destinationPreference: trip.destinationPreference,
+      startAt: trip.startAt.toISOString(),
+      endAt: trip.endAt.toISOString(),
+      status: trip.status as TripStatus,
+      memberCount: trip._count.members,
+      currentVersion: trip.currentVersion,
+      updatedAt: trip.updatedAt.toISOString(),
+      myMemberId: member.id,
+      myMemberName: member.name,
+      myRole: member.role === "organizer" ? "organizer" : "member",
+      nextPage:
+        trip.currentVersion > 0
+          ? `/trips/${trip.id}/plan`
+          : `/trips/${trip.id}/collaborate`,
+    });
+  }
+
+  return Array.from(byTripId.values()).sort((a, b) =>
+    b.updatedAt.localeCompare(a.updatedAt),
+  );
+}
+
+export async function rotateMemberRecoveryCode(
+  request: Request,
+  tripId: string,
+): Promise<{ recoveryCode: string }> {
+  const context = await getActiveMemberContext(request, tripId);
+  const recoveryCode = createRecoveryCode();
+  await prisma.member.update({
+    where: { id: context.member.id },
+    data: { recoveryCodeHash: hashRecoveryCode(recoveryCode) },
+  });
+  return { recoveryCode };
+}
+
+export async function recoverMemberSession(params: {
+  tripId: string;
+  recoveryCode: string;
+}): Promise<{
+  member: MemberSessionView;
+  token: string;
+  expiresAt: Date;
+}> {
+  consumeRecoveryAttemptQuota(params.tripId);
+  const normalized = normalizeRecoveryCode(params.recoveryCode);
+  if (normalized.length < 8) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "请输入完整的身份恢复码",
+      "recoveryCode",
+    );
+  }
+
+  const member = await prisma.member.findFirst({
+    where: {
+      tripId: params.tripId,
+      recoveryCodeHash: hashRecoveryCode(normalized),
+    },
+  });
+
+  if (!member) {
+    throw new MockServiceError(
+      401,
+      "INVALID_RECOVERY_CODE",
+      "恢复码无效或与当前旅行不匹配",
+      "recoveryCode",
+    );
+  }
+
+  const token = createOpaqueToken();
+  const expiresAt = new Date(
+    Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
+  );
+  await prisma.memberSession.create({
+    data: {
+      memberId: member.id,
+      tokenHash: hashOpaqueToken(token),
+      expiresAt,
+    },
+  });
+
+  return {
+    member: toMemberView(member),
+    token,
+    expiresAt,
+  };
+}
+
+function parseParticipantIds(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function removeOrLeaveDatabaseMember(params: {
+  request: Request;
+  tripId: string;
+  targetMemberId: string;
+}): Promise<{ removedMemberId: string; selfLeft: boolean }> {
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  const target = await prisma.member.findFirst({
+    where: { id: params.targetMemberId, tripId: params.tripId },
+  });
+
+  if (!target) {
+    throw new MockServiceError(404, "MEMBER_NOT_FOUND", "找不到该成员");
+  }
+
+  const actorMember = {
+    id: context.member.id,
+    role: (context.member.role === "organizer" ? "organizer" : "member") as
+      | "organizer"
+      | "member",
+  };
+  const targetMember = {
+    id: target.id,
+    role: (target.role === "organizer" ? "organizer" : "member") as
+      | "organizer"
+      | "member",
+  };
+  const tripStatus = context.trip.status as ContractTripStatus;
+  const selfLeft = context.member.id === target.id;
+
+  const perm = selfLeft
+    ? canLeaveTrip({ actorMember, tripStatus })
+    : canRemoveTripMember({ actorMember, targetMember, tripStatus });
+  if (!perm.allowed) {
+    throw new MockServiceError(
+      perm.code === "TRIP_COMPLETED_LOCKED" ? 409 : 403,
+      perm.code,
+      perm.message,
+    );
+  }
+
+  const costItems = await prisma.costItem.findMany({
+    where: { tripId: params.tripId },
+  });
+  const hasCostItem = costItems.some(
+    (item) =>
+      item.payerId === target.id ||
+      parseParticipantIds(item.participantIdsJson).includes(target.id),
+  );
+  if (hasCostItem) {
+    throw new MockServiceError(
+      409,
+      "MEMBER_HAS_COST_ITEMS",
+      "该成员已有记账记录，请先处理相关消费后再移除",
+    );
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.conflictConfirmation.deleteMany({
+      where: { tripId: params.tripId, memberId: target.id },
+    });
+    await tx.changeConfirmation.deleteMany({
+      where: { tripId: params.tripId, memberId: target.id },
+    });
+    await tx.notification.deleteMany({
+      where: { tripId: params.tripId, memberId: target.id },
+    });
+    await tx.planVote.deleteMany({
+      where: { tripId: params.tripId, memberId: target.id },
+    });
+    await tx.memberSession.deleteMany({
+      where: { memberId: target.id },
+    });
+    await tx.member.delete({
+      where: { id: target.id },
+    });
+
+    const trip = await tx.trip.findUniqueOrThrow({
+      where: { id: params.tripId },
+    });
+
+    let stored: {
+      signals?: MemberSignal[];
+      consensus?: ConsensusCard;
+      materialApplication?: {
+        idempotencyKeys: string[];
+        lastUpdatedAt: string | null;
+      };
+    } = {};
+    try {
+      stored = JSON.parse(trip.workspaceJson);
+    } catch {
+      stored = {};
+    }
+
+    const nextSignals = (
+      Array.isArray(stored.signals) ? stored.signals : []
+    ).filter((signal) => signal.memberId !== target.id);
+    const nextConflicts = (stored.consensus?.conflicts ?? [])
+      .map((conflict) => ({
+        ...conflict,
+        memberIds: conflict.memberIds.filter((id) => id !== target.id),
+        confirmedByMemberIds: conflict.confirmedByMemberIds.filter(
+          (id) => id !== target.id,
+        ),
+        declinedByMemberIds: conflict.declinedByMemberIds.filter(
+          (id) => id !== target.id,
+        ),
+      }))
+      .filter((conflict) => conflict.memberIds.length > 0);
+    const nextUnknowns = (stored.consensus?.unknowns ?? []).map((item) => ({
+      ...item,
+      affectedMemberIds: item.affectedMemberIds.filter(
+        (id) => id !== target.id,
+      ),
+    }));
+
+    const consensus = buildConsensusBoard({
+      signals: nextSignals,
+      conflicts: nextConflicts,
+      unknowns: nextUnknowns,
+    });
+
+    await tx.trip.update({
+      where: { id: params.tripId },
+      data: {
+        workspaceJson: JSON.stringify({
+          ...stored,
+          signals: nextSignals,
+          consensus,
+        }),
+      },
+    });
+  });
+
+  return { removedMemberId: target.id, selfLeft };
+}
+
+export async function transferDatabaseOrganizer(params: {
+  request: Request;
+  tripId: string;
+  targetMemberId: string;
+}): Promise<{ previousOrganizerId: string; newOrganizerId: string }> {
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  if (context.trip.status === "completed") {
+    throw new MockServiceError(
+      409,
+      "TRIP_COMPLETED_LOCKED",
+      "旅行已完成锁定，禁止转让发起人",
+    );
+  }
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有当前发起人可以转让角色",
+    );
+  }
+  if (context.member.id === params.targetMemberId) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "你已经是当前发起人",
+    );
+  }
+
+  const target = await prisma.member.findFirst({
+    where: { id: params.targetMemberId, tripId: params.tripId },
+  });
+  if (!target) {
+    throw new MockServiceError(404, "MEMBER_NOT_FOUND", "找不到该成员");
+  }
+
+  await prisma.$transaction([
+    prisma.member.update({
+      where: { id: context.member.id },
+      data: { role: "member" },
+    }),
+    prisma.member.update({
+      where: { id: target.id },
+      data: { role: "organizer" },
+    }),
+  ]);
+
+  return {
+    previousOrganizerId: context.member.id,
+    newOrganizerId: target.id,
+  };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { money, request } from "@/lib/web-client";
+import { copyText, money, request } from "@/lib/web-client";
 import type {
   BudgetStatus,
   CostItem,
@@ -107,7 +107,12 @@ export function CostLedger({
       );
       return;
     }
-    setParticipantIds((prev) => (prev.length ? prev : allMemberIds));
+    if (!isOrganizer) {
+      setPayerId(member.memberId);
+    }
+    setParticipantIds((prev) =>
+      prev.length > 1 ? prev : allMemberIds,
+    );
   }
 
   function toggleParticipant(id: string) {
@@ -123,7 +128,9 @@ export function CostLedger({
   }
 
   function canMutate(item: CostItem): boolean {
-    if (item.scope === "shared") return isOrganizer;
+    if (item.scope === "shared") {
+      return isOrganizer || item.payerId === member.memberId;
+    }
     return item.participantIds.includes(member.memberId);
   }
 
@@ -163,6 +170,8 @@ export function CostLedger({
       setError("请至少选择一位参与成员。");
       return;
     }
+    const effectivePayerId =
+      !isOrganizer && scope === "shared" ? member.memberId : payerId;
     await runAction(async () => {
       const result = await request<CostMutationResult>(`${prefix}/costs`, "", {
         method: "POST",
@@ -172,7 +181,7 @@ export function CostLedger({
           amountCents: Math.round(yuan * 100),
           scope,
           participantIds: targetParticipants,
-          ...(payerId ? { payerId } : {}),
+          ...(effectivePayerId ? { payerId: effectivePayerId } : {}),
           source: "live",
           status,
         }),
@@ -215,6 +224,49 @@ export function CostLedger({
     });
   }
 
+  async function copySettlementText() {
+    const settlement = ledger?.settlement;
+    if (!settlement) return;
+    const lines = [
+      `【${workspace.trip.title} AA 结算单】`,
+      `已结算共同/拼单消费：${settlement.settledItemCount} 笔，合计 ${money(settlement.settledTotalCents)}`,
+      "",
+      ...(settlement.transfers.length
+        ? [
+            "建议转账：",
+            ...settlement.transfers.map(
+              (t) =>
+                `- ${name(t.fromMemberId)} → ${name(t.toMemberId)}：${money(t.amountCents)}`,
+            ),
+          ]
+        : ["建议转账：当前已全部结清，无需转账。"]),
+      "",
+      "成员垫付与应付：",
+      ...settlement.memberBalances.map((b) => {
+        const netText =
+          b.netCents > 0
+            ? `应收 ${money(b.netCents)}`
+            : b.netCents < 0
+              ? `应付 ${money(-b.netCents)}`
+              : "已平";
+        return `- ${name(b.memberId)}：垫付 ${money(b.paidCents)} / 应付 ${money(b.owedCents)}（${netText}）`;
+      }),
+    ];
+    if (settlement.unsettledItemCount > 0) {
+      lines.push(
+        "",
+        `注：另有 ${settlement.unsettledItemCount} 笔未标为「已支付」或未指定付款人的多人费用暂未计入结算。`,
+      );
+    }
+    const copied = await copyText(lines.join("\n"));
+    setError("");
+    setNotice(
+      copied
+        ? "AA 结算单已复制，可直接粘贴发到微信群。"
+        : "当前浏览器不支持自动复制，请对照页面明细进行结算。",
+    );
+  }
+
   const visibleItems = (ledger?.items ?? []).filter(
     (item) => !mine || item.participantIds.includes(member.memberId),
   );
@@ -224,6 +276,7 @@ export function CostLedger({
   const otherBudgets = (ledger?.memberBudgets ?? []).filter(
     (b) => b.memberId !== member.memberId,
   );
+  const settlement = ledger?.settlement;
 
   return (
     <section className="panel">
@@ -336,6 +389,76 @@ export function CostLedger({
           ) : (
             <p className="muted">当前暂无符合条件的消费记录。</p>
           )}
+
+          {settlement && (
+            <div className="settlement-box">
+              <div className="section-title">
+                <h3>AA 结算单（最少次数转账）</h3>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void copySettlementText()}
+                >
+                  复制 AA 结算单（发微信群）
+                </button>
+              </div>
+              <p className="hint" style={{ padding: 0 }}>
+                仅汇总已标为「已支付」且有付款人的多人消费：共{" "}
+                {settlement.settledItemCount} 笔，合计{" "}
+                {money(settlement.settledTotalCents)}（个人消费不纳入他人结算）。
+              </p>
+              {settlement.unsettledItemCount > 0 && (
+                <p className="hint" style={{ padding: 0 }}>
+                  另有 {settlement.unsettledItemCount}{" "}
+                  笔未标为「已支付」或未指定付款人的多人费用暂未计入结算。
+                </p>
+              )}
+              {settlement.transfers.length ? (
+                <div className="transfer-list">
+                  {settlement.transfers.map((t) => (
+                    <div
+                      className="transfer-row"
+                      key={`${t.fromMemberId}-${t.toMemberId}`}
+                    >
+                      <span>
+                        <strong>{name(t.fromMemberId)}</strong> →{" "}
+                        <strong>{name(t.toMemberId)}</strong>
+                      </span>
+                      <strong>{money(t.amountCents)}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">当前已全部结清，无需转账。</p>
+              )}
+              <details style={{ marginTop: "0.65rem" }}>
+                <summary>查看各成员垫付 / 应付明细</summary>
+                {settlement.memberBalances.map((b) => (
+                  <div className="cost-row" key={b.memberId}>
+                    <span>
+                      {name(b.memberId)} · 垫付 {money(b.paidCents)} · 应付{" "}
+                      {money(b.owedCents)}
+                    </span>
+                    <strong
+                      className={
+                        b.netCents > 0
+                          ? "net-positive"
+                          : b.netCents < 0
+                            ? "net-negative"
+                            : ""
+                      }
+                    >
+                      {b.netCents > 0
+                        ? `应收 ${money(b.netCents)}`
+                        : b.netCents < 0
+                          ? `应付 ${money(-b.netCents)}`
+                          : "已平"}
+                    </strong>
+                  </div>
+                ))}
+              </details>
+            </div>
+          )}
         </>
       ) : null}
 
@@ -388,7 +511,7 @@ export function CostLedger({
                 disabled={busy}
                 onChange={(e) => handleScopeChange(e.target.value as CostScope)}
               >
-                {isOrganizer && <option value="shared">共同费用</option>}
+                <option value="shared">共同费用（大家分摊）</option>
                 <option value="branch">分支多人分摊</option>
                 <option value="personal">仅本人个人费用</option>
               </select>
@@ -412,11 +535,13 @@ export function CostLedger({
             <label>
               付款人
               <select
-                value={payerId}
-                disabled={busy}
+                value={!isOrganizer && scope === "shared" ? member.memberId : payerId}
+                disabled={busy || (!isOrganizer && scope === "shared")}
                 onChange={(e) => setPayerId(e.target.value)}
               >
-                <option value="">暂未指定</option>
+                {!(!isOrganizer && scope === "shared") && (
+                  <option value="">暂未指定</option>
+                )}
                 {workspace.members.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -425,6 +550,11 @@ export function CostLedger({
               </select>
             </label>
           </div>
+          {!isOrganizer && scope === "shared" && (
+            <p className="hint" style={{ padding: 0 }}>
+              普通成员可记录由本人垫付的共同消费（付款人固定为本人）。
+            </p>
+          )}
           <div>
             <p className="hint">
               参与成员（{scope === "personal"

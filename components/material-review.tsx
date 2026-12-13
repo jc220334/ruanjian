@@ -56,6 +56,10 @@ export function MaterialReview({
   const [budgetInputs, setBudgetInputs] = useState<Record<string, string>>({});
   const viewerRole = workspace?.members.find((m) => m.id === viewer)?.role;
   const isOrganizer = viewerRole === "organizer";
+  const memberName = (id: string | null) =>
+    (id ? workspace?.members.find((m) => m.id === id)?.name : null) ?? "该成员";
+  const canStageForMember = (d: MaterialApplyItemDecision) =>
+    isOrganizer && d.targetMemberId !== null && d.targetMemberId !== viewer;
   /** 与后端 material-apply 权限规则保持一致，返回不可操作的原因。 */
   function blockReason(d: MaterialApplyItemDecision): string | null {
     if (!viewer) return "尚未识别当前成员身份";
@@ -68,8 +72,46 @@ export function MaterialReview({
       d.targetMemberId !== null &&
       (d.hardness === "hard" || d.kind === "hard_constraint")
     )
-      return "其他成员的硬约束必须由本人确认";
+      return "其他成员的硬约束必须由本人确认，发起人可选择“代录为待本人确认”";
     return null;
+  }
+  function preselectWritableDecisions() {
+    if (!viewer) return;
+    setDecisions((old) =>
+      old.map((d) => {
+        if (d.targetMemberId === viewer) {
+          const prefill =
+            d.kind === "budget" && d.budgetMaxCents === undefined
+              ? parseBudgetCents(`${d.content} ${d.evidence[0]?.quote ?? ""}`)
+              : d.budgetMaxCents;
+          if (
+            prefill !== undefined &&
+            prefill !== null &&
+            d.kind === "budget"
+          ) {
+            setBudgetInputs((prev) => ({
+              ...prev,
+              [d.candidateId]: String(prefill / 100),
+            }));
+          }
+          return {
+            ...d,
+            action: "confirm",
+            ...(prefill !== undefined ? { budgetMaxCents: prefill } : {}),
+          };
+        }
+        if (canStageForMember(d)) {
+          const { budgetMaxCents: _omitted, ...rest } = d;
+          void _omitted;
+          return { ...rest, action: "stage_pending" };
+        }
+        if (isOrganizer && d.targetMemberId === null) {
+          return { ...d, action: "confirm" };
+        }
+        return d;
+      }),
+    );
+    setDone("");
   }
   const retry = useRef<{ body: string; key: string } | null>(null);
   const actor = () =>
@@ -172,8 +214,17 @@ export function MaterialReview({
     <section className="panel">
       <h2>逐条核对，再写入共识板</h2>
       <p className="hint">
-        默认全部忽略。硬约束和个人预算必须由本人确认；其他成员的内容请由对应成员进入后核对。截图识别不代表实时报价或余票。
+        默认全部忽略。归属本人的内容可直接确认；发起人可把队友的想法代录为「待本人确认」，代录后不会直接生效为已确认硬约束，队友进入后在 30 秒确认卡一键确认即可。截图识别不代表实时报价或余票。
       </p>
+      <div className="actions" style={{ marginBottom: "0.9rem" }}>
+        <button
+          type="button"
+          disabled={busy || !!done || !workspace || !viewer}
+          onClick={preselectWritableDecisions}
+        >
+          一键预选可写回项
+        </button>
+      </div>
       {decisions.map((d, i) => (
         <article className="signal" key={d.candidateId}>
           <p>原文：{d.evidence[0]?.quote}</p>
@@ -224,6 +275,11 @@ export function MaterialReview({
                 }
               >
                 <option value="skip">忽略：本次不写入</option>
+                {canStageForMember(d) && (
+                  <option value="stage_pending">
+                    代录为「待{memberName(d.targetMemberId)}本人确认」
+                  </option>
+                )}
                 <option disabled={!!blockReason(d)} value="confirm">
                   确认原文理解
                 </option>
@@ -279,7 +335,11 @@ export function MaterialReview({
             )}
           </div>
           {blockReason(d) && (
-            <p className="hint">仅可忽略：{blockReason(d)}。</p>
+            <p className="hint">
+              {canStageForMember(d)
+                ? `不可直接代确认：${blockReason(d)}。`
+                : `仅可忽略：${blockReason(d)}。`}
+            </p>
           )}
           <p className="hint">
             {d.hardness === "hard" ? "硬约束 · 必须本人复核" : "偏好 / 待澄清"}{" "}

@@ -3,7 +3,15 @@ import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { getDatabaseWorkspace } from "@/lib/db-services/trip-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import type { DraftPlan } from "@/ai";
-import type { FinalTripPlan, PlanList, PlanSummary } from "@/types/trip";
+import {
+  planVoteStances,
+  type FinalTripPlan,
+  type PlanList,
+  type PlanSummary,
+  type PlanVoteItem,
+  type PlanVoteStance,
+  type PlanVoteSummary,
+} from "@/types/trip";
 import type { PlanAgentContext } from "@/lib/ai/plan-context";
 
 function parseJson<T>(value: string, field: string): T {
@@ -14,24 +22,84 @@ function parseJson<T>(value: string, field: string): T {
   }
 }
 
+const VOTE_STANCE_SET = new Set<string>(planVoteStances);
+
+export function buildPlanVoteSummaries(
+  planIds: string[],
+  rows: Array<{
+    planId: string;
+    memberId: string;
+    stance: string;
+    comment: string | null;
+    updatedAt: Date | string;
+  }>,
+  viewerMemberId: string,
+): Record<string, PlanVoteSummary> {
+  const summaries: Record<string, PlanVoteSummary> = {};
+  for (const planId of planIds) {
+    const counts: Record<PlanVoteStance, number> = {
+      love: 0,
+      acceptable: 0,
+      reluctant: 0,
+      reject: 0,
+    };
+    const votes: PlanVoteItem[] = [];
+    for (const row of rows) {
+      if (row.planId !== planId || !VOTE_STANCE_SET.has(row.stance)) continue;
+      const stance = row.stance as PlanVoteStance;
+      counts[stance] += 1;
+      votes.push({
+        memberId: row.memberId,
+        stance,
+        comment: row.comment ?? null,
+        updatedAt:
+          typeof row.updatedAt === "string"
+            ? row.updatedAt
+            : row.updatedAt.toISOString(),
+      });
+    }
+    summaries[planId] = {
+      planId,
+      counts,
+      votes,
+      myVote: votes.find((v) => v.memberId === viewerMemberId) ?? null,
+    };
+  }
+  return summaries;
+}
+
 export async function getDatabasePlans(params: {
   request: Request;
   tripId: string;
 }): Promise<PlanList> {
-  await getActiveMemberContext(params.request, params.tripId);
+  const context = await getActiveMemberContext(params.request, params.tripId);
 
-  const plans = await prisma.plan.findMany({
-    where: { tripId: params.tripId },
-    orderBy: { createdAt: "asc" },
-  });
+  const [plans, voteRows] = await Promise.all([
+    prisma.plan.findMany({
+      where: { tripId: params.tripId },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.planVote.findMany({
+      where: { tripId: params.tripId },
+      orderBy: { updatedAt: "desc" },
+    }),
+  ]);
+
+  const summaries = plans.map((plan) =>
+    parseJson<PlanSummary>(plan.payloadJson, `plan:${plan.id}`),
+  );
+  const votesByPlanId = buildPlanVoteSummaries(
+    summaries.map((plan) => plan.id),
+    voteRows,
+    context.member.id,
+  );
 
   return {
     tripId: params.tripId,
     isDemo: false,
-    plans: plans.map((plan) =>
-      parseJson<PlanSummary>(plan.payloadJson, `plan:${plan.id}`),
-    ),
+    plans: summaries,
     nextPageAfterSelection: `/trips/${params.tripId}/plan`,
+    votesByPlanId,
   };
 }
 
@@ -134,6 +202,13 @@ export async function saveGeneratedCandidatePlans(params: {
       });
     }
 
+    await tx.planVote.deleteMany({
+      where: {
+        tripId: params.context.tripId,
+        planId: { in: summaries.map((summary) => summary.id) },
+      },
+    });
+
     if (["draft", "collecting", "planning"].includes(trip.status)) {
       await tx.trip.update({
         where: { id: trip.id },
@@ -143,6 +218,80 @@ export async function saveGeneratedCandidatePlans(params: {
   });
 
   return summaries;
+}
+
+export async function voteOnDatabasePlan(params: {
+  request: Request;
+  tripId: string;
+  planId: string;
+  stance: PlanVoteStance;
+  comment?: string;
+}): Promise<{ vote: PlanVoteItem; summary: PlanVoteSummary }> {
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  if (context.trip.status === "completed") {
+    throw new MockServiceError(
+      409,
+      "TRIP_COMPLETED_LOCKED",
+      "旅行已完成锁定，禁止再对方案表态",
+    );
+  }
+
+  const plan = await prisma.plan.findFirst({
+    where: { id: params.planId, tripId: params.tripId },
+  });
+  if (!plan) {
+    throw new MockServiceError(
+      404,
+      "PLAN_NOT_FOUND",
+      "找不到该方案",
+      "planId",
+    );
+  }
+
+  const trimmedComment = params.comment?.trim() || null;
+  if (params.stance === "reject" && !trimmedComment) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "选择无法接受时请填写一句话原因",
+      "comment",
+    );
+  }
+
+  await prisma.planVote.upsert({
+    where: {
+      planId_memberId: {
+        planId: params.planId,
+        memberId: context.member.id,
+      },
+    },
+    create: {
+      tripId: params.tripId,
+      planId: params.planId,
+      memberId: context.member.id,
+      stance: params.stance,
+      comment: trimmedComment,
+    },
+    update: {
+      stance: params.stance,
+      comment: trimmedComment,
+    },
+  });
+
+  const rows = await prisma.planVote.findMany({
+    where: { tripId: params.tripId, planId: params.planId },
+    orderBy: { updatedAt: "desc" },
+  });
+  const summary = buildPlanVoteSummaries(
+    [params.planId],
+    rows,
+    context.member.id,
+  )[params.planId]!;
+
+  return {
+    vote: summary.myVote!,
+    summary,
+  };
 }
 
 export async function publishDatabasePlan(params: {
