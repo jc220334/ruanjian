@@ -92,6 +92,8 @@ export const dataConfidences = [
   "cached",
   "estimated",
   "mock",
+  "user_confirmed_screenshot",
+  "baidu_reference",
 ] as const;
 
 export const DataConfidenceSchema = z.enum(dataConfidences);
@@ -255,6 +257,14 @@ export const apiErrorCodes = [
   "WEATHER_DISTRICT_NOT_FOUND",
   "AI_RATE_LIMITED",
   "AI_DAILY_QUOTA_EXHAUSTED",
+  "TRANSPORT_EVIDENCE_NOT_FOUND",
+  "TRANSPORT_EVIDENCE_NOT_CONFIRMED",
+  "TRANSPORT_EVIDENCE_INVALID_TRANSITION",
+  "TRANSPORT_EXTRACTION_FAILED",
+  "EXTERNAL_LINK_NOT_WHITELISTED",
+  "HARD_CONSTRAINT_CHECK_NOT_FOUND",
+  "HARD_CONSTRAINT_CONFIRMATION_STALE",
+  "AI_CONFIRMATION_FORBIDDEN",
 ] as const;
 
 export const ApiErrorCodeSchema = z.enum(apiErrorCodes);

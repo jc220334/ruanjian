@@ -15,3 +15,5 @@ export * from "./permissions";
 export * from "./plan-versions";
 export * from "./persistence";
 export * from "./ride-orders";
+export * from "./transport-evidence";
+export * from "./minimal-hard-constraints";

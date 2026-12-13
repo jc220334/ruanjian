@@ -13,6 +13,8 @@ export const dataSourceKinds = [
   "weather_forecast",
   "official_deeplink",
   "screenshot_ocr",
+  "user_confirmed_screenshot",
+  "baidu_reference",
   "user_oral",
   "heuristic_estimate",
   "mock_adapter",
@@ -54,6 +56,16 @@ export const ALLOWED_CONFIDENCE_BY_SOURCE_KIND: Record<
   },
   screenshot_ocr: {
     allowedConfidences: ["estimated"],
+    mustRecheck: true,
+    canClaimRealTimeInventory: false,
+  },
+  user_confirmed_screenshot: {
+    allowedConfidences: ["user_confirmed_screenshot"],
+    mustRecheck: true,
+    canClaimRealTimeInventory: false,
+  },
+  baidu_reference: {
+    allowedConfidences: ["baidu_reference"],
     mustRecheck: true,
     canClaimRealTimeInventory: false,
   },

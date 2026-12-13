@@ -39,6 +39,20 @@ export const DATA_CONFIDENCE_UI_COPY = {
     defaultSummary: "从聊天或攻略截图识别的参考信息，不代表当前实时库存或实价。",
     defaultRecheckBanner: "截图信息可能已过期，请成员核对或前往官方渠道确认。",
   },
+  user_confirmed_screenshot: {
+    badge: "使用者上传并确认",
+    tone: "cached" as const,
+    defaultSummary:
+      "由使用者自行查询官方渠道后上传截图并逐项确认，不代表官方实时余票或锁价。",
+    defaultRecheckBanner:
+      "购票与付款均由使用者自行在官方渠道完成，下单前请以官方页面为准。",
+  },
+  baidu_reference: {
+    badge: "百度参考票价",
+    tone: "warning" as const,
+    defaultSummary: "来自百度地点信息，仅作参考票价，不是实时门票价格或官方库存。",
+    defaultRecheckBanner: "不是实时门票价格，门票由使用者自行购买。",
+  },
   user_oral: {
     badge: "成员口述 · 待核对",
     tone: "warning" as const,
@@ -66,7 +80,7 @@ export const DATA_CONFIDENCE_UI_COPY = {
 } as const;
 
 const LIVE_INVENTORY_CLAIM_REGEX =
-  /(实时余票|实时库存|官方实时价|保证有票|当前实时有房|已锁价|实时可订)/;
+  /(实时余票|实时库存|官方实时价|保证有票|当前实时有房|已锁价|实时可订|实时票价|可立即预约|官方库存)/;
 
 export function detectScreenshotLiveInventoryViolation(params: {
   sourceKind: DataSourceKind;
@@ -186,5 +200,126 @@ export function formatDataProvenanceDisplay(
       ? (provenance.recheckReason ?? template.defaultRecheckBanner)
       : null,
     sourceLabel,
+  };
+}
+
+export const BAIDU_QUOTA_DEFAULTS = {
+  rateLimitPerMinute: 20,
+  dailyQuota: 80,
+  providerDailyQuota: 80,
+  routeCacheTtlSeconds: 900,
+  nameAddressCacheTtlSeconds: 7 * 86400,
+  detailPriceCacheTtlSeconds: 24 * 3600,
+  timezone: "Asia/Shanghai",
+  persistenceBackend: "sqlite",
+} as const;
+
+export type BaiduAttractionReferencePriceDisplay = {
+  hasReferencePrice: boolean;
+  priceText: string;
+  sourceText: "来源：百度地点信息";
+  updatedAtText: string;
+  disclaimer: "说明：不是实时门票价格，门票由使用者自行购买";
+  dataConfidence: "baidu_reference";
+  cacheStatusNotice: "缓存已过期，仅供参考" | null;
+};
+
+/**
+ * Formats Baidu attraction reference pricing per Task 3 Sec 7:
+ * missing, empty, or `0` prices NEVER render as "免费" or "¥0".
+ */
+export function formatBaiduAttractionReferencePrice(params: {
+  priceYuan?: number | string | null;
+  fetchedAt: string;
+  isExpiredCacheFallback?: boolean;
+}): BaiduAttractionReferencePriceDisplay {
+  const raw = params.priceYuan;
+  const numericPrice =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && raw.trim() !== ""
+        ? Number(raw.trim())
+        : NaN;
+  const hasReferencePrice =
+    Number.isFinite(numericPrice) && numericPrice > 0;
+
+  return {
+    hasReferencePrice,
+    priceText: hasReferencePrice
+      ? `参考票价：¥${numericPrice}`
+      : "暂无参考票价，请以官方购票渠道为准",
+    sourceText: "来源：百度地点信息",
+    updatedAtText: `更新时间：${params.fetchedAt}`,
+    disclaimer: "说明：不是实时门票价格，门票由使用者自行购买",
+    dataConfidence: "baidu_reference",
+    cacheStatusNotice: params.isExpiredCacheFallback
+      ? "缓存已过期，仅供参考"
+      : null,
+  };
+}
+
+export type BaiduQuotaDegradationDecision = {
+  allowRemoteRequest: boolean;
+  serveFromCache: boolean;
+  isExpiredCacheFallback: boolean;
+  quotaExhausted: boolean;
+  blocksCoreTripFlow: false;
+  errorCode?: "MAP_DAILY_QUOTA_EXHAUSTED";
+  notice: string | null;
+};
+
+/**
+ * Evaluates shared account-level Baidu daily quota protection (80/day default,
+ * persisted in SQLite by Asia/Shanghai natural day) and read-only expired cache degradation.
+ */
+export function evaluateBaiduQuotaDegradation(params: {
+  dailyUsedCount: number;
+  dailyLimit?: number;
+  hasFreshCache: boolean;
+  hasExpiredCache: boolean;
+}): BaiduQuotaDegradationDecision {
+  const dailyLimit = params.dailyLimit ?? BAIDU_QUOTA_DEFAULTS.dailyQuota;
+
+  if (params.hasFreshCache) {
+    return {
+      allowRemoteRequest: false,
+      serveFromCache: true,
+      isExpiredCacheFallback: false,
+      quotaExhausted: false,
+      blocksCoreTripFlow: false,
+      notice: null,
+    };
+  }
+
+  if (params.dailyUsedCount >= dailyLimit) {
+    if (params.hasExpiredCache) {
+      return {
+        allowRemoteRequest: false,
+        serveFromCache: true,
+        isExpiredCacheFallback: true,
+        quotaExhausted: true,
+        blocksCoreTripFlow: false,
+        errorCode: "MAP_DAILY_QUOTA_EXHAUSTED",
+        notice: "缓存已过期，仅供参考",
+      };
+    }
+    return {
+      allowRemoteRequest: false,
+      serveFromCache: false,
+      isExpiredCacheFallback: false,
+      quotaExhausted: true,
+      blocksCoreTripFlow: false,
+      errorCode: "MAP_DAILY_QUOTA_EXHAUSTED",
+      notice: "今日百度地图免费额度已用完，已停止远端请求，不影响行程编辑与发布。",
+    };
+  }
+
+  return {
+    allowRemoteRequest: true,
+    serveFromCache: false,
+    isExpiredCacheFallback: false,
+    quotaExhausted: false,
+    blocksCoreTripFlow: false,
+    notice: null,
   };
 }

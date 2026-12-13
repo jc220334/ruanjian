@@ -81,7 +81,14 @@ export const hardConstraintStatuses = [
 
 export type HardConstraintStatus = (typeof hardConstraintStatuses)[number];
 
-export const dataConfidences = ["live", "cached", "estimated", "mock"] as const;
+export const dataConfidences = [
+  "live",
+  "cached",
+  "estimated",
+  "mock",
+  "user_confirmed_screenshot",
+  "baidu_reference",
+] as const;
 
 export type DataConfidence = (typeof dataConfidences)[number];
 

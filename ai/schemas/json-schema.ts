@@ -41,6 +41,18 @@ import {
   TripPlanSchema,
 } from "./trip-plan";
 import { LivePlanSchema } from "./change-event";
+import {
+  HardConstraintCheckResultSchema,
+  HardConstraintConfirmationRecordSchema,
+  HardConstraintEvaluationReportSchema,
+  MinimalHardConstraintSchema,
+} from "./minimal-hard-constraints";
+import {
+  BaiduAttractionDetailSchema,
+  ExternalQueryLinkSchema,
+  TransportScreenshotRawExtractSchema,
+  UserTransportEvidenceSchema,
+} from "./transport-evidence";
 import { VisionModelRawResponseSchema } from "./vision";
 
 export const CORE_DOMAIN_SCHEMAS = {
@@ -78,6 +90,14 @@ export const CORE_DOMAIN_SCHEMAS = {
   Task: TaskSchema,
   VisionModelRawResponse: VisionModelRawResponseSchema,
   AiRun: AiRunSchema,
+  UserTransportEvidence: UserTransportEvidenceSchema,
+  TransportScreenshotRawExtract: TransportScreenshotRawExtractSchema,
+  ExternalQueryLink: ExternalQueryLinkSchema,
+  BaiduAttractionDetail: BaiduAttractionDetailSchema,
+  MinimalHardConstraint: MinimalHardConstraintSchema,
+  HardConstraintConfirmationRecord: HardConstraintConfirmationRecordSchema,
+  HardConstraintCheckResult: HardConstraintCheckResultSchema,
+  HardConstraintEvaluationReport: HardConstraintEvaluationReportSchema,
 } as const;
 
 export type CoreDomainSchemaName = keyof typeof CORE_DOMAIN_SCHEMAS;
