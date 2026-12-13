@@ -424,6 +424,29 @@ export async function removeOrLeaveDatabaseMember(params: {
     );
   }
 
+  const transportEvidence = await prisma.userTransportEvidence.findMany({
+    where: {
+      tripId: params.tripId,
+      selectionStatus: { not: "cancelled" },
+    },
+    select: {
+      uploadedByMemberId: true,
+      applicableMemberIdsJson: true,
+    },
+  });
+  const hasTransportEvidence = transportEvidence.some(
+    (item) =>
+      item.uploadedByMemberId === target.id ||
+      parseParticipantIds(item.applicableMemberIdsJson).includes(target.id),
+  );
+  if (hasTransportEvidence) {
+    throw new MockServiceError(
+      409,
+      "MEMBER_HAS_TRANSPORT_EVIDENCE",
+      "该成员仍有有效交通截图证据，请先取消或处理相关交通方案后再移除",
+    );
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.conflictConfirmation.deleteMany({
       where: { tripId: params.tripId, memberId: target.id },

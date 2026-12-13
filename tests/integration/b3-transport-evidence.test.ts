@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MEMBER_SESSION_COOKIE } from "@/lib/auth/session";
-import { createMemberSession } from "@/lib/db-services/member-service";
+import {
+  createMemberSession,
+  removeOrLeaveDatabaseMember,
+} from "@/lib/db-services/member-service";
 import { createTripInDatabase } from "@/lib/db-services/trip-service";
 import { prisma } from "@/lib/db";
 import {
@@ -366,5 +369,29 @@ describe("B3 transport screenshot evidence", () => {
     >;
     expect(requestBody).not.toHaveProperty("tools");
     expect(JSON.stringify(requestBody)).not.toContain("test-vision-key");
+  });
+
+  it("prevents removing a member who still has active transport evidence", async () => {
+    const { trip, member } = await createFixture();
+    await extractFixture({
+      tripId: trip.tripId,
+      token: member.token,
+      memberId: member.member.memberId,
+    });
+    const memberRequest = requestWithToken(
+      `http://localhost/api/trips/${trip.tripId}/members/${member.member.memberId}`,
+      member.token,
+    );
+
+    await expect(
+      removeOrLeaveDatabaseMember({
+        request: memberRequest,
+        tripId: trip.tripId,
+        targetMemberId: member.member.memberId,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "MEMBER_HAS_TRANSPORT_EVIDENCE",
+    });
   });
 });
