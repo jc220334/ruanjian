@@ -58,6 +58,7 @@ ${rendered.renderedJsonSchema}`,
         startAt: context.startAt,
         endAt: context.endAt,
       },
+      selectedPlaces: context.selectedPlaces,
       members: context.members,
       confirmedSignals: context.confirmedSignals,
       agreed: context.agreed,
@@ -68,11 +69,20 @@ ${rendered.renderedJsonSchema}`,
   };
 }
 
-function mockConfig(config: TextProviderConfig): TextProviderConfig {
+function mockConfig(
+  config: TextProviderConfig,
+  context: PlanAgentContext,
+): TextProviderConfig {
+  const contextualPlans = JSON.parse(
+    JSON.stringify(demoPlans)
+      .replaceAll("近郊古镇", context.destination)
+      .replaceAll("青岛", context.destination)
+      .replaceAll("秦皇岛", context.destination),
+  ) as typeof demoPlans;
   return {
     ...config,
     mode: "mock",
-    mockResponder: () => ({ plans: demoPlans }),
+    mockResponder: () => ({ plans: contextualPlans }),
   };
 }
 
@@ -152,7 +162,7 @@ export async function generatePlansWithTools(params: {
     toolLoop = await runToolLoop({
       context: params.context,
       handlers,
-      config: mockConfig(config),
+      config: mockConfig(config, params.context),
       fetchFn: config.fetchFn,
     });
     toolLoop.warnings.push(
@@ -162,7 +172,7 @@ export async function generatePlansWithTools(params: {
 
   const messages = buildPlanPrompt(params.context, toolLoop);
   const finalConfig =
-    config.mode === "mock" ? mockConfig(config) : config;
+    config.mode === "mock" ? mockConfig(config, params.context) : config;
   let finalResult = await generateStructured({
     messages,
     schemaName: "DraftPlan",
@@ -176,7 +186,7 @@ export async function generatePlansWithTools(params: {
       messages,
       schemaName: "DraftPlan",
       schema: PlansOutputSchema,
-      config: mockConfig(config),
+      config: mockConfig(config, params.context),
     });
   }
 

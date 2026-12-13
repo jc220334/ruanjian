@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { apiError, apiSuccess } from "@/lib/api-response";
 import { generatePlansWithTools } from "@/lib/ai/plan-generation-service";
 import { buildPlanAgentContext } from "@/lib/ai/plan-context";
@@ -5,6 +7,19 @@ import { saveGeneratedCandidatePlans } from "@/lib/db-services/plan-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { handleRouteError } from "@/lib/route-error";
 import { authorizeAndConsumeAiAccess } from "@/lib/security/ai-access";
+
+const SelectedPlaceSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  address: z.string().trim().max(300).optional(),
+  city: z.string().trim().max(40).optional(),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
+
+const GeneratePlansBodySchema = z.object({
+  selectedRegion: z.string().trim().max(40).optional(),
+  selectedPlaces: z.array(SelectedPlaceSchema).max(12).default([]),
+});
 
 export async function POST(
   request: Request,
@@ -15,6 +30,34 @@ export async function POST(
   try {
     await authorizeAndConsumeAiAccess({ request, tripId });
     const planContext = await buildPlanAgentContext(request, tripId);
+    let body: unknown = {};
+    if (
+      request.body &&
+      request.headers.get("content-type")?.includes("application/json")
+    ) {
+      try {
+        body = await request.json();
+      } catch {
+        return apiError(400, "INVALID_REQUEST", "请求体必须是合法JSON");
+      }
+    }
+    const parsedBody = GeneratePlansBodySchema.safeParse(body);
+    if (!parsedBody.success) {
+      return apiError(
+        400,
+        "INVALID_REQUEST",
+        parsedBody.error.issues[0]?.message ?? "地图选点参数不合法",
+        parsedBody.error.issues[0]?.path.join("."),
+      );
+    }
+    const latestPlaceCity = [...parsedBody.data.selectedPlaces]
+      .reverse()
+      .find((place) => place.city)?.city;
+    if (parsedBody.data.selectedRegion || latestPlaceCity) {
+      planContext.destination =
+        parsedBody.data.selectedRegion || latestPlaceCity!;
+    }
+    planContext.selectedPlaces = parsedBody.data.selectedPlaces;
     const result = await generatePlansWithTools({
       context: planContext,
     });

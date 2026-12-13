@@ -20,7 +20,8 @@ const EXTERNAL_QUERY_LINKS: readonly ExternalQueryLink[] = [
     id: "rail-12306",
     category: "rail",
     label: "铁路 12306",
-    description: "查询火车票；若账户提供空铁联运，也可查看相应产品。",
+    description:
+      "余票列表不显示票价。选择车次后点击“预订”，在席别页面查看票价；若账户提供空铁联运，也可查看相应产品。",
     url: "https://kyfw.12306.cn/otn/leftTicket/init",
   },
   {

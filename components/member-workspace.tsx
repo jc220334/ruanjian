@@ -2043,6 +2043,12 @@ export function MemberWorkspace({
                           clearPreviewDraft(tripId);
                           setSelected(null);
                           setFinalPreview(null);
+                          const selectedPlaces =
+                            parseSelectedPlacesDraft(tripId);
+                          const selectedRegion =
+                            sessionStorage.getItem(
+                              `weekend:places-region:${tripId}`,
+                            ) ?? "";
                           const response = await api<{
                             warnings: string[];
                             savedToCandidates: boolean;
@@ -2054,8 +2060,18 @@ export function MemberWorkspace({
                           }>(`${prefix}/ai/plans/generate`, {
                             method: "POST",
                             timeoutMs: LONG_REQUEST_TIMEOUT_MS.plans,
+                            body: JSON.stringify({
+                              selectedRegion,
+                              selectedPlaces,
+                            }),
                           });
                           setGenerationNotes([
+                            ...(selectedRegion
+                              ? [`地图目的地：${selectedRegion}`]
+                              : []),
+                            ...(selectedPlaces.length
+                              ? [`地图已选景点：${selectedPlaces.length} 个`]
+                              : []),
                             `生成模式：${response.execution.providerMode}${response.execution.usedFallback ? " · 已降级" : ""}`,
                             `工具查询记录：${response.toolObservations.length} 条`,
                             ...response.toolObservations.map(

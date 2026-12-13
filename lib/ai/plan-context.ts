@@ -6,6 +6,13 @@ export type PlanAgentContext = {
   tripId: string;
   isDemo: boolean;
   destination: string;
+  selectedPlaces: Array<{
+    name: string;
+    address?: string;
+    city?: string;
+    latitude: number;
+    longitude: number;
+  }>;
   origin: string;
   startAt: string;
   endAt: string;
@@ -55,6 +62,7 @@ export async function buildPlanAgentContext(
     tripId,
     isDemo: workspace.trip.isDemo,
     destination: workspace.trip.destinationPreference ?? "青岛",
+    selectedPlaces: [],
     origin: workspace.trip.origin,
     startAt: workspace.trip.startAt,
     endAt: workspace.trip.endAt,

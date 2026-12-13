@@ -393,6 +393,10 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
               </a>
             ))}
           </div>
+          <p className="hint">
+            12306 的余票列表没有票价。请点击目标车次的“预订”，进入席别选择页后再截图，
+            截图应包含车次、席别和票价。
+          </p>
           <div className="form-grid">
             <label>
               交通方向
@@ -421,7 +425,7 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
               </select>
             </label>
             <label className="full">
-              查询结果截图
+              包含席别和票价的截图
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"

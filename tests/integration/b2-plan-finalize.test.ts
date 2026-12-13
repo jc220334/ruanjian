@@ -200,4 +200,39 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
     expect(response.status).toBe(409);
     expect(payload.error.code).toBe("VERSION_CONFLICT");
   });
+
+  it("uses the city and places selected on the map when generating candidates", async () => {
+    const created = await createTripFixture();
+    const response = await generatePlansRoute(
+      requestWithToken(
+        `http://localhost/api/trips/${created.tripId}/ai/plans/generate`,
+        created.sessionToken,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            selectedRegion: "成都",
+            selectedPlaces: [
+              {
+                name: "成都武侯祠博物馆",
+                address: "四川省成都市武侯区武侯祠大街231号",
+                city: "成都",
+                latitude: 30.65,
+                longitude: 104.05,
+              },
+            ],
+          }),
+        },
+      ),
+      { params: Promise.resolve({ tripId: created.tripId }) },
+    );
+    const payload = (await response.json()) as {
+      data: { plans: Array<{ destination: string }> };
+    };
+
+    expect(response.status).toBe(200);
+    expect(payload.data.plans).toHaveLength(3);
+    expect(
+      payload.data.plans.every((plan) => plan.destination === "成都"),
+    ).toBe(true);
+  });
 });
