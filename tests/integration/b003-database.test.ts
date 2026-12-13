@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MEMBER_SESSION_COOKIE } from "@/lib/auth/session";
+import { GET as liveEventsRoute } from "@/app/api/trips/[tripId]/events/route";
 import { prisma } from "@/lib/db";
 import {
   createMemberSession,
@@ -27,6 +28,7 @@ import {
   getDatabaseWorkspace,
   getInvitePreview,
 } from "@/lib/db-services/trip-service";
+import { getLiveSyncSnapshot } from "@/lib/services/live-sync-service";
 import type {
   FinalTripPlan,
   PlanSummary,
@@ -435,5 +437,58 @@ describe("B-003 database workflow", () => {
     await prisma.mapCacheEntry.deleteMany({
       where: { key: "weather-district:威海" },
     });
+  });
+
+  it("changes the live-sync revision after shared trip data changes", async () => {
+    const created = await createTripFixture();
+    const before = await getLiveSyncSnapshot(created.tripId);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await prisma.trip.update({
+      where: { id: created.tripId },
+      data: { status: "collecting" },
+    });
+    const after = await getLiveSyncSnapshot(created.tripId);
+
+    expect(before).not.toBeNull();
+    expect(after).not.toBeNull();
+    expect(after?.revision).not.toBe(before?.revision);
+  });
+
+  it("streams shared-state events after another member changes the trip", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    const created = await createTripFixture();
+    const abort = new AbortController();
+    const request = requestWithToken(
+      `http://localhost/api/trips/${created.tripId}/events`,
+      created.sessionToken,
+      { signal: abort.signal },
+    );
+    const response = await liveEventsRoute(request, {
+      params: Promise.resolve({ tripId: created.tripId }),
+    });
+    expect(response.headers.get("content-type")).toContain(
+      "text/event-stream",
+    );
+    const reader = response.body?.getReader();
+    expect(reader).toBeDefined();
+    const decoder = new TextDecoder();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const first = await reader!.read();
+    expect(decoder.decode(first.value)).toContain(
+      "event: shared-state",
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await prisma.trip.update({
+      where: { id: created.tripId },
+      data: { status: "collecting" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2_700));
+    const next = await reader!.read();
+    expect(decoder.decode(next.value)).toContain(
+      "event: shared-state",
+    );
+    abort.abort();
+    await reader!.cancel();
   });
 });

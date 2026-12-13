@@ -1028,6 +1028,38 @@ input[aria-invalid="true"] {
   flex-wrap: wrap;
 }
 
+.live-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.45rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.live-sync-badge.connected {
+  border-color: #a7d9c4;
+  background: #e6f7ef;
+  color: #17634b;
+}
+
+.live-sync-badge.connecting,
+.live-sync-badge.polling {
+  border-color: #edd29e;
+  background: #fff8e8;
+  color: #845d12;
+}
+
+.live-sync-badge.offline {
+  border-color: #e7b0b0;
+  background: #fff0f0;
+  color: #8e3030;
+}
+
 .identity-bar-actions {
   display: flex;
   align-items: center;
