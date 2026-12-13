@@ -130,6 +130,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [refreshNotice, setRefreshNotice] = useState("");
   const recommendationFormRef = useRef<HTMLFormElement | null>(null);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
+  const seenPlacesRef = useRef<Place[]>([]);
   // 演示旅行需要携带演示身份头；正式旅行由 Cookie 识别，此值为空。
   const actor = () => {
     try {
@@ -189,15 +190,24 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           city: nextRegion,
         }));
         if (options.append) {
-          const additions = dedupePlaces(normalized, [...places, ...selected]);
-          setPlaces((current) => [...current, ...additions]);
+          const additions = dedupePlaces(normalized, [
+            ...seenPlacesRef.current,
+            ...selected,
+          ]);
+          setPlaces(additions);
+          seenPlacesRef.current = [
+            ...seenPlacesRef.current,
+            ...additions,
+          ];
           setRefreshNotice(
             additions.length
-              ? `已加载 ${additions.length} 个新景点，没有重复展示。`
-              : "这一页没有发现新的景点，可以继续刷新或更换关键词。",
+              ? `已刷新为下一批，加载 ${additions.length} 个新景点；旧批次已替换，已选景点仍保留。`
+              : "这一批没有发现新的景点，可以继续刷新或更换关键词。",
           );
         } else {
-          setPlaces(dedupePlaces(normalized, selected));
+          const initialPlaces = dedupePlaces(normalized, selected);
+          setPlaces(initialPlaces);
+          seenPlacesRef.current = initialPlaces;
         }
         setUpdated(r.metadata.fetchedAt);
         setRegion(nextRegion);
@@ -497,7 +507,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             onClick={() => void refreshPlaces()}
           >
             <IconRefresh size={15} />
-            刷新景点（换一批）
+            刷新景点（下一批）
           </button>
           <button
             type="button"
@@ -564,6 +574,11 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           <p className="hint">
             {recommendationSummary}
             。费用为 AI 估算，距离为百度坐标之间的直线距离。
+          </p>
+        )}
+        {lastSearch && places.length > 0 && (
+          <p className="hint">
+            当前为第 {lastSearch.page + 1} 批搜索结果；刷新会用下一批替换当前卡片。
           </p>
         )}
       </form>
