@@ -16,6 +16,7 @@ function geocodeResponse(lat: number, lng: number) {
 
 beforeEach(() => {
   vi.stubEnv("TRIP_DATA_MODE", "mock");
+  vi.stubEnv("MAP_API_KEY", "test-baidu-map-key");
   vi.stubEnv("MAP_DAILY_QUOTA", "80");
   vi.stubEnv("MAP_PROVIDER_DAILY_QUOTA", "80");
   resetMapAccessStateForTests();

@@ -59,6 +59,7 @@ function routeResponse() {
 
 beforeEach(() => {
   vi.stubEnv("TRIP_DATA_MODE", "mock");
+  vi.stubEnv("MAP_API_KEY", "test-baidu-map-key");
   vi.stubEnv("MAP_RATE_LIMIT_PER_MINUTE", "20");
   vi.stubEnv("MAP_DAILY_QUOTA", "80");
   vi.stubEnv("MAP_PROVIDER_DAILY_QUOTA", "80");

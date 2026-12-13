@@ -393,6 +393,7 @@ describe("B-003 database workflow", () => {
 
   it("persists dynamically resolved weather districts", async () => {
     vi.stubEnv("TRIP_DATA_MODE", "db");
+    vi.stubEnv("MAP_API_KEY", "test-baidu-map-key");
     const fetchFn = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
