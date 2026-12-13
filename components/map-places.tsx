@@ -7,6 +7,7 @@ import {
   IconFileText,
   IconLayers,
   IconMapPin,
+  IconRefresh,
   IconRoute,
   IconUsers,
 } from "@/components/ui-icons";
@@ -21,6 +22,7 @@ import type {
   MemberSession,
   TripWorkspaceV04,
 } from "@/types/trip";
+import { dedupePlaces } from "@/lib/place-dedupe";
 type Place = {
   name: string;
   address: string | null;
@@ -119,7 +121,13 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [recommendations, setRecommendations] = useState<
       DestinationRecommendation[]
     >([]),
-    [recommendationNotice, setRecommendationNotice] = useState("");
+    [recommendationNotice, setRecommendationNotice] = useState(""),
+    [lastSearch, setLastSearch] = useState<{
+      region: string;
+      query: string;
+      page: number;
+    } | null>(null),
+    [refreshNotice, setRefreshNotice] = useState("");
   const recommendationFormRef = useRef<HTMLFormElement | null>(null);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
   // 演示旅行需要携带演示身份头；正式旅行由 Cookie 识别，此值为空。
@@ -150,36 +158,69 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       String(f.get("query") ?? "").trim(),
     );
   }
-  async function runSearch(nextRegion: string, nextQuery: string) {
+  async function runSearch(
+    nextRegion: string,
+    nextQuery: string,
+    options: {
+      page?: number;
+      append?: boolean;
+      includeWeather?: boolean;
+    } = {},
+  ) {
     if (busy) return;
+    const page = options.page ?? 0;
     setBusy(true);
     setError("");
-    setWeatherError("");
+    if (!options.append) {
+      setWeatherError("");
+      setRefreshNotice("");
+    }
     try {
       try {
         const r = await request<{
           places: Place[];
           metadata: { fetchedAt: string };
         }>(
-          `/api/maps/places?tripId=${encodeURIComponent(tripId)}&query=${encodeURIComponent(nextQuery)}&region=${encodeURIComponent(nextRegion)}`,
+          `/api/maps/places?tripId=${encodeURIComponent(tripId)}&query=${encodeURIComponent(nextQuery)}&region=${encodeURIComponent(nextRegion)}&page=${page}`,
           actor(),
         );
-        setPlaces(r.places.map((p) => ({ ...p, city: nextRegion })));
+        const normalized = r.places.map((place) => ({
+          ...place,
+          city: nextRegion,
+        }));
+        if (options.append) {
+          const additions = dedupePlaces(normalized, [...places, ...selected]);
+          setPlaces((current) => [...current, ...additions]);
+          setRefreshNotice(
+            additions.length
+              ? `已加载 ${additions.length} 个新景点，没有重复展示。`
+              : "这一页没有发现新的景点，可以继续刷新或更换关键词。",
+          );
+        } else {
+          setPlaces(dedupePlaces(normalized, selected));
+        }
         setUpdated(r.metadata.fetchedAt);
         setRegion(nextRegion);
+        setLastSearch({
+          region: nextRegion,
+          query: nextQuery,
+          page,
+        });
         sessionStorage.setItem(regionDraftKey(tripId), nextRegion);
       } catch (e) {
         setError((e as Error).message);
       }
-      try {
-        const value = await request<Weather>(
-          `/api/weather?tripId=${encodeURIComponent(tripId)}&location=${encodeURIComponent(nextRegion)}`,
-          actor(),
-        );
-        setWeather(value);
-      } catch (e) {
-        setWeather(null);
-        setWeatherError((e as Error).message);
+      if (options.includeWeather !== false) {
+        try {
+          const value = await request<Weather>(
+            `/api/weather?tripId=${encodeURIComponent(tripId)}&location=${encodeURIComponent(nextRegion)}`,
+            actor(),
+          );
+          setWeather(value);
+        } catch (e) {
+          setWeather(null);
+          setWeatherError((e as Error).message);
+        }
       }
     } finally {
       setBusy(false);
@@ -339,6 +380,18 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     });
     void runSearch(city, "景点");
   }
+  async function refreshPlaces() {
+    if (!lastSearch || busy) return;
+    if (lastSearch.page >= 20) {
+      setRefreshNotice("已经到达可加载的最后一页，请更换地点关键词。");
+      return;
+    }
+    await runSearch(lastSearch.region, lastSearch.query, {
+      page: lastSearch.page + 1,
+      append: true,
+      includeWeather: false,
+    });
+  }
   function save(next: Place[]) {
     setSelected(next);
     sessionStorage.setItem(placeDraftKey(tripId), JSON.stringify(next));
@@ -440,6 +493,14 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           </button>
           <button
             type="button"
+            disabled={busy || !lastSearch}
+            onClick={() => void refreshPlaces()}
+          >
+            <IconRefresh size={15} />
+            刷新景点（换一批）
+          </button>
+          <button
+            type="button"
             disabled={recommendationBusy || busy}
             onClick={() => void recommendCities()}
           >
@@ -451,6 +512,11 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         {recommendationError && (
           <p className="feedback error" role="alert">
             {recommendationError}
+          </p>
+        )}
+        {refreshNotice && (
+          <p className="feedback" role="status">
+            {refreshNotice}
           </p>
         )}
         {recommendationNotice && (
