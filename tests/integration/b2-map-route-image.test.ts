@@ -41,6 +41,7 @@ describe("Baidu static route image", () => {
             { latitude: 36.0689, longitude: 120.3909 },
             { latitude: 36.062, longitude: 120.384 },
           ],
+          withPath: false,
         }),
       }),
     );
@@ -51,6 +52,6 @@ describe("Baidu static route image", () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
     const providerUrl = String(fetchFn.mock.calls[0]?.[0]);
     expect(providerUrl).toContain("/staticimage/v2");
-    expect(providerUrl).toContain("paths=");
+    expect(providerUrl).not.toContain("paths=");
   });
 });

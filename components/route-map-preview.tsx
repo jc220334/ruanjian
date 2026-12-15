@@ -40,8 +40,10 @@ function legPoints(leg: RouteMapPreviewLeg): Coordinate[] {
 
 export function RouteMapPreview({
   legs,
+  variant = "card",
 }: {
   legs: RouteMapPreviewLeg[];
+  variant?: "card" | "overlay";
 }) {
   const legPaths = legs.map((leg) => ({
     leg,
@@ -97,7 +99,13 @@ export function RouteMapPreview({
   }
 
   return (
-    <div className="route-map-frame">
+    <div
+      className={
+        variant === "overlay"
+          ? "route-map-overlay"
+          : "route-map-frame"
+      }
+    >
       <svg
         viewBox={`0 0 ${width} ${height}`}
         role="img"
@@ -128,22 +136,37 @@ export function RouteMapPreview({
           </filter>
         </defs>
 
-        <rect width={width} height={height} rx="24" fill="url(#route-map-background)" />
-        <rect width={width} height={height} rx="24" fill="url(#route-map-dots)" opacity="0.62" />
-        <path
-          d={`M0 ${height * 0.72} C ${width * 0.18} ${height * 0.55}, ${width * 0.28} ${height * 0.9}, ${width * 0.45} ${height * 0.72} S ${width * 0.78} ${height * 0.48}, ${width} ${height * 0.68}`}
-          fill="none"
-          stroke="#dcebe7"
-          strokeWidth="28"
-          opacity="0.65"
-        />
-        <path
-          d={`M ${width * 0.08} 0 C ${width * 0.2} ${height * 0.2}, ${width * 0.08} ${height * 0.38}, ${width * 0.24} ${height * 0.55} S ${width * 0.32} ${height * 0.86}, ${width * 0.42} ${height}`}
-          fill="none"
-          stroke="#e7f2ef"
-          strokeWidth="16"
-          opacity="0.78"
-        />
+        {variant === "card" && (
+          <>
+            <rect
+              width={width}
+              height={height}
+              rx="24"
+              fill="url(#route-map-background)"
+            />
+            <rect
+              width={width}
+              height={height}
+              rx="24"
+              fill="url(#route-map-dots)"
+              opacity="0.62"
+            />
+            <path
+              d={`M0 ${height * 0.72} C ${width * 0.18} ${height * 0.55}, ${width * 0.28} ${height * 0.9}, ${width * 0.45} ${height * 0.72} S ${width * 0.78} ${height * 0.48}, ${width} ${height * 0.68}`}
+              fill="none"
+              stroke="#dcebe7"
+              strokeWidth="28"
+              opacity="0.65"
+            />
+            <path
+              d={`M ${width * 0.08} 0 C ${width * 0.2} ${height * 0.2}, ${width * 0.08} ${height * 0.38}, ${width * 0.24} ${height * 0.55} S ${width * 0.32} ${height * 0.86}, ${width * 0.42} ${height}`}
+              fill="none"
+              stroke="#e7f2ef"
+              strokeWidth="16"
+              opacity="0.78"
+            />
+          </>
+        )}
 
         <g filter="url(#route-map-shadow)">
           {legPaths.map(({ leg, points }) => {
@@ -196,19 +219,23 @@ export function RouteMapPreview({
           </g>
         ))}
 
-        <g transform={`translate(${width - 76} 22)`}>
-          <rect width="54" height="30" rx="15" fill="#ffffff" opacity="0.9" />
-          <path d="M27 7 L34 22 L27 18 L20 22 Z" fill="#0f766e" />
-        </g>
+        {variant === "card" && (
+          <g transform={`translate(${width - 76} 22)`}>
+            <rect width="54" height="30" rx="15" fill="#ffffff" opacity="0.9" />
+            <path d="M27 7 L34 22 L27 18 L20 22 Z" fill="#0f766e" />
+          </g>
+        )}
       </svg>
-      <div className="route-map-legend" aria-hidden="true">
-        {Array.from(new Set(legs.map((leg) => leg.mode))).map((mode) => (
-          <span key={mode}>
-            <i style={{ background: modeColors[mode] }} />
-            {routeModeLabels[mode]}
-          </span>
-        ))}
-      </div>
+      {variant === "card" && (
+        <div className="route-map-legend" aria-hidden="true">
+          {Array.from(new Set(legs.map((leg) => leg.mode))).map((mode) => (
+            <span key={mode}>
+              <i style={{ background: modeColors[mode] }} />
+              {routeModeLabels[mode]}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

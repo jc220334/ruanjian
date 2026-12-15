@@ -238,6 +238,7 @@ export const BaiduStaticRouteInputSchema = z.object({
     .max(2_000),
   width: z.coerce.number().int().min(320).max(1_280).default(720),
   height: z.coerce.number().int().min(180).max(720).default(380),
+  withPath: z.boolean().default(true),
 });
 
 export type BaiduPlaceSearchInput = z.infer<
@@ -745,7 +746,7 @@ function sampleRoutePoints(
 }
 
 export async function fetchBaiduStaticRouteImage(
-  rawInput: BaiduStaticRouteInput,
+  rawInput: z.input<typeof BaiduStaticRouteInputSchema>,
   options: BaiduMapOptions = {},
 ): Promise<BaiduStaticRouteImage> {
   const input = BaiduStaticRouteInputSchema.parse(rawInput);
@@ -777,17 +778,18 @@ export async function fetchBaiduStaticRouteImage(
     )
     .join(";");
   const apiKey = resolveApiKey(options.apiKey);
-  const url = new URL("/staticimage/v2", BAIDU_MAP_BASE_URL);
-  url.searchParams.set("center", `${centerLongitude},${centerLatitude}`);
-  url.searchParams.set("zoom", String(zoom));
-  url.searchParams.set("width", String(input.width));
-  url.searchParams.set("height", String(input.height));
-  url.searchParams.set(
-    "paths",
-    `${path}|weight:6;color:0x0F766EFF;transparent:20`,
-  );
-  url.searchParams.set("scale", "1");
-  url.searchParams.set("ak", apiKey);
+  const query = [
+    `center=${centerLongitude},${centerLatitude}`,
+    `zoom=${zoom}`,
+    `width=${input.width}`,
+    `height=${input.height}`,
+    ...(input.withPath
+      ? [`paths=${path}`, "pathStyles=0x0f766e,7,1"]
+      : []),
+    "scale=1",
+    `ak=${encodeURIComponent(apiKey)}`,
+  ].join("&");
+  const url = `${BAIDU_MAP_BASE_URL}/staticimage/v2?${query}`;
 
   let response: Response;
   try {

@@ -115,16 +115,28 @@ type DestinationRecommendation = {
   distanceKm: number | null;
   withinBudget: boolean | null;
 };
-const mobilityStatusLabels: Record<SharedMobilityStatus, string> = {
-  detected: "地图检索到相关服务点",
-  not_detected: "未检索到",
-  unknown: "暂无法确认",
-};
-const seasonLabels = {
-  suitable: "季节适宜",
-  caution: "需要谨慎",
-  unsuitable: "不建议骑行",
-} as const;
+function cyclingConclusion(assessment: CyclingAssessment): string {
+  if (assessment.recommendedVehicle) {
+    const vehicle =
+      assessment.recommendedVehicle === "shared_e_bike"
+        ? "共享电瓶车"
+        : "共享单车";
+    return assessment.season === "caution"
+      ? `建议骑行${vehicle}：${assessment.seasonReason.replace(/[。]+$/u, "")}。`
+      : `建议骑行${vehicle}：当地有对应车辆，成员年龄、路程和季节均符合要求。`;
+  }
+  if (assessment.season === "unsuitable") {
+    return `不建议骑行：${assessment.seasonReason.replace(/[。]+$/u, "")}。`;
+  }
+  const ageReason = assessment.blockers.find(
+    (reason) => reason.includes("年龄") || reason.includes("未满12"),
+  );
+  const reason =
+    ageReason ??
+    assessment.blockers[0] ??
+    "当前条件不足以支持安全、稳定的骑行安排";
+  return `不建议骑行：${reason.replace(/[。]+$/u, "")}。`;
+}
 
 function routeHeadlineLabel(route: DisplayRoute): string {
   if (route.mode !== "transit") return route.recommendation.label;
@@ -175,7 +187,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [routeError, setRouteError] = useState(""),
     [cyclingAssessment, setCyclingAssessment] =
       useState<CyclingAssessment | null>(null),
-    [cyclingNotice, setCyclingNotice] = useState(""),
     [routeImageUrl, setRouteImageUrl] = useState<string | null>(null),
     [routeImageLoading, setRouteImageLoading] = useState(false),
     [routeImageError, setRouteImageError] = useState(""),
@@ -331,7 +342,8 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           tripId,
           points,
           width: 720,
-          height: 380,
+          height: 360,
+          withPath: false,
         }),
       });
       if (!response.ok) {
@@ -466,7 +478,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setRouteImageError("");
     setRouteImageLoading(false);
     setCyclingAssessment(null);
-    setCyclingNotice("");
     try {
       const orderedSelected = sortPlacesForVisitPreview(selected);
       const legs = orderedSelected.slice(0, -1);
@@ -498,11 +509,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         sharedEBike: mobility.sharedEBike,
       });
       setCyclingAssessment(assessment);
-      setCyclingNotice(
-        workspace
-          ? mobility.notice
-          : `${mobility.notice} 同时未能读取成员年龄，骑行推荐已关闭。`,
-      );
       const results = await mapWithConcurrency(
         legs,
         ROUTE_CONCURRENCY,
@@ -1041,66 +1047,41 @@ export function MapPlaces({ tripId }: { tripId: string }) {
               </strong>
               {cyclingAssessment && (
                 <div className="cycling-condition-card">
-                  <div className="section-title">
-                    <strong>骑行条件判断</strong>
-                    <span className="pill">
-                      {seasonLabels[cyclingAssessment.season]}
-                    </span>
-                  </div>
-                  <div className="metric-chips">
-                    <span className="metric-chip">
-                      <span>
-                        共享单车：
-                        {
-                          mobilityStatusLabels[
-                            cyclingAssessment.sharedBicycle
-                          ]
-                        }
-                      </span>
-                    </span>
-                    <span className="metric-chip">
-                      <span>
-                        共享电瓶车：
-                        {
-                          mobilityStatusLabels[
-                            cyclingAssessment.sharedEBike
-                          ]
-                        }
-                      </span>
-                    </span>
-                    <span className="metric-chip">
-                      <span>
-                        年龄条件：
-                        {cyclingAssessment.eBikeEligible
-                          ? "全员满16周岁"
-                          : cyclingAssessment.ordinaryBikeEligible
-                            ? "可骑普通自行车，但不是全员满16周岁"
-                            : "未满足或未填全年龄"}
-                      </span>
-                    </span>
-                  </div>
-                  <p>{cyclingAssessment.seasonReason}</p>
-                  {cyclingAssessment.blockers.map((reason) => (
-                    <p className="warning-text" key={reason}>
-                      {reason}
-                    </p>
-                  ))}
-                  <p className="hint">
-                    {cyclingNotice ||
-                      "共享车辆来自百度地图地点检索，不代表现场实时余车或电量。"}
+                  <p
+                    className={
+                      cyclingAssessment.recommendedVehicle
+                        ? undefined
+                        : "warning-text"
+                    }
+                  >
+                    {cyclingConclusion(cyclingAssessment)}
                   </p>
                 </div>
               )}
               {routeImageUrl ? (
                 <figure className="route-map-image-frame">
-                  <Image
-                    src={routeImageUrl}
-                    alt="百度地图路线截图"
-                    width={720}
-                    height={380}
-                    unoptimized
-                  />
-                  <figcaption>百度地图路线截图</figcaption>
+                  <div className="route-map-canvas">
+                    <Image
+                      src={routeImageUrl}
+                      alt="路线底图"
+                      width={720}
+                      height={360}
+                      unoptimized
+                    />
+                    <RouteMapPreview
+                      variant="overlay"
+                      legs={routes.map((route) => ({
+                        id: route.id,
+                        mode: route.recommendation.mode,
+                        fromName: route.from.name,
+                        toName: route.to.name,
+                        from: route.from,
+                        to: route.to,
+                        polyline: route.polyline,
+                      }))}
+                    />
+                  </div>
+                  <figcaption>路线图</figcaption>
                 </figure>
               ) : routeImageLoading ? (
                 <div className="route-image-loading" role="status">
@@ -1143,16 +1124,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                       · {routeHeadlineLabel(route)}
                     </span>
                   </div>
-                  <p>
-                    <strong>建议：</strong>
-                    {route.recommendation.reason}
-                  </p>
-                  {route.recommendation.negativeReason && (
-                    <p className="warning-text">
-                      <strong>不建议：</strong>
-                      {route.recommendation.negativeReason}
-                    </p>
-                  )}
                   <p className="route-leg-meta">
                     {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
                     {route.durationMinutes} 分钟

@@ -32,5 +32,6 @@ export async function renderAuthenticatedMapRouteImage(params: {
     points: parsed.points,
     width: parsed.width,
     height: parsed.height,
+    withPath: parsed.withPath,
   });
 }

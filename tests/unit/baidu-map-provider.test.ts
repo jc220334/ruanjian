@@ -310,7 +310,7 @@ describe("Baidu Map provider", () => {
 
     const imageFetch = vi
       .fn<typeof fetch>()
-      .mockResolvedValue(
+      .mockImplementation(async () =>
         new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
           status: 200,
           headers: { "Content-Type": "image/png" },
@@ -332,7 +332,22 @@ describe("Baidu Map provider", () => {
     const imageUrl = String(imageFetch.mock.calls[0]?.[0]);
     expect(imageUrl).toContain("/staticimage/v2");
     expect(imageUrl).toContain("paths=");
+    expect(imageUrl).toContain("pathStyles=0x0f766e,7,1");
     expect(imageUrl).toContain("center=");
+
+    await fetchBaiduStaticRouteImage(
+      {
+        points: [
+          { latitude: 39.94, longitude: 119.6 },
+          { latitude: 39.98, longitude: 119.68 },
+        ],
+        withPath: false,
+      },
+      { apiKey: "test-server-key", fetchFn: imageFetch },
+    );
+    const baseImageUrl = String(imageFetch.mock.calls[1]?.[0]);
+    expect(baseImageUrl).not.toContain("paths=");
+    expect(baseImageUrl).not.toContain("pathStyles=");
 
     const quotaFetch = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
