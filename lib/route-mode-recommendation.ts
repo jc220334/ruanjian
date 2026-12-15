@@ -62,6 +62,12 @@ export function straightLineDistanceKm(
   return earthRadiusKm * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
 }
 
+export function estimateTaxiFareCents(distanceMeters: number): number {
+  if (!Number.isFinite(distanceMeters) || distanceMeters <= 0) return 0;
+  const distanceKm = distanceMeters / 1000;
+  return Math.round(1000 + Math.max(0, distanceKm - 3) * 220);
+}
+
 function chinaDateKey(iso: string): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return "";

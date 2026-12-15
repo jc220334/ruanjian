@@ -27,6 +27,7 @@ import {
   candidateModesForLeg,
   chooseBestRouteMode,
   classifySharedMobilityPlaces,
+  estimateTaxiFareCents,
   recommendRouteMode,
   routeModeLabels,
   selectBestBaiduRoute,
@@ -668,7 +669,9 @@ export function MapPlaces({ tripId }: { tripId: string }) {
               mode: item.mode,
               route: {
                 ...item.route,
-                taxiFareCents: item.taxiEstimate?.totalPriceCents,
+                taxiFareCents:
+                  item.taxiEstimate?.totalPriceCents ||
+                  estimateTaxiFareCents(item.route.distanceMeters),
                 taxiDurationMinutes: item.taxiEstimate?.durationMinutes,
               },
             })),

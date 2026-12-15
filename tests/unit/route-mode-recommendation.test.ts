@@ -5,6 +5,7 @@ import {
   candidateModesForLeg,
   chooseBestRouteMode,
   classifySharedMobilityPlaces,
+  estimateTaxiFareCents,
   recommendRouteMode,
   selectBestBaiduRoute,
   straightLineDistanceKm,
@@ -259,6 +260,7 @@ describe("route mode recommendation", () => {
   });
 
   it("uses riding within 2.5 km and compares transit against taxi beyond it", () => {
+    expect(estimateTaxiFareCents(8_500)).toBe(2_210);
     const eBike = assessCyclingConditions({
       ageBands: ["age_16_plus"],
       startAt: "2027-05-01T09:00:00+08:00",
