@@ -19,6 +19,8 @@ export type CyclingSeasonSuitability =
 export type CyclingAssessment = {
   season: CyclingSeasonSuitability;
   seasonReason: string;
+  walkingAllowed: boolean;
+  walkingBlockReason: string | null;
   sharedBicycle: SharedMobilityStatus;
   sharedEBike: SharedMobilityStatus;
   ordinaryBikeEligible: boolean;
@@ -38,7 +40,7 @@ export type RouteModeRecommendation = {
 };
 
 export const routeModeLabels: Record<RouteTravelMode, string> = {
-  driving: "驾车",
+  driving: "打车/驾车",
   walking: "步行",
   riding: "骑行",
   transit: "公共交通",
@@ -119,6 +121,8 @@ export function assessCyclingConditions(params: {
   const startMonth = Number(startDate.slice(5, 7));
   let season: CyclingSeasonSuitability = "suitable";
   let seasonReason = "旅行日期的季节与气温适合骑行";
+  let walkingAllowed = true;
+  let walkingBlockReason: string | null = null;
 
   if (matchingForecasts.length > 0) {
     const rain = matchingForecasts.some((forecast) =>
@@ -130,11 +134,17 @@ export function assessCyclingConditions(params: {
     const low = Math.min(...matchingForecasts.map((item) => item.lowC));
     if (rain || high >= 35 || low <= 0) {
       season = "unsuitable";
+      walkingAllowed = false;
       seasonReason = rain
         ? "所选日期预报有雨雪，湿滑路况不适合骑行"
         : high >= 35
           ? "预报最高温超过35℃，不建议长时间骑行"
           : "预报最低温接近或低于0℃，路面与体感不适合骑行";
+      walkingBlockReason = rain
+        ? "雨雪或雷暴天气不适合步行"
+        : high >= 35
+          ? "高温天气不适合步行"
+          : "低温路面湿滑，不适合步行";
     } else if (high >= 30 || low <= 8) {
       season = "caution";
       seasonReason =
@@ -216,6 +226,8 @@ export function assessCyclingConditions(params: {
   return {
     season,
     seasonReason,
+    walkingAllowed,
+    walkingBlockReason,
     sharedBicycle: params.sharedBicycle,
     sharedEBike: params.sharedEBike,
     ordinaryBikeEligible,
@@ -247,34 +259,36 @@ export function recommendRouteMode(params: {
     };
   }
 
-  if (distanceKm <= 1.5) {
+  const cycling = params.cycling;
+  if (distanceKm <= 1 && cycling?.walkingAllowed !== false) {
+    return {
+      mode: "walking",
+      label: routeModeLabels.walking,
+      reason: "1公里内步行最直接，不需要等车或寻找停车位",
+      distanceKm,
+      source: "recommended",
+    };
+  }
+  if (distanceKm <= 2.5 && cycling?.recommendedVehicle) {
+    const electric = cycling.recommendedVehicle === "shared_e_bike";
+    return {
+      mode: "riding",
+      label: electric ? "骑行（共享电瓶车）" : "骑行（共享单车）",
+      reason: electric
+        ? "2.5公里内且有共享电瓶车，成员年龄、路程和季节符合骑行条件"
+        : "2.5公里内且有共享单车，成员年龄、路程和季节符合骑行条件",
+      distanceKm,
+      source: "recommended",
+      vehicle: cycling.recommendedVehicle,
+    };
+  }
+  if (distanceKm <= 1.5 && cycling?.walkingAllowed !== false) {
     return {
       mode: "walking",
       label: routeModeLabels.walking,
       reason: "距离较近，步行最直接，不需要等车或寻找停车位",
       distanceKm,
       source: "recommended",
-    };
-  }
-  const cycling = params.cycling;
-  const maxRideDistance =
-    cycling?.recommendedVehicle === "shared_e_bike" ? 10 : 6;
-  if (
-    distanceKm > 1.5 &&
-    distanceKm <= maxRideDistance &&
-    cycling?.recommendedVehicle
-  ) {
-    const electric = cycling.recommendedVehicle === "shared_e_bike";
-    const vehicle = cycling.recommendedVehicle;
-    return {
-      mode: "riding",
-      label: electric ? "骑行（共享电瓶车）" : "骑行（共享单车）",
-      reason: electric
-        ? "当地检到共享电瓶车，成员均满16周岁，路程和季节也适合骑行"
-        : "当地检到共享单车，成员均满12周岁，路程和季节也适合骑行",
-      distanceKm,
-      source: "recommended",
-      vehicle,
     };
   }
   if (distanceKm <= 15 && params.transitAvailable !== false) {
@@ -373,23 +387,18 @@ export function candidateModesForLeg(params: {
     params.origin,
     params.destination,
   );
-  if (distanceKm <= 1.5) return ["walking"];
-
-  const maxRideDistance =
-    params.cycling?.recommendedVehicle === "shared_e_bike" ? 10 : 6;
-  const canRide =
-    Boolean(params.cycling?.recommendedVehicle) &&
-    distanceKm <= maxRideDistance;
-
-  if (distanceKm <= 10) {
-    const candidates: RouteTravelMode[] = ["transit", "riding"].filter(
-      (mode) =>
-        (mode === "transit" && params.transitAvailable) ||
-        (mode === "riding" && canRide),
-    ) as RouteTravelMode[];
-    return candidates.length > 0 ? candidates : ["driving"];
+  if (distanceKm <= 1 && params.cycling?.walkingAllowed !== false) {
+    return ["walking"];
   }
-  if (distanceKm <= 15 && params.transitAvailable) return ["transit"];
+  if (distanceKm <= 2.5 && params.cycling?.recommendedVehicle) {
+    return ["riding"];
+  }
+  if (
+    distanceKm <= 1.5 &&
+    params.cycling?.walkingAllowed !== false
+  ) {
+    return ["walking"];
+  }
   return params.transitAvailable ? ["transit", "driving"] : ["driving"];
 }
 
@@ -434,6 +443,13 @@ export function chooseBestRouteMode<
     }
     return route.durationMinutes;
   };
+  const transit = candidates.find((candidate) => candidate.mode === "transit");
+  const taxi = candidates.find((candidate) => candidate.mode === "driving");
+  if (transit && taxi) {
+    const transitBurden = score("transit", transit.route);
+    const taxiBurden = taxi.route.durationMinutes + 5;
+    return transitBurden - taxiBurden >= 12 ? taxi : transit;
+  }
   return [...candidates].sort(
     (left, right) =>
       score(left.mode, left.route) - score(right.mode, right.route) ||

@@ -30,6 +30,7 @@ import {
   recommendRouteMode,
   routeModeLabels,
   selectBestBaiduRoute,
+  straightLineDistanceKm,
   type CyclingAssessment,
   type RouteModeRecommendation,
   type RouteTravelMode,
@@ -117,27 +118,41 @@ type DestinationRecommendation = {
   distanceKm: number | null;
   withinBudget: boolean | null;
 };
-function cyclingConclusion(assessment: CyclingAssessment): string {
-  if (assessment.recommendedVehicle) {
+function cyclingConclusion(
+  assessment: CyclingAssessment,
+  hasWalkingLeg: boolean,
+  hasCyclingLeg: boolean,
+): string {
+  if (hasWalkingLeg && !assessment.walkingAllowed) {
+    return `不建议步行：${assessment.walkingBlockReason ?? assessment.seasonReason}，改为比较公共交通与打车。`;
+  }
+  if (hasCyclingLeg && assessment.recommendedVehicle) {
     const vehicle =
       assessment.recommendedVehicle === "shared_e_bike"
         ? "共享电瓶车"
         : "共享单车";
+    const prefix = hasWalkingLeg ? "1公里内步行，1—2.5公里" : "";
     return assessment.season === "caution"
-      ? `建议骑行${vehicle}：${assessment.seasonReason.replace(/[。]+$/u, "")}。`
-      : `建议骑行${vehicle}：当地有对应车辆，成员年龄、路程和季节均符合要求。`;
+      ? `建议：${prefix}优先骑行${vehicle}，${assessment.seasonReason.replace(/[。]+$/u, "")}。`
+      : `建议：${prefix}优先骑行${vehicle}，当地有对应车辆，成员年龄、路程和季节均符合要求。`;
   }
-  if (assessment.season === "unsuitable") {
-    return `不建议骑行：${assessment.seasonReason.replace(/[。]+$/u, "")}。`;
+  if (hasCyclingLeg && assessment.season === "unsuitable") {
+    return `不建议骑行：${assessment.seasonReason.replace(/[。]+$/u, "")}，改为比较公共交通与打车。`;
   }
-  const ageReason = assessment.blockers.find(
-    (reason) => reason.includes("年龄") || reason.includes("未满12"),
-  );
-  const reason =
-    ageReason ??
-    assessment.blockers[0] ??
-    "当前条件不足以支持安全、稳定的骑行安排";
-  return `不建议骑行：${reason.replace(/[。]+$/u, "")}。`;
+  if (hasCyclingLeg) {
+    const ageReason = assessment.blockers.find(
+      (reason) => reason.includes("年龄") || reason.includes("未满12"),
+    );
+    const reason =
+      ageReason ??
+      assessment.blockers[0] ??
+      "当前条件不足以支持安全、稳定的骑行安排";
+    return `不建议骑行：${reason.replace(/[。]+$/u, "")}，改为比较公共交通与打车。`;
+  }
+  if (hasWalkingLeg) {
+    return "建议：1公里内优先步行，更远路段比较公共交通与打车。";
+  }
+  return "本次各段均超过2.5公里，按规则比较公共交通与打车。";
 }
 
 function routeHeadlineLabel(route: DisplayRoute): string {
@@ -189,6 +204,8 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [routeError, setRouteError] = useState(""),
     [cyclingAssessment, setCyclingAssessment] =
       useState<CyclingAssessment | null>(null),
+    [hasWalkingRuleLeg, setHasWalkingRuleLeg] = useState(false),
+    [hasCyclingRuleLeg, setHasCyclingRuleLeg] = useState(false),
     [routeImageUrl, setRouteImageUrl] = useState<string | null>(null),
     [routeImageLoading, setRouteImageLoading] = useState(false),
     [routeImageError, setRouteImageError] = useState(""),
@@ -480,6 +497,8 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setRouteImageError("");
     setRouteImageLoading(false);
     setCyclingAssessment(null);
+    setHasWalkingRuleLeg(false);
+    setHasCyclingRuleLeg(false);
     try {
       const orderedSelected = sortPlacesForVisitPreview(selected);
       const legs = orderedSelected.slice(0, -1);
@@ -511,6 +530,18 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         sharedEBike: mobility.sharedEBike,
       });
       setCyclingAssessment(assessment);
+      const legDistances = orderedSelected.slice(0, -1).map((origin, index) => {
+          const destination = orderedSelected[index + 1];
+          return straightLineDistanceKm(origin, destination);
+        });
+      setHasWalkingRuleLeg(
+        legDistances.some((distance) => distance <= 1),
+      );
+      setHasCyclingRuleLeg(
+        legDistances.some(
+          (distance) => distance > 1 && distance <= 2.5,
+        ),
+      );
       const results = await mapWithConcurrency(
         legs,
         ROUTE_CONCURRENCY,
@@ -1141,12 +1172,19 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                 <div className="cycling-condition-card">
                   <p
                     className={
-                      cyclingAssessment.recommendedVehicle
+                      (cyclingAssessment.walkingAllowed ||
+                        !hasWalkingRuleLeg) &&
+                      (cyclingAssessment.recommendedVehicle ||
+                        !hasCyclingRuleLeg)
                         ? undefined
                         : "warning-text"
                     }
                   >
-                    {cyclingConclusion(cyclingAssessment)}
+                    {cyclingConclusion(
+                      cyclingAssessment,
+                      hasWalkingRuleLeg,
+                      hasCyclingRuleLeg,
+                    )}
                   </p>
                 </div>
               )}

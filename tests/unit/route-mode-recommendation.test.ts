@@ -37,6 +37,14 @@ describe("route mode recommendation", () => {
         destination: medium,
         transitAvailable: true,
         cycling: suitableCycling,
+      }).mode,
+    ).toBe("transit");
+    expect(
+      recommendRouteMode({
+        origin,
+        destination: { latitude: 39.95, longitude: 119.615 },
+        transitAvailable: true,
+        cycling: suitableCycling,
       }),
     ).toMatchObject({
       mode: "riding",
@@ -117,7 +125,7 @@ describe("route mode recommendation", () => {
   });
 
   it("prefers a shared e-bike for adults and blocks cycling in northern winter", () => {
-    const destination = { latitude: 39.99, longitude: 119.66 };
+    const destination = { latitude: 39.95, longitude: 119.615 };
     const eBike = assessCyclingConditions({
       ageBands: ["age_16_plus", "age_16_plus"],
       startAt: "2027-05-01T09:00:00+08:00",
@@ -163,6 +171,34 @@ describe("route mode recommendation", () => {
     expect(winter.season).toBe("unsuitable");
     expect(winter.recommendedVehicle).toBeNull();
     expect(rain.season).toBe("unsuitable");
+    expect(rain.walkingAllowed).toBe(false);
+    expect(
+      candidateModesForLeg({
+        origin,
+        destination: { latitude: 39.94, longitude: 119.602 },
+        transitAvailable: true,
+        cycling: rain,
+      }),
+    ).toEqual(["transit", "driving"]);
+
+    const heat = assessCyclingConditions({
+      ageBands: ["age_16_plus"],
+      startAt: "2027-07-10T09:00:00+08:00",
+      endAt: "2027-07-11T18:00:00+08:00",
+      destinationLatitude: 30.6,
+      forecasts: [
+        {
+          date: "2027-07-10",
+          dayText: "晴",
+          lowC: 26,
+          highC: 36,
+        },
+      ],
+      sharedBicycle: "detected",
+      sharedEBike: "detected",
+    });
+    expect(heat.walkingAllowed).toBe(false);
+    expect(heat.recommendedVehicle).toBeNull();
   });
 
   it("distinguishes real shared-mobility service points from bike shops and offices", () => {
@@ -222,31 +258,41 @@ describe("route mode recommendation", () => {
     expect(selected?.id).toBe("walk-heavy");
   });
 
-  it("compares actual Baidu transit and riding times before recommending e-bikes", () => {
+  it("uses riding within 2.5 km and compares transit against taxi beyond it", () => {
+    const eBike = assessCyclingConditions({
+      ageBands: ["age_16_plus"],
+      startAt: "2027-05-01T09:00:00+08:00",
+      endAt: "2027-05-02T18:00:00+08:00",
+      destinationLatitude: 39.94,
+      sharedBicycle: "detected",
+      sharedEBike: "detected",
+    });
+    expect(
+      candidateModesForLeg({
+        origin,
+        destination: { latitude: 39.94, longitude: 119.602 },
+        transitAvailable: true,
+        cycling: eBike,
+      }),
+    ).toEqual(["walking"]);
+    expect(
+      candidateModesForLeg({
+        origin,
+        destination: { latitude: 39.95, longitude: 119.615 },
+        transitAvailable: true,
+        cycling: eBike,
+      }),
+    ).toEqual(["riding"]);
+
     const modes = candidateModesForLeg({
       origin,
       destination: { latitude: 39.99, longitude: 119.66 },
       transitAvailable: true,
-      cycling: assessCyclingConditions({
-        ageBands: ["age_16_plus"],
-        startAt: "2027-05-01T09:00:00+08:00",
-        endAt: "2027-05-02T18:00:00+08:00",
-        destinationLatitude: 39.94,
-        sharedBicycle: "detected",
-        sharedEBike: "detected",
-      }),
+      cycling: eBike,
     });
-    expect(modes).toEqual(["transit", "riding"]);
+    expect(modes).toEqual(["transit", "driving"]);
 
-    const selected = chooseBestRouteMode([
-      {
-        mode: "riding",
-        route: {
-          durationMinutes: 54,
-          distanceMeters: 8_800,
-          fareCents: 500,
-        },
-      },
+    const taxiWins = chooseBestRouteMode([
       {
         mode: "transit",
         route: {
@@ -260,14 +306,18 @@ describe("route mode recommendation", () => {
           ],
         },
       },
-    ]);
-    expect(selected?.mode).toBe("transit");
-
-    const shortFastRide = chooseBestRouteMode([
       {
-        mode: "riding",
-        route: { durationMinutes: 12, distanceMeters: 3_000, fareCents: 300 },
+        mode: "driving",
+        route: {
+          durationMinutes: 12,
+          distanceMeters: 8_700,
+          fareCents: 0,
+        },
       },
+    ]);
+    expect(taxiWins?.mode).toBe("driving");
+
+    const transitWins = chooseBestRouteMode([
       {
         mode: "transit",
         route: {
@@ -278,7 +328,11 @@ describe("route mode recommendation", () => {
           transitSegments: [],
         },
       },
+      {
+        mode: "driving",
+        route: { durationMinutes: 24, distanceMeters: 3_500, fareCents: 0 },
+      },
     ]);
-    expect(shortFastRide?.mode).toBe("riding");
+    expect(transitWins?.mode).toBe("transit");
   });
 });
