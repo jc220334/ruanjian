@@ -7,11 +7,15 @@ export type PlanAgentContext = {
   isDemo: boolean;
   destination: string;
   selectedPlaces: Array<{
+    id?: string;
     name: string;
     address?: string;
     city?: string;
+    category?: string;
     latitude: number;
     longitude: number;
+    openingHours?: string | null;
+    ticketPriceCents?: number | null;
   }>;
   origin: string;
   startAt: string;

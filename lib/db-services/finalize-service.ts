@@ -9,6 +9,7 @@ import {
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { getDatabaseWorkspace } from "@/lib/db-services/trip-service";
+import { buildItinerarySchedule } from "@/lib/ai/itinerary-planning";
 import { MockServiceError } from "@/lib/mock-services/errors";
 
 export const finalizeRequestSchema = z.object({
@@ -18,10 +19,21 @@ export const finalizeRequestSchema = z.object({
   selectedPlaces: z
     .array(
       z.object({
+        id: z.string().trim().min(1).max(120).optional(),
         name: z.string().trim().min(1).max(200),
         address: z.string().max(500),
+        city: z.string().trim().max(80).optional(),
+        category: z.string().trim().max(120).optional(),
         latitude: z.number().min(-90).max(90),
         longitude: z.number().min(-180).max(180),
+        openingHours: z.string().trim().max(300).nullable().optional(),
+        ticketPriceCents: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(100_000_000)
+          .nullable()
+          .optional(),
       }),
     )
     .max(12)
@@ -64,29 +76,38 @@ export async function finalizeDatabaseCandidate(
       "候选方案字段不完整，请重新生成候选方案",
     );
   const allIds = trip.members.map((m) => m.id);
-  const span = trip.endAt.getTime() - trip.startAt.getTime();
-  const sharedSegments = input.selectedPlaces.length
-    ? input.selectedPlaces.map((place, i) => ({
-        id: `selected-place-${i}`,
-        title: `${place.name} · 待核对时段`,
-        location: place.address || place.name,
-        startAt: new Date(
-          trip.startAt.getTime() +
-            Math.floor((span * i) / input.selectedPlaces.length),
-        ).toISOString(),
-        endAt: new Date(
-          trip.startAt.getTime() +
-            Math.floor((span * (i + 1)) / input.selectedPlaces.length),
-        ).toISOString(),
+  const itinerary = input.selectedPlaces.length
+    ? buildItinerarySchedule({
+        places: input.selectedPlaces,
+        startAt: trip.startAt.toISOString(),
+        endAt: trip.endAt.toISOString(),
+        profile: candidate.data.type,
+        preferredOrder: candidate.data.visitOrder,
+        travelerCount: allIds.length,
+      })
+    : null;
+  const sharedSegments = itinerary?.stops.length
+    ? itinerary.stops.map((stop, index) => ({
+        id: `selected-place-${index}`,
+        title: `${stop.place.name} · ${stop.reason}`,
+        location: stop.place.address || stop.place.name,
+        startAt: stop.startAt,
+        endAt: stop.endAt,
         participantIds: allIds,
         status: "planned" as const,
       }))
     : undefined;
+  const schedulingRisks =
+    itinerary?.unscheduled.map(
+      (item) =>
+        `“${item.place.name}”暂未排入：${item.reason}。请调整时间或替换景点。`,
+    ) ?? [];
   const outcome = finalizeCandidatePlan({
     tripId,
     // Candidate estimates have no supplier quote references here. AI mode is not price provenance.
     candidatePlan: {
       ...candidate.data,
+      risks: [...new Set([...candidate.data.risks, ...schedulingRisks])],
       dataConfidence:
         candidate.data.dataConfidence === "mock" ? "mock" : "estimated",
     },

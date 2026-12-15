@@ -14,6 +14,7 @@ import { demoPlans } from "@/lib/mock-data/five-person-trip";
 
 import type { PlanAgentContext } from "./plan-context";
 import { createMockToolHandlers } from "./mock-tool-providers";
+import { buildItinerarySchedule } from "./itinerary-planning";
 import { runToolLoop, type ToolLoopResult } from "./tool-loop";
 
 const PlansOutputSchema = z
@@ -35,6 +36,60 @@ const PlansOutputSchema = z
 
 type PlansOutput = z.infer<typeof PlansOutputSchema>;
 
+function recommendedVisitOrder(
+  context: PlanAgentContext,
+  profile: PlansOutput["plans"][number]["type"],
+): string[] {
+  return buildItinerarySchedule({
+    places: context.selectedPlaces,
+    startAt: context.startAt,
+    endAt: context.endAt,
+    profile,
+    travelerCount: context.members.length,
+  }).visitOrder;
+}
+
+function attachVisitOrders(
+  plans: PlansOutput["plans"],
+  context: PlanAgentContext,
+): PlansOutput["plans"] {
+  if (context.selectedPlaces.length === 0) {
+    return plans.map((plan) => {
+      const rest = { ...plan };
+      delete rest.visitOrder;
+      return rest;
+    });
+  }
+
+  return plans.map((plan) => {
+    const recommended = recommendedVisitOrder(context, plan.type);
+    const byName = new Map(
+      context.selectedPlaces.map((place) => [
+        place.name.trim().toLocaleLowerCase("zh-CN"),
+        place.name,
+      ]),
+    );
+    const seen = new Set<string>();
+    const visitOrder: string[] = [];
+
+    for (const requestedName of plan.visitOrder ?? []) {
+      const actualName = byName.get(
+        requestedName.trim().toLocaleLowerCase("zh-CN"),
+      );
+      if (!actualName || seen.has(actualName)) continue;
+      seen.add(actualName);
+      visitOrder.push(actualName);
+    }
+    for (const fallbackName of recommended) {
+      if (seen.has(fallbackName)) continue;
+      seen.add(fallbackName);
+      visitOrder.push(fallbackName);
+    }
+
+    return { ...plan, visitOrder };
+  });
+}
+
 function buildPlanPrompt(
   context: PlanAgentContext,
   toolLoop: ToolLoopResult,
@@ -42,12 +97,15 @@ function buildPlanPrompt(
   const rendered = renderSchemaForPrompt("DraftPlan");
 
   return {
-    version: `b-plan-tools-v1+${rendered.schemaHash}`,
+    version: `b-plan-tools-v2+${rendered.schemaHash}`,
     schemaName: "DraftPlan",
     schemaHash: rendered.schemaHash,
     system: `你是旅行方案生成代理。仅根据已确认约束和工具观察生成安全、体验、预算三个方案。
 不得编造实时价格；所有工具结果都是Mock时，dataConfidence必须为mock。
 不得违反硬约束，不得选择方案或发布版本，不得调用支付、退订、叫车确认等副作用操作。
+selectedPlaces 是用户“想去”的无序心愿清单，绝不能照抄输入数组的点击顺序。必须为每个方案输出 visitOrder：结合旅行起止时间、景点开放日期与时段、预计游览时长、景点间路程、参考票价和方案取舍重新排序。
+安全型优先减少赶路与闭馆风险；体验型优先保留完整开放时段；预算型优先缩短路程并控制交通和门票支出。若开放时间未知，应主动留出余量并在 unknowns/risks 中提示，不得声称已确认。
+visitOrder 只能包含 selectedPlaces 中的地点名称，不得重复，且应尽量覆盖全部已选地点。
 输出必须是一个JSON对象，格式为{"plans":[safe, experience, budget]}，每个方案严格符合以下DraftPlan Schema：
 ${rendered.renderedJsonSchema}`,
     user: JSON.stringify({
@@ -82,7 +140,9 @@ function mockConfig(
   return {
     ...config,
     mode: "mock",
-    mockResponder: () => ({ plans: contextualPlans }),
+    mockResponder: () => ({
+      plans: attachVisitOrders(contextualPlans, context),
+    }),
   };
 }
 
@@ -228,7 +288,7 @@ export async function generatePlansWithTools(params: {
 
   return {
     context: params.context,
-    plans: finalResult.parsed.plans,
+    plans: attachVisitOrders(finalResult.parsed.plans, params.context),
     toolLoop,
     aiRun,
     execution: {

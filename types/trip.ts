@@ -1,4 +1,5 @@
 import type { ChangeEvent, LiveChangeProposal } from "@/ai";
+import type { MemberAgeBand } from "@/lib/member-age";
 
 export const tripStatuses = [
   "draft",
@@ -208,6 +209,7 @@ export type MemberSummary = {
   name: string;
   role: MemberRole;
   budgetStatus: BudgetStatus;
+  ageBand?: MemberAgeBand;
   maxBudgetCents?: number | null;
   createdAt: string;
   updatedAt: string;
@@ -216,7 +218,9 @@ export type MemberSummary = {
 export type PublicMemberSummary = Pick<
   MemberSummary,
   "id" | "name" | "role" | "budgetStatus"
->;
+> & {
+  ageBand?: MemberAgeBand;
+};
 
 export type SignalEvidence = {
   sourceId: string;
@@ -335,6 +339,7 @@ export type PlanSummary = {
   tradeoffs: string[];
   risks: string[];
   unknowns: string[];
+  visitOrder?: string[];
 };
 
 export type TravelSegment = {
@@ -581,6 +586,7 @@ export type OrganizerInviteLink = {
 export type JoinTripInput = {
   shareToken: string;
   name: string;
+  age?: number;
 };
 
 export type MemberSession = {

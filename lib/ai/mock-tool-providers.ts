@@ -1,4 +1,5 @@
 import {
+  CheckAttractionInputSchema,
   GetWeatherInputSchema,
   QuoteRideInputSchema,
   SearchHotelsInputSchema,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/providers";
 
 import type { PlanAgentContext } from "./plan-context";
+import { isPlaceOpenOnDate } from "./itinerary-planning";
 
 export function createMockToolHandlers(
   context: PlanAgentContext,
@@ -104,11 +106,33 @@ export function createMockToolHandlers(
         sourceKind: "mock_adapter",
       };
     },
-    check_attraction: async () => ({
-      open: true,
-      confidence: "mock" as const,
-      sourceKind: "mock_adapter",
-    }),
+    check_attraction: async (rawArgs) => {
+      const args = CheckAttractionInputSchema.parse(rawArgs);
+      const query = args.attractionId.toLocaleLowerCase("zh-CN");
+      const place =
+        context.selectedPlaces.find(
+          (item) =>
+            item.id === args.attractionId || item.name === args.attractionId,
+        ) ??
+        context.selectedPlaces.find((item) => {
+          const name = item.name.toLocaleLowerCase("zh-CN");
+          return name.includes(query) || query.includes(name);
+        });
+      const knownOpen = place
+        ? isPlaceOpenOnDate(place.openingHours, args.date)
+        : null;
+      return {
+        open: knownOpen ?? true,
+        openingHours: place?.openingHours ?? null,
+        ticketPriceCents: place?.ticketPriceCents ?? null,
+        openingHoursKnown: knownOpen !== null,
+        confidence:
+          place?.openingHours && knownOpen !== null
+            ? ("estimated" as const)
+            : ("mock" as const),
+        sourceKind: "mock_adapter" as const,
+      };
+    },
     create_booking_draft: async () => ({
       draftId: `draft-${context.tripId}`,
       userConfirmed: false as const,

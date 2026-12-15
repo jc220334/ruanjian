@@ -23,6 +23,7 @@ import {
 } from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
+import { toMemberAgeBand } from "@/lib/member-age";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import { createTripSchema } from "@/lib/mock-services/trip-service";
 import type {
@@ -163,6 +164,7 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
         tripId: trip.id,
         name: input.organizer.name,
         role: "organizer",
+        age: input.organizer.age ?? null,
         maxBudget: input.organizer.maxBudgetCents,
         recoveryCodeHash: hashRecoveryCode(recoveryCode),
       },
@@ -423,6 +425,7 @@ export async function getDatabaseWorkspace(
       name: member.name,
       role: member.role === "organizer" ? "organizer" : "member",
       budgetStatus: member.maxBudget == null ? "not_shared" : "within",
+      ageBand: toMemberAgeBand(member.age),
     })),
     signals: stored.signals,
     consensus,

@@ -111,6 +111,7 @@ export async function createMemberSession(params: {
   tripId: string;
   shareToken: string;
   name: string;
+  age?: number;
 }): Promise<{
   member: MemberSessionView;
   token: string;
@@ -146,6 +147,7 @@ export async function createMemberSession(params: {
         tripId: trip.id,
         name: params.name,
         role: "member",
+        age: params.age ?? null,
         recoveryCodeHash: hashRecoveryCode(recoveryCode),
       },
     });

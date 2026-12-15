@@ -15,6 +15,7 @@ import { handleRouteError } from "@/lib/route-error";
 const joinTripSchema = z.object({
   shareToken: z.string().trim().min(1),
   name: z.string().trim().min(1).max(20),
+  age: z.number().int().min(6).max(100).optional(),
 });
 
 export async function POST(
@@ -50,6 +51,7 @@ export async function POST(
       tripId,
       shareToken: parsed.data.shareToken,
       name: parsed.data.name,
+      age: parsed.data.age,
     });
     const response = apiSuccess(
       {

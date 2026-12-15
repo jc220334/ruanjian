@@ -201,6 +201,88 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
     expect(payload.error.code).toBe("VERSION_CONFLICT");
   });
 
+  it("reorders map wishlist places by opening hours instead of click order", async () => {
+    const created = await createTripFixture();
+    const generatedResponse = await generatePlansRoute(
+      requestWithToken(
+        `http://localhost/api/trips/${created.tripId}/ai/plans/generate`,
+        created.sessionToken,
+        { method: "POST" },
+      ),
+      { params: Promise.resolve({ tripId: created.tripId }) },
+    );
+    expect(generatedResponse.status).toBe(200);
+    const safePlan = await prisma.plan.findFirst({
+      where: { tripId: created.tripId, type: "safe" },
+    });
+    expect(safePlan).not.toBeNull();
+
+    const finalizeResponse = await finalizePlanRoute(
+      requestWithToken(
+        `http://localhost/api/trips/${created.tripId}/plans/${safePlan!.id}/finalize`,
+        created.sessionToken,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            baseVersion: 0,
+            selectedPlaces: [
+              {
+                name: "周日闭馆博物馆",
+                address: "青岛市市南区演示路1号",
+                latitude: 36.064,
+                longitude: 120.38,
+                openingHours: "周一至周六 09:00-17:00（周日闭馆）",
+                ticketPriceCents: 0,
+              },
+              {
+                name: "晚场街区",
+                address: "青岛市市南区演示路2号",
+                latitude: 36.07,
+                longitude: 120.39,
+                openingHours: "17:00-22:00",
+                ticketPriceCents: 0,
+              },
+            ],
+          }),
+        },
+      ),
+      {
+        params: Promise.resolve({
+          tripId: created.tripId,
+          planId: safePlan!.id,
+        }),
+      },
+    );
+    const payload = (await finalizeResponse.json()) as {
+      data: {
+        finalPlan: {
+          sharedSegments: Array<{
+            title: string;
+            startAt: string;
+            endAt: string;
+          }>;
+        };
+      };
+    };
+
+    expect(finalizeResponse.status).toBe(200);
+    expect(payload.data.finalPlan.sharedSegments.map((item) => item.title)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("周日闭馆博物馆"),
+        expect.stringContaining("晚场街区"),
+      ]),
+    );
+    expect(payload.data.finalPlan.sharedSegments[0].title).toContain(
+      "周日闭馆博物馆",
+    );
+    expect(payload.data.finalPlan.sharedSegments[0].title).toContain(
+      "避开次日闭馆",
+    );
+    expect(payload.data.finalPlan.sharedSegments[0].startAt).toContain(
+      "2026-12-19T",
+    );
+  });
+
   it("uses the city and places selected on the map when generating candidates", async () => {
     const created = await createTripFixture();
     const response = await generatePlansRoute(
@@ -219,6 +301,14 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
                 latitude: 30.65,
                 longitude: 104.05,
               },
+              {
+                name: "晚场街区",
+                address: "四川省成都市锦江区",
+                city: "成都",
+                latitude: 30.657,
+                longitude: 104.081,
+                openingHours: "17:00-22:00",
+              },
             ],
           }),
         },
@@ -226,7 +316,9 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
       { params: Promise.resolve({ tripId: created.tripId }) },
     );
     const payload = (await response.json()) as {
-      data: { plans: Array<{ destination: string }> };
+      data: {
+        plans: Array<{ destination: string; visitOrder?: string[] }>;
+      };
     };
 
     expect(response.status).toBe(200);
@@ -234,5 +326,15 @@ describe("B2-03 / B2-04 candidate persistence and finalization", () => {
     expect(
       payload.data.plans.every((plan) => plan.destination === "成都"),
     ).toBe(true);
+    expect(
+      payload.data.plans.every(
+        (plan) => plan.visitOrder?.length === 2,
+      ),
+    ).toBe(true);
+    const safePlan = payload.data.plans.find(
+      (plan) => plan.destination === "成都" && plan.visitOrder?.[0],
+    );
+    expect(safePlan?.visitOrder).toContain("成都武侯祠博物馆");
+    expect(safePlan?.visitOrder).toContain("晚场街区");
   });
 });

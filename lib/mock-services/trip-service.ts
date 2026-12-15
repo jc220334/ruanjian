@@ -23,6 +23,7 @@ export const createTripSchema = z
     organizer: z.object({
       name: z.string().trim().min(1),
       maxBudgetCents: z.number().int().nonnegative().optional(),
+      age: z.number().int().min(6).max(100).optional(),
     }),
     sharedPreferences: z.array(z.string()).optional(),
     initialConstraints: z

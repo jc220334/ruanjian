@@ -47,6 +47,7 @@ model Member {
   tripId           String
   name             String
   role             String          @default("member")
+  age              Int?
   maxBudget        Int?
   recoveryCodeHash String?
   createdAt        DateTime        @default(now())

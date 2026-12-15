@@ -194,12 +194,35 @@ function parseSelectedPlacesDraft(tripId: string) {
           Number.isFinite((item as Record<string, unknown>).longitude),
       )
       .slice(0, 12)
-      .map((item) => ({
-        name: String(item.name).trim().slice(0, 200),
-        address: String(item.address ?? "").slice(0, 500),
-        latitude: Number(item.latitude),
-        longitude: Number(item.longitude),
-      }));
+      .map((item) => {
+        const optionalText = (value: unknown, maxLength: number) =>
+          typeof value === "string" && value.trim()
+            ? value.trim().slice(0, maxLength)
+            : undefined;
+        const id = optionalText(item.id, 120);
+        const city = optionalText(item.city, 40);
+        const category = optionalText(item.category, 120);
+        const openingHours = optionalText(item.openingHours, 300);
+        const ticketPriceCents =
+          typeof item.ticketPriceCents === "number" &&
+          Number.isFinite(item.ticketPriceCents) &&
+          item.ticketPriceCents >= 0
+            ? Math.min(100_000_000, Math.round(item.ticketPriceCents))
+            : undefined;
+        return {
+          ...(id ? { id } : {}),
+          name: String(item.name).trim().slice(0, 120),
+          address: String(item.address ?? "")
+            .trim()
+            .slice(0, 300),
+          ...(city ? { city } : {}),
+          ...(category ? { category } : {}),
+          latitude: Number(item.latitude),
+          longitude: Number(item.longitude),
+          ...(openingHours ? { openingHours } : {}),
+          ...(ticketPriceCents !== undefined ? { ticketPriceCents } : {}),
+        };
+      });
   } catch {
     return [];
   }
@@ -278,7 +301,14 @@ export function MemberWorkspace({
   } | null>(null);
   const [rejectPlanId, setRejectPlanId] = useState<string | null>(null);
   const [rejectReasonDraft, setRejectReasonDraft] = useState("");
+  const [syncStatus, setSyncStatus] = useState<
+    "connecting" | "connected" | "polling" | "offline"
+  >("polling");
   const generation = useRef(0);
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
   const load = useCallback(async (showLoading = true) => {
     const sequence = ++generation.current;
     if (showLoading) setLoading(true);
@@ -394,6 +424,86 @@ export function MemberWorkspace({
       sequence.current++;
     };
   }, [load]);
+  useEffect(() => {
+    if (!member || view === "new" || view === "join") return;
+
+    let disposed = false;
+    let source: EventSource | null = null;
+    let pollingTimer: ReturnType<typeof setInterval> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let receivedRevision = false;
+
+    const refresh = () => {
+      if (
+        disposed ||
+        busyRef.current ||
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        if (disposed || busyRef.current) return;
+        void load(false);
+      }, 250);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const onFocus = () => refresh();
+    const startPollingFallback = () => {
+      if (!pollingTimer) {
+        pollingTimer = setInterval(refresh, 30_000);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+
+    if (workspace?.trip.isDemo || typeof EventSource === "undefined") {
+      queueMicrotask(() => {
+        if (!disposed) setSyncStatus("polling");
+      });
+      startPollingFallback();
+    } else {
+      queueMicrotask(() => {
+        if (!disposed) setSyncStatus("connecting");
+      });
+      source = new EventSource(
+        `${prefix}/events?tripId=${encodeURIComponent(tripId)}`,
+      );
+      source.addEventListener("shared-state", () => {
+        if (disposed) return;
+        if (pollingTimer) {
+          clearInterval(pollingTimer);
+          pollingTimer = undefined;
+        }
+        setSyncStatus("connected");
+        if (receivedRevision) {
+          setNotice("其他成员已更新共享状态，页面已自动同步。");
+          refresh();
+        }
+        receivedRevision = true;
+      });
+      source.addEventListener("sync-error", () => {
+        if (!disposed) setSyncStatus("offline");
+        startPollingFallback();
+      });
+      source.onerror = () => {
+        if (!disposed) setSyncStatus("offline");
+        startPollingFallback();
+      };
+    }
+
+    return () => {
+      disposed = true;
+      source?.close();
+      if (pollingTimer) clearInterval(pollingTimer);
+      if (refreshTimer) clearTimeout(refreshTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [load, member, prefix, tripId, view, workspace?.trip.isDemo]);
   async function act(task: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -478,6 +588,9 @@ export function MemberWorkspace({
           endAt: `${end}:00+08:00`,
           organizer: {
             name: organizerName,
+            ...(String(f.get("age") ?? "").trim()
+              ? { age: Number(f.get("age")) }
+              : {}),
             ...(String(f.get("budget") ?? "").trim()
               ? { maxBudgetCents: Math.round(Number(f.get("budget")) * 100) }
               : {}),
@@ -590,6 +703,9 @@ export function MemberWorkspace({
           body: JSON.stringify({
             shareToken: invite,
             name: String(f.get("name")).trim(),
+            ...(String(f.get("age") ?? "").trim()
+              ? { age: Number(f.get("age")) }
+              : {}),
           }),
         },
       );
@@ -985,7 +1101,29 @@ export function MemberWorkspace({
               <strong>
                 当前成员：{member.name} · {organizer ? "发起人" : "普通成员"}
               </strong>
-              <p className="muted">成员会话已连接，刷新保留当前身份。</p>
+              <p className="muted">
+                成员会话已连接。
+                <span
+                  className={`live-sync-badge ${syncStatus}`}
+                  title={
+                    syncStatus === "connected"
+                      ? "其他成员的状态变化会自动刷新"
+                      : syncStatus === "connecting"
+                        ? "正在连接共享状态"
+                        : syncStatus === "offline"
+                          ? "实时连接中断，将在重新聚焦或轮询时刷新"
+                          : "当前为定时与聚焦刷新"
+                  }
+                >
+                  {syncStatus === "connected"
+                    ? "实时同步"
+                    : syncStatus === "connecting"
+                      ? "正在连接"
+                      : syncStatus === "offline"
+                        ? "连接恢复中"
+                        : "自动刷新"}
+                </span>
+              </p>
             </div>
             <div className="identity-bar-actions">
               <button disabled={busy} onClick={() => void load()}>
@@ -1220,6 +1358,22 @@ export function MemberWorkspace({
                     </label>
                   </div>
 
+                  <label className="composer-underline-field">
+                    <span className="composer-field-caption">年龄（用于骑行判断）</span>
+                    <input
+                      name="age"
+                      type="number"
+                      min={6}
+                      max={100}
+                      step={1}
+                      className="composer-underline-input"
+                      placeholder="例如：28"
+                    />
+                    <small className="field-note">
+                      仅用于判断骑行资格：普通自行车通常需满12周岁，共享电瓶车通常需满16周岁。其他成员只能获知年龄段，看不到具体年龄；留空时不会推荐骑行。
+                    </small>
+                  </label>
+
                   <PrivacyBudgetSlider
                     value={createBudgetDraft}
                     onChange={setCreateBudgetDraft}
@@ -1430,6 +1584,21 @@ export function MemberWorkspace({
                     required
                     autoComplete="nickname"
                   />
+                </label>
+                <label>
+                  年龄（用于骑行判断）
+                  <input
+                    name="age"
+                    type="number"
+                    min={6}
+                    max={100}
+                    step={1}
+                    placeholder="例如：28"
+                    autoComplete="off"
+                  />
+                  <small className="field-note">
+                    仅用于判断骑行资格：普通自行车通常需满12周岁，共享电瓶车通常需满16周岁。其他成员只能获知年龄段，看不到具体年龄；留空时不会推荐骑行。
+                  </small>
                 </label>
                 <p className="hint">
                   加入前不展示成员预算、约束和候选方案。已有有效身份会直接进入共识板。
@@ -2302,7 +2471,10 @@ export function MemberWorkspace({
                               ? [`地图目的地：${selectedRegion}`]
                               : []),
                             ...(selectedPlaces.length
-                              ? [`地图已选景点：${selectedPlaces.length} 个`]
+                              ? [
+                                  `地图已选景点：${selectedPlaces.length} 个`,
+                                  "AI 已忽略点击顺序，按开放时间、路程、票价与方案类型重新编排",
+                                ]
                               : []),
                             `生成模式：${response.execution.providerMode}${response.execution.usedFallback ? " · 已降级" : ""}`,
                             `工具查询记录：${response.toolObservations.length} 条`,
@@ -2367,6 +2539,12 @@ export function MemberWorkspace({
                         </div>
                         <div className="plan-card-body">
                           <p className="muted">{p.summary}</p>
+                          {p.visitOrder && p.visitOrder.length > 0 && (
+                            <div className="route-order">
+                              <strong>AI 推荐游览顺序</strong>
+                              <span>{p.visitOrder.join(" → ")}</span>
+                            </div>
+                          )}
                           {p.tradeoffs.map((v) => (
                             <p key={v}>{v}</p>
                           ))}

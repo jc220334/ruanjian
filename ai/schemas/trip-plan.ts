@@ -424,6 +424,7 @@ export const DraftPlanSchema = z
     risks: z.array(NonEmptyStringSchema),
     unknowns: z.array(NonEmptyStringSchema),
     acceptedModes: z.array(TransportModeSchema).optional(),
+    visitOrder: z.array(NonEmptyStringSchema).max(12).optional(),
     score: DraftPlanScoreSchema.optional(),
     memberImpacts: z.array(MemberPlanImpactSchema).optional(),
     recommendationRank: PositiveIntSchema.optional(),

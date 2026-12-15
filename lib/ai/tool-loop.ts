@@ -93,7 +93,7 @@ export async function runToolLoop(params: {
 }): Promise<ToolLoopResult> {
   const dispatcher = createAiToolDispatcher({
     handlers: params.handlers,
-    maxCallsPerTurn: 8,
+    maxCallsPerTurn: Math.max(8, 4 + params.context.selectedPlaces.length),
   });
   const observations: ToolObservation[] = [];
   const attemptedToolCalls: string[] = [];
@@ -139,6 +139,14 @@ export async function runToolLoop(params: {
         passengerCount: params.context.members.length,
       },
     },
+    ...params.context.selectedPlaces.map((place) => ({
+      toolName: "check_attraction",
+      args: {
+        attractionId: place.id ?? place.name,
+        date: startDate,
+        visitors: Math.max(1, params.context.members.length),
+      },
+    })),
   ];
 
   const executeCall = async (toolName: string, args: unknown) => {
@@ -185,7 +193,8 @@ export async function runToolLoop(params: {
       role: "system",
       content:
         "你是旅行方案规划代理。你可以调用只读或草稿工具获取客观信息。" +
-        "不得调用支付、退订、确认叫车或共享个人信息。工具完成后简要总结即可，不生成最终方案。",
+        "不得调用支付、退订、确认叫车或共享个人信息。selectedPlaces 是无序心愿清单，" +
+        "必须查询开放时间并结合路程与预算判断先后，不能沿用点击顺序。工具完成后简要总结即可，不生成最终方案。",
     },
     {
       role: "user",
@@ -195,6 +204,7 @@ export async function runToolLoop(params: {
         destination: params.context.destination,
         startAt: params.context.startAt,
         endAt: params.context.endAt,
+        selectedPlaces: params.context.selectedPlaces,
         members: params.context.members,
         confirmedSignals: params.context.confirmedSignals,
         conflicts: params.context.conflicts,
