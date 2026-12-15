@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   assessCyclingConditions,
+  candidateModesForLeg,
+  chooseBestRouteMode,
   classifySharedMobilityPlaces,
   recommendRouteMode,
   selectBestBaiduRoute,
@@ -218,5 +220,65 @@ describe("route mode recommendation", () => {
     );
 
     expect(selected?.id).toBe("fast-transfer");
+  });
+
+  it("compares actual Baidu transit and riding times before recommending e-bikes", () => {
+    const modes = candidateModesForLeg({
+      origin,
+      destination: { latitude: 39.99, longitude: 119.66 },
+      transitAvailable: true,
+      cycling: assessCyclingConditions({
+        ageBands: ["age_16_plus"],
+        startAt: "2027-05-01T09:00:00+08:00",
+        endAt: "2027-05-02T18:00:00+08:00",
+        destinationLatitude: 39.94,
+        sharedBicycle: "detected",
+        sharedEBike: "detected",
+      }),
+    });
+    expect(modes).toEqual(["transit", "riding"]);
+
+    const selected = chooseBestRouteMode([
+      {
+        mode: "riding",
+        route: {
+          durationMinutes: 54,
+          distanceMeters: 8_800,
+          fareCents: 500,
+        },
+      },
+      {
+        mode: "transit",
+        route: {
+          durationMinutes: 35,
+          distanceMeters: 8_500,
+          fareCents: 400,
+          transferCount: 0,
+          transitSegments: [
+            { kind: "walking", durationMinutes: 6, distanceMeters: 450 },
+            { kind: "subway", durationMinutes: 29, distanceMeters: 8_050 },
+          ],
+        },
+      },
+    ]);
+    expect(selected?.mode).toBe("transit");
+
+    const shortFastRide = chooseBestRouteMode([
+      {
+        mode: "riding",
+        route: { durationMinutes: 12, distanceMeters: 3_000, fareCents: 300 },
+      },
+      {
+        mode: "transit",
+        route: {
+          durationMinutes: 26,
+          distanceMeters: 3_300,
+          fareCents: 200,
+          transferCount: 0,
+          transitSegments: [],
+        },
+      },
+    ]);
+    expect(shortFastRide?.mode).toBe("riding");
   });
 });

@@ -24,6 +24,8 @@ import {
 import { sortPlacesForVisitPreview } from "@/lib/ai/itinerary-planning";
 import {
   assessCyclingConditions,
+  candidateModesForLeg,
+  chooseBestRouteMode,
   classifySharedMobilityPlaces,
   recommendRouteMode,
   routeModeLabels,
@@ -515,13 +517,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         async (origin, index) => {
           const destination = orderedSelected[index + 1];
           const city = origin.city || region.trim() || undefined;
-          const recommendation = recommendRouteMode({
-            origin,
-            destination,
-            override: routeMode,
-            transitAvailable: Boolean(city),
-            cycling: assessment,
-          });
           const requestRoute = (mode: RouteTravelMode) =>
             request<RouteSearchResult>("/api/maps/routes", actor(), {
               method: "POST",
@@ -542,37 +537,134 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                 },
               }),
             });
-          let actualRecommendation = recommendation;
-          let value: RouteSearchResult;
-          try {
-            value = await requestRoute(recommendation.mode);
-          } catch (error) {
-            if (routeMode === "auto" && recommendation.mode !== "driving") {
-              value = await requestRoute("driving");
-              actualRecommendation = {
-                ...recommendation,
-                mode: "driving",
-                label: routeModeLabels.driving,
-                reason: `没有可用的${recommendation.label}路线，已改用驾车`,
-              };
-            } else {
-              throw error;
+          const candidateModes = candidateModesForLeg({
+            origin,
+            destination,
+            override: routeMode,
+            transitAvailable: Boolean(city),
+            cycling: assessment,
+          });
+          const attempts = await Promise.all(
+            candidateModes.map(async (mode) => {
+              try {
+                const value = await requestRoute(mode);
+                const route = selectBestBaiduRoute(
+                  value.routes,
+                  mode,
+                );
+                return route
+                  ? {
+                      mode,
+                      route,
+                      cached: value.cached,
+                      metadata: value.metadata,
+                    }
+                  : {
+                      mode,
+                      error: new Error(
+                        `${origin.name} 到 ${destination.name} 没有${routeModeLabels[mode]}路线`,
+                      ),
+                    };
+              } catch (error) {
+                return {
+                  mode,
+                  error:
+                    error instanceof Error
+                      ? error
+                      : new Error("路线查询失败"),
+                };
+              }
+            }),
+          );
+          let available = attempts.filter(
+            (
+              item,
+            ): item is {
+              mode: RouteTravelMode;
+              route: RouteResult;
+              cached: boolean;
+              metadata: { source: string; fetchedAt: string };
+            } => "route" in item,
+          );
+          if (
+            available.length === 0 &&
+            routeMode === "auto" &&
+            !candidateModes.includes("driving")
+          ) {
+            try {
+              const fallback = await requestRoute("driving");
+              const route = selectBestBaiduRoute(
+                fallback.routes,
+                "driving",
+              );
+              if (route) {
+                available = [
+                  {
+                    mode: "driving",
+                    route,
+                    cached: fallback.cached,
+                    metadata: fallback.metadata,
+                  },
+                ];
+              }
+            } catch {
+              // Throw the original mode failure below when fallback also fails.
             }
           }
-          const bestRoute = selectBestBaiduRoute(
-            value.routes,
-            actualRecommendation.mode,
-          );
-          if (!bestRoute) {
-            throw new Error(
-              `${origin.name} 到 ${destination.name} 没有可用路线`,
+          if (available.length === 0) {
+            const firstError = attempts.find(
+              (item): item is { mode: RouteTravelMode; error: Error } =>
+                "error" in item,
+            )?.error;
+            throw (
+              firstError ??
+              new Error(
+                `${origin.name} 到 ${destination.name} 没有可用路线`,
+              )
             );
           }
+          const chosen = chooseBestRouteMode(
+            available.map((item) => ({
+              mode: item.mode,
+              route: item.route,
+            })),
+          );
+          if (!chosen) {
+            throw new Error("路线方案比较失败");
+          }
+          const chosenAttempt = available.find(
+            (item) => item.mode === chosen.mode,
+          )!;
+          const baseRecommendation = recommendRouteMode({
+            origin,
+            destination,
+            override: chosen.mode,
+            transitAvailable: Boolean(city),
+            cycling: assessment,
+          });
+          const actualRecommendation = {
+            ...baseRecommendation,
+            source: routeMode === "auto"
+              ? ("recommended" as const)
+              : ("manual" as const),
+            reason:
+              routeMode === "auto"
+                ? "综合百度地图实际用时、换乘、步行和费用后择优"
+                : baseRecommendation.reason,
+            ...(chosen.mode === "riding" && assessment.recommendedVehicle
+              ? {
+                  label:
+                    assessment.recommendedVehicle === "shared_e_bike"
+                      ? "骑行（共享电瓶车）"
+                      : "骑行（共享单车）",
+                }
+              : {}),
+          };
           return {
-            ...bestRoute,
-            mode: actualRecommendation.mode,
-            cached: value.cached,
-            metadata: value.metadata,
+            ...chosenAttempt.route,
+            mode: chosen.mode,
+            cached: chosenAttempt.cached,
+            metadata: chosenAttempt.metadata,
             from: {
               name: origin.name,
               latitude: origin.latitude,

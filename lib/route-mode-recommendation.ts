@@ -353,3 +353,84 @@ export function selectBestBaiduRoute<
       left.distanceMeters - right.distanceMeters,
   )[0];
 }
+
+export function candidateModesForLeg(params: {
+  origin: { latitude: number; longitude: number };
+  destination: { latitude: number; longitude: number };
+  override?: RouteTravelMode | "auto";
+  transitAvailable: boolean;
+  cycling?: CyclingAssessment;
+}): RouteTravelMode[] {
+  if (params.override && params.override !== "auto") {
+    return [params.override];
+  }
+  const distanceKm = straightLineDistanceKm(
+    params.origin,
+    params.destination,
+  );
+  if (distanceKm <= 1.5) return ["walking"];
+
+  const maxRideDistance =
+    params.cycling?.recommendedVehicle === "shared_e_bike" ? 10 : 6;
+  const canRide =
+    Boolean(params.cycling?.recommendedVehicle) &&
+    distanceKm <= maxRideDistance;
+
+  if (distanceKm <= 10) {
+    const candidates: RouteTravelMode[] = ["transit", "riding"].filter(
+      (mode) =>
+        (mode === "transit" && params.transitAvailable) ||
+        (mode === "riding" && canRide),
+    ) as RouteTravelMode[];
+    return candidates.length > 0 ? candidates : ["driving"];
+  }
+  if (distanceKm <= 15 && params.transitAvailable) return ["transit"];
+  return params.transitAvailable ? ["transit", "driving"] : ["driving"];
+}
+
+export function chooseBestRouteMode<
+  T extends BaiduRouteCandidateMetrics,
+>(candidates: ReadonlyArray<{ mode: RouteTravelMode; route: T }>): {
+  mode: RouteTravelMode;
+  route: T;
+} | null {
+  if (candidates.length === 0) return null;
+  const priority: Record<RouteTravelMode, number> = {
+    transit: 0,
+    walking: 1,
+    riding: 2,
+    driving: 3,
+  };
+  const score = (mode: RouteTravelMode, route: T) => {
+    const fareYuan = route.fareCents / 100;
+    if (mode === "transit") {
+      const segments = route.transitSegments ?? [];
+      const walkingMinutes = segments
+        .filter((segment) => segment.kind === "walking")
+        .reduce((sum, segment) => sum + segment.durationMinutes, 0);
+      const hasSubway = segments.some((segment) => segment.kind === "subway");
+      return (
+        route.durationMinutes +
+        (route.transferCount ?? 0) * 6 +
+        walkingMinutes * 0.3 +
+        fareYuan * 0.2 +
+        1 -
+        (hasSubway ? 2 : 0)
+      );
+    }
+    if (mode === "driving") {
+      return route.durationMinutes + 8 + (route.tollCents ?? 0) / 5_000;
+    }
+    if (mode === "riding") {
+      // 取车、停车、暴晒与安全风险需要额外时间成本，只有明显更快才优先。
+      return route.durationMinutes + 5;
+    }
+    return route.durationMinutes;
+  };
+  return [...candidates].sort(
+    (left, right) =>
+      score(left.mode, left.route) - score(right.mode, right.route) ||
+      priority[left.mode] - priority[right.mode] ||
+      left.route.distanceMeters - right.route.distanceMeters,
+  )[0]!;
+}
