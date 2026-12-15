@@ -21,7 +21,11 @@ describe("Baidu Map provider", () => {
             address: "山东省青岛市市南区",
             city: "青岛市",
             area: "市南区",
-            detail_info: { tag: "风景名胜" },
+            detail_info: {
+              tag: "风景名胜",
+              shop_hours: "全天开放",
+              price: "免费",
+            },
           },
         ],
       }),
@@ -37,6 +41,8 @@ describe("Baidu Map provider", () => {
       name: "五四广场",
       city: "青岛市",
       district: "市南区",
+      openingHours: "全天开放",
+      ticketPriceCents: 0,
       latitude: 36.062,
       longitude: 120.384,
     });

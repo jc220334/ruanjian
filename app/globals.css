@@ -1743,6 +1743,24 @@ pre {
   min-height: 4.3rem;
 }
 
+.route-order {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0 0 0.85rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid #c9e3dd;
+  border-radius: 12px;
+  background: var(--bg-subtle-soft);
+  color: var(--ink-secondary);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.route-order strong {
+  color: var(--coastal-teal-deep);
+  font-size: 0.76rem;
+}
+
 .plan-card-body .pill {
   width: fit-content;
   margin-bottom: 0.75rem;

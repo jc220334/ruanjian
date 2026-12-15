@@ -335,6 +335,7 @@ export type PlanSummary = {
   tradeoffs: string[];
   risks: string[];
   unknowns: string[];
+  visitOrder?: string[];
 };
 
 export type TravelSegment = {

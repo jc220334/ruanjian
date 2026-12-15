@@ -9,11 +9,21 @@ import { handleRouteError } from "@/lib/route-error";
 import { authorizeAndConsumeAiAccess } from "@/lib/security/ai-access";
 
 const SelectedPlaceSchema = z.object({
+  id: z.string().trim().min(1).max(120).optional(),
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().max(300).optional(),
   city: z.string().trim().max(40).optional(),
+  category: z.string().trim().max(120).optional(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
+  openingHours: z.string().trim().max(300).nullable().optional(),
+  ticketPriceCents: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(100_000_000)
+    .nullable()
+    .optional(),
 });
 
 const GeneratePlansBodySchema = z.object({

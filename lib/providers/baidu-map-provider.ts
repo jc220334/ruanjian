@@ -21,6 +21,9 @@ const BaiduPlaceSchema = z
       .object({
         tag: z.string().optional(),
         type: z.string().optional(),
+        shop_hours: z.union([z.string(), z.number()]).optional(),
+        opentime: z.union([z.string(), z.number()]).optional(),
+        price: z.union([z.string(), z.number()]).optional(),
       })
       .passthrough()
       .optional(),
@@ -215,6 +218,8 @@ export type MapPlace = {
   district: string | null;
   telephone: string | null;
   category: string | null;
+  openingHours: string | null;
+  ticketPriceCents: number | null;
   latitude: number;
   longitude: number;
 };
@@ -307,6 +312,30 @@ function normalizeInstruction(value: string | undefined): string {
     .replace(/<[^>]+>/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function normalizeOpeningHours(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim();
+  return text ? text.slice(0, 300) : null;
+}
+
+function normalizeTicketPriceCents(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value >= 0
+      ? Math.min(100_000_000, Math.round(value * 100))
+      : null;
+  }
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text) return null;
+  if (/免费|免票/.test(text)) return 0;
+  const matched = text.replaceAll(",", "").match(/\d+(?:\.\d+)?/);
+  if (!matched) return null;
+  const yuan = Number(matched[0]);
+  return Number.isFinite(yuan) && yuan >= 0
+    ? Math.min(100_000_000, Math.round(yuan * 100))
+    : null;
 }
 
 function parsePath(
@@ -434,6 +463,12 @@ export async function searchBaiduPlaces(
       telephone: place.telephone ?? null,
       category:
         place.detail_info?.tag ?? place.detail_info?.type ?? null,
+      openingHours: normalizeOpeningHours(
+        place.detail_info?.shop_hours ?? place.detail_info?.opentime,
+      ),
+      ticketPriceCents: normalizeTicketPriceCents(
+        place.detail_info?.price,
+      ),
       latitude: place.location.lat,
       longitude: place.location.lng,
     })),

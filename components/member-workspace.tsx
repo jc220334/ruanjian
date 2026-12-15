@@ -175,12 +175,35 @@ function parseSelectedPlacesDraft(tripId: string) {
           Number.isFinite((item as Record<string, unknown>).longitude),
       )
       .slice(0, 12)
-      .map((item) => ({
-        name: String(item.name).trim().slice(0, 200),
-        address: String(item.address ?? "").slice(0, 500),
-        latitude: Number(item.latitude),
-        longitude: Number(item.longitude),
-      }));
+      .map((item) => {
+        const optionalText = (value: unknown, maxLength: number) =>
+          typeof value === "string" && value.trim()
+            ? value.trim().slice(0, maxLength)
+            : undefined;
+        const id = optionalText(item.id, 120);
+        const city = optionalText(item.city, 40);
+        const category = optionalText(item.category, 120);
+        const openingHours = optionalText(item.openingHours, 300);
+        const ticketPriceCents =
+          typeof item.ticketPriceCents === "number" &&
+          Number.isFinite(item.ticketPriceCents) &&
+          item.ticketPriceCents >= 0
+            ? Math.min(100_000_000, Math.round(item.ticketPriceCents))
+            : undefined;
+        return {
+          ...(id ? { id } : {}),
+          name: String(item.name).trim().slice(0, 120),
+          address: String(item.address ?? "")
+            .trim()
+            .slice(0, 300),
+          ...(city ? { city } : {}),
+          ...(category ? { category } : {}),
+          latitude: Number(item.latitude),
+          longitude: Number(item.longitude),
+          ...(openingHours ? { openingHours } : {}),
+          ...(ticketPriceCents !== undefined ? { ticketPriceCents } : {}),
+        };
+      });
   } catch {
     return [];
   }
@@ -2179,7 +2202,10 @@ export function MemberWorkspace({
                               ? [`地图目的地：${selectedRegion}`]
                               : []),
                             ...(selectedPlaces.length
-                              ? [`地图已选景点：${selectedPlaces.length} 个`]
+                              ? [
+                                  `地图已选景点：${selectedPlaces.length} 个`,
+                                  "AI 已忽略点击顺序，按开放时间、路程、票价与方案类型重新编排",
+                                ]
                               : []),
                             `生成模式：${response.execution.providerMode}${response.execution.usedFallback ? " · 已降级" : ""}`,
                             `工具查询记录：${response.toolObservations.length} 条`,
@@ -2234,6 +2260,12 @@ export function MemberWorkspace({
                         </div>
                         <div className="plan-card-body">
                           <p className="muted">{p.summary}</p>
+                          {p.visitOrder && p.visitOrder.length > 0 && (
+                            <div className="route-order">
+                              <strong>AI 推荐游览顺序</strong>
+                              <span>{p.visitOrder.join(" → ")}</span>
+                            </div>
+                          )}
                           {p.tradeoffs.map((v) => (
                             <p key={v}>{v}</p>
                           ))}

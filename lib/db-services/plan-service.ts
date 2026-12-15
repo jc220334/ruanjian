@@ -147,6 +147,7 @@ function toCandidatePlanSummary(
     tradeoffs: plan.tradeoffs,
     risks: plan.risks,
     unknowns: plan.unknowns,
+    ...(plan.visitOrder?.length ? { visitOrder: plan.visitOrder } : {}),
   };
 }
 

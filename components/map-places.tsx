@@ -16,8 +16,10 @@ import {
   dateTime,
   identityKey,
   LONG_REQUEST_TIMEOUT_MS,
+  money,
   request,
 } from "@/lib/web-client";
+import { sortPlacesForVisitPreview } from "@/lib/ai/itinerary-planning";
 import type {
   MemberSession,
   TripWorkspaceV04,
@@ -31,6 +33,9 @@ type Place = {
   id?: string;
   /** 搜索该地点时使用的城市，用于公交路线的 city 参数。 */
   city?: string;
+  category?: string | null;
+  openingHours?: string | null;
+  ticketPriceCents?: number | null;
 };
 type Weather = {
   location: { name: string };
@@ -253,12 +258,13 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setRouteError("");
     setRoutes([]);
     try {
-      const legs = selected.slice(0, -1);
+      const orderedSelected = sortPlacesForVisitPreview(selected);
+      const legs = orderedSelected.slice(0, -1);
       const results = await mapWithConcurrency(
         legs,
         ROUTE_CONCURRENCY,
         async (origin, index) => {
-          const destination = selected[index + 1];
+          const destination = orderedSelected[index + 1];
           const value = await request<RouteSearchResult>(
             "/api/maps/routes",
             actor(),
@@ -410,7 +416,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     <AppShell
       modeBadge="百度地图 & 天气实况"
       title="把想去的地方，放进计划。"
-      subtitle="地点来自百度地图。选择仅保存到此标签页的行程草稿，生成最终行程时随请求提交。"
+      subtitle="你只需挑选想去的地点；AI 会根据开放时间、路程、票价和方案类型重新决定游览顺序。"
       navItems={[
         {
           id: "collaborate",
@@ -643,6 +649,20 @@ export function MapPlaces({ tripId }: { tripId: string }) {
               <article className="panel" key={p.id ?? i}>
                 <h2>{p.name}</h2>
                 <p>{p.address}</p>
+                {(p.openingHours || p.ticketPriceCents != null) && (
+                  <div className="metric-chips">
+                    {p.openingHours && (
+                      <span className="metric-chip">
+                        <span>开放：{p.openingHours}</span>
+                      </span>
+                    )}
+                    {p.ticketPriceCents != null && (
+                      <span className="metric-chip">
+                        <span>参考票价：{money(p.ticketPriceCents)}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
                 <p className="hint">
                   {p.latitude}, {p.longitude}（百度坐标）
                 </p>
@@ -659,7 +679,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                     save([...selected, { ...p, address: p.address ?? "" }])
                   }
                 >
-                  加入行程草稿
+                  加入想去清单
                 </button>
               </article>
             ))}
@@ -674,7 +694,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           <div className="section-title">
             <h2 className="inline-icon-heading">
               <IconRoute size={18} />
-              已选地点
+              想去的地点
             </h2>
             <span>{selected.length}/12</span>
           </div>
@@ -692,7 +712,8 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             </div>
           ))}
           <p className="hint">
-            路线使用百度地图真实驾车、步行、骑行或公交结果。
+            这里只保存心愿清单，不把点击顺序当成最终顺序。路线预览会先给出建议顺序，正式顺序由 AI
+            结合所选方案、开放时段和完整行程重新编排。
           </p>
           <div className="form-grid">
             <label className="full">
@@ -716,13 +737,13 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             >
               {busy
                 ? "查询中…"
-                : `查询完整路线（${Math.max(0, selected.length - 1)}段）`}
+                : `查询建议路线（${Math.max(0, selected.length - 1)}段）`}
             </button>
           </div>
           {routes.length > 0 && (
             <div className="feedback" role="status" style={{ marginTop: "1rem" }}>
               <strong>
-                完整路线 · {routes.length} 段 ·{" "}
+                AI 建议路线预览 · {routes.length} 段 ·{" "}
                 {(
                   routes.reduce((sum, route) => sum + route.distanceMeters, 0) /
                   1000
