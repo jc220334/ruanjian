@@ -2,26 +2,25 @@ export function BrandMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
       <svg
-        width="22"
-        height="22"
+        width="20"
+        height="20"
         viewBox="0 0 24 24"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        <circle cx="12" cy="9.5" r="3.6" fill="#E07A5F" />
-        <path
-          d="M4.5 13.5H19.5"
-          stroke="#FFFFFF"
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          stroke="currentColor"
           strokeWidth="1.75"
-          strokeLinecap="round"
+          strokeOpacity="0.9"
         />
-        <path
-          d="M5 16.8C6.9 15.6 8.9 15.6 10.8 16.8C12.7 18 14.7 18 16.6 16.8C17.4 16.3 18.2 16.1 19 16.1"
-          stroke="#FFFFFF"
-          strokeWidth="1.75"
-          strokeLinecap="round"
-          strokeOpacity="0.94"
+        <polygon
+          points="15.8 8.2 13.4 13.4 8.2 15.8 10.6 10.6 15.8 8.2"
+          fill="currentColor"
         />
+        <circle cx="12" cy="12" r="1.4" fill="var(--accent-on)" />
       </svg>
     </span>
   );

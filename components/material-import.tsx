@@ -151,6 +151,7 @@ export function MaterialImport({
       modeBadge={formal ? "成员空间 · 来源核对" : "演示空间 · 来源核对"}
       title="把群聊里的想法，整理清楚。"
       subtitle="粘贴文字或上传截图，核对来源后再决定如何使用。"
+      tripId={tripId}
       navItems={[
         {
           id: "collaborate",

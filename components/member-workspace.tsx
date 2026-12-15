@@ -1,13 +1,32 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { AppShell } from "@/components/app-shell";
 import {
+  JournalBranchTimeline,
+  JourneyComposerPreview,
+  PostcardHeroBanner,
+  PRESET_CONSTRAINTS,
+  PRESET_PREFERENCES,
+  PrivacyBudgetSlider,
+  ProgressRingPill,
+  RouteBoardingTicket,
+  TravelerAvatarStepper,
+} from "@/components/journal/TravelWidgets";
+import { EditorialMap } from "@/components/map/EditorialMap";
+import {
+  convertFinalPlanToEditorialTrip,
+  inferCityProfile,
+} from "@/lib/editorial-trips";
+import {
+  IconArrowRight,
   IconCalendar,
   IconCheck,
   IconClock,
   IconCompass,
   IconCopy,
+  IconEdit,
   IconFileText,
   IconLayers,
   IconLogOut,
@@ -194,7 +213,10 @@ export function MemberWorkspace({
   tripId?: string;
 }) {
   const router = useRouter();
-  const inviteToken = useSearchParams().get("invite") ?? "";
+  const searchParams = useSearchParams();
+  const inviteToken = searchParams.get("invite") ?? "";
+  const templateParam = searchParams.get("template") ?? "";
+  const destinationParam = searchParams.get("destination") ?? "";
   const root = `/trips/${encodeURIComponent(tripId)}`;
   const prefix = `/api/trips/${encodeURIComponent(tripId)}`;
   const [member, setMember] = useState<MemberSession | null>(null);
@@ -205,7 +227,12 @@ export function MemberWorkspace({
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [invite, setInvite] = useState("");
   const [inviteUrl, setInviteUrl] = useState("");
-  const [destinationDraft, setDestinationDraft] = useState("");
+  const [originDraft, setOriginDraft] = useState("北京");
+  const [destinationDraft, setDestinationDraft] = useState(destinationParam);
+  const [countDraft, setCountDraft] = useState(5);
+  const [createBudgetDraft, setCreateBudgetDraft] = useState("");
+  const [preferencesDraft, setPreferencesDraft] = useState("");
+  const [constraintDraft, setConstraintDraft] = useState("");
   const [destinationRecommendations, setDestinationRecommendations] =
     useState<DestinationRecommendation[]>([]);
   const [destinationRecommendationSummary, setDestinationRecommendationSummary] =
@@ -916,11 +943,12 @@ export function MemberWorkspace({
       modeBadge="成员空间 · 报价以数据来源为准"
       title={pageTitle}
       subtitle={pageSubtitle}
+      tripId={view !== "new" && view !== "join" ? tripId : undefined}
       navItems={navItems}
       headerActionsPlacement="header"
       secondaryItemsPlacement="stage"
       secondaryItems={
-        view !== "new" && view !== "join"
+        view !== "new" && view !== "join" && member
           ? [
               {
                 id: "map",
@@ -1046,211 +1074,340 @@ export function MemberWorkspace({
           </p>
         )}
         {view === "new" ? (
-          <div className="bento-grid-12">
-            <form className="panel span-7" onSubmit={create}>
-              <div className="section-title">
-                <h2 className="inline-icon-heading">
-                  <IconCompass size={18} />
-                  创建旅行
-                </h2>
-                <span>真实协作空间</span>
-              </div>
-              <div className="form-grid">
-                <label className="full">
-                  旅行名称
-                  <input
-                    name="title"
-                    required
-                    maxLength={80}
-                    placeholder="朋友周末游"
+          <section className="composer-editorial-shell">
+            <div className="composer-editorial-grid">
+              <form className="composer-open-form" onSubmit={create}>
+                <header className="composer-open-head">
+                  <div className="composer-head-title-row">
+                    <span className="composer-compass-badge" aria-hidden="true">
+                      <IconCompass size={20} />
+                    </span>
+                    <div>
+                      <span className="composer-kicker-stamp">真实协作空间</span>
+                      <h2>出发，写下你们的周末故事</h2>
+                    </div>
+                  </div>
+                  <p className="composer-head-lead">
+                    轻填路线票面与底线，右侧点选景区实景邮票即刻切换灵感，建好后一键邀请同伴对齐方案。
+                  </p>
+                </header>
+
+                <div className="composer-step-block">
+                  <div className="composer-step-head">
+                    <span className="composer-step-circle" aria-hidden="true">01</span>
+                    <span className="composer-step-title">路线与时间票面</span>
+                    <svg
+                      className="composer-wave-divider"
+                      viewBox="0 0 240 12"
+                      fill="none"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6 T 150 6 T 180 6 T 210 6 T 240 6"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                      />
+                    </svg>
+                  </div>
+
+                  <label className="composer-underline-field">
+                    <span className="composer-field-caption">旅行名称</span>
+                    <span className="composer-underline-input-wrap">
+                      <input
+                        name="title"
+                        required
+                        maxLength={80}
+                        className="composer-underline-input is-title"
+                        defaultValue={
+                          destinationParam
+                            ? `一起周末去${destinationParam}`
+                            : templateParam
+                              ? "复刻路线 · 周末共创"
+                              : ""
+                        }
+                        placeholder="例如：五个人周末去青岛"
+                      />
+                      <IconEdit size={15} className="composer-input-trailing" />
+                    </span>
+                  </label>
+
+                  <RouteBoardingTicket
+                    origin={originDraft}
+                    originInvalid={invalidRecommendationFields.includes("origin")}
+                    onOriginChange={(next) => {
+                      setOriginDraft(next);
+                      clearRecommendationField("origin");
+                    }}
+                    destination={destinationDraft}
+                    onDestinationChange={(next) => setDestinationDraft(next)}
+                    destinationInputRef={destinationInputRef}
                   />
-                </label>
-                <label>
-                  出发地
-                  <input
-                    name="origin"
-                    required
-                    defaultValue="北京"
-                    aria-invalid={invalidRecommendationFields.includes("origin")}
-                    onChange={() => clearRecommendationField("origin")}
+
+                  <div className="composer-date-duo">
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">
+                        <IconCalendar size={12} />
+                        出发时间（北京时间）
+                      </span>
+                      <input
+                        type="datetime-local"
+                        name="start"
+                        required
+                        className="composer-underline-input"
+                        aria-invalid={invalidRecommendationFields.includes("start")}
+                        onChange={() => clearRecommendationField("start")}
+                      />
+                    </label>
+
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">
+                        <IconCalendar size={12} />
+                        返程上限（北京时间）
+                      </span>
+                      <input
+                        type="datetime-local"
+                        name="end"
+                        required
+                        className="composer-underline-input"
+                        aria-invalid={invalidRecommendationFields.includes("end")}
+                        onChange={() => clearRecommendationField("end")}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="composer-tear-divider" aria-hidden="true" />
+
+                <div className="composer-step-block">
+                  <div className="composer-step-head">
+                    <span className="composer-step-circle is-coral" aria-hidden="true">02</span>
+                    <span className="composer-step-title">同行人、隐私预算与偏好</span>
+                    <svg
+                      className="composer-wave-divider"
+                      viewBox="0 0 240 12"
+                      fill="none"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6 T 150 6 T 180 6 T 210 6 T 240 6"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                      />
+                    </svg>
+                  </div>
+
+                  <div className="composer-people-nick-row">
+                    <TravelerAvatarStepper
+                      count={countDraft}
+                      invalid={invalidRecommendationFields.includes("count")}
+                      onChange={(next) => {
+                        setCountDraft(next);
+                        clearRecommendationField("count");
+                      }}
+                    />
+
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">你的昵称</span>
+                      <input
+                        name="name"
+                        maxLength={20}
+                        required
+                        className="composer-underline-input"
+                        placeholder="例如：小张"
+                      />
+                    </label>
+                  </div>
+
+                  <PrivacyBudgetSlider
+                    value={createBudgetDraft}
+                    onChange={setCreateBudgetDraft}
+                    placeholder="可留空"
                   />
-                </label>
-                <label>
-                  目的地偏好
-                  <input
-                    ref={destinationInputRef}
-                    name="destination"
-                    value={destinationDraft}
-                    placeholder="例如：距离远近"
-                    onChange={(event) =>
-                      setDestinationDraft(event.target.value)
+
+                  <div className="composer-sticker-section">
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">共同偏好</span>
+                      <input
+                        name="preferences"
+                        value={preferencesDraft}
+                        className="composer-underline-input"
+                        onChange={(event) => setPreferencesDraft(event.target.value)}
+                        placeholder="看海、拍照，或点选下方贴纸"
+                      />
+                    </label>
+                    <div className="composer-sticker-pool" aria-label="快捷共同偏好贴纸">
+                      {PRESET_PREFERENCES.map((pref, idx) => {
+                        const tokens = preferencesDraft
+                          .split(/[，,、]/)
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                        const isPicked = tokens.includes(pref);
+                        return (
+                          <button
+                            key={pref}
+                            type="button"
+                            className={`composer-sticker ${isPicked ? "is-picked" : ""} ${idx % 2 === 1 ? "is-stamp-shape" : ""}`}
+                            onClick={() => {
+                              const nextTokens = isPicked
+                                ? tokens.filter((t) => t !== pref)
+                                : [...tokens, pref];
+                              setPreferencesDraft(nextTokens.join("、"));
+                            }}
+                          >
+                            {isPicked ? "✓ " : "+ "}
+                            {pref}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="composer-sticker-section">
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">本人不可妥协的要求</span>
+                      <input
+                        name="constraint"
+                        value={constraintDraft}
+                        className="composer-underline-input"
+                        onChange={(event) => setConstraintDraft(event.target.value)}
+                        placeholder="例如：往返时间安排、住宿环境、交通方式或景点偏好"
+                      />
+                    </label>
+                    <div className="composer-sticker-pool" aria-label="常见底线贴纸">
+                      {PRESET_CONSTRAINTS.map((c) => {
+                        const tokens = constraintDraft
+                          .split(/[；;]/)
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                        const isPicked = tokens.includes(c);
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            className={`composer-sticker is-coral-tint ${isPicked ? "is-picked" : ""}`}
+                            onClick={() => {
+                              const nextTokens = isPicked
+                                ? tokens.filter((t) => t !== c)
+                                : [...tokens, c];
+                              setConstraintDraft(nextTokens.join("；"));
+                            }}
+                          >
+                            {isPicked ? "✓ " : "+ "}
+                            {c}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {destinationRecommendationError && (
+                  <div
+                    className="recommendation-alert"
+                    role="alert"
+                    aria-live="assertive"
+                  >
+                    <strong>推荐条件未填写完整</strong>
+                    <p>{destinationRecommendationError}</p>
+                  </div>
+                )}
+
+                <div className="composer-open-actions">
+                  <button
+                    className="composer-submit-pill"
+                    disabled={busy}
+                  >
+                    <span>{busy ? "正在创建…" : "创建旅行并进入共识板"}</span>
+                    <IconArrowRight size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="composer-recommend-link"
+                    disabled={destinationRecommendationBusy || busy}
+                    onClick={(event) =>
+                      void recommendDestination(event.currentTarget.form)
                     }
-                  />
-                </label>
-                <label>
-                  出发时间（北京时间）
-                  <input
-                    type="datetime-local"
-                    name="start"
-                    required
-                    aria-invalid={invalidRecommendationFields.includes("start")}
-                    onChange={() => clearRecommendationField("start")}
-                  />
-                </label>
-                <label>
-                  返程上限（北京时间）
-                  <input
-                    type="datetime-local"
-                    name="end"
-                    required
-                    aria-invalid={invalidRecommendationFields.includes("end")}
-                    onChange={() => clearRecommendationField("end")}
-                  />
-                </label>
-                <label>
-                  人数
-                  <input
-                    type="number"
-                    name="count"
-                    min={1}
-                    max={50}
-                    defaultValue={5}
-                    required
-                    aria-invalid={invalidRecommendationFields.includes("count")}
-                    onChange={() => clearRecommendationField("count")}
-                  />
-                </label>
-                <label>
-                  你的昵称
-                  <input name="name" maxLength={20} required />
-                </label>
-                <label>
-                  个人预算（元，仅本人可见）
-                  <input name="budget" type="number" min={0} step="0.01" />
-                </label>
-                <label>
-                  共同偏好
-                  <input name="preferences" placeholder="看海、拍照" />
-                </label>
-                <label className="full">
-                  本人不可妥协的要求
-                  <input
-                    name="constraint"
-                    placeholder="例如：往返时间安排、住宿环境要求、交通方式选择、景点类型选择"
-                  />
-                </label>
-              </div>
-              {destinationRecommendationError && (
-                <div
-                  className="recommendation-alert"
-                  role="alert"
-                  aria-live="assertive"
-                >
-                  <strong>推荐条件未填写完整</strong>
-                  <p>{destinationRecommendationError}</p>
+                  >
+                    {destinationRecommendationBusy
+                      ? "正在分析预算与距离…"
+                      : "不知道去哪，帮我推荐城市"}
+                  </button>
                 </div>
-              )}
-              <div className="actions">
-                <button
-                  type="button"
-                  disabled={destinationRecommendationBusy || busy}
-                  onClick={(event) =>
-                    void recommendDestination(event.currentTarget.form)
-                  }
-                >
-                  {destinationRecommendationBusy
-                    ? "正在分析预算与距离…"
-                    : "不知道去哪，帮我推荐城市"}
-                </button>
-              </div>
-              {destinationRecommendations.length > 0 && (
-                <div className="signal-grid">
-                  {destinationRecommendations.map((item) => (
-                    <article className="signal" key={`${item.city}-${item.region}`}>
-                      <div className="section-title">
-                        <h3>
-                          {item.city} · {item.theme}
-                        </h3>
-                        <span className="pill">
-                          {item.withinBudget === null
-                            ? "预算待填写"
-                            : item.withinBudget
-                              ? "预算内"
-                              : "可能超预算"}
-                        </span>
-                      </div>
-                      <p>{item.whyFit}</p>
-                      <p className="hint">
-                        参考总费用 {money(item.estimatedTotalPerPersonCents)}/人 ·
-                        交通 {money(item.estimatedTransportPerPersonCents)}/人
-                        {item.distanceKm === null
-                          ? ""
-                          : ` · 距出发地约 ${item.distanceKm} 公里（直线）`}
-                      </p>
-                      <p className="hint">
-                        建议交通：{item.suggestedTransport} · 亮点：
-                        {item.highlights.join("、")}
-                      </p>
-                      {item.tradeoffs.length > 0 && (
-                        <p className="warning-text">
-                          取舍：{item.tradeoffs.join("、")}
+
+                {destinationRecommendations.length > 0 && (
+                  <div className="signal-grid" style={{ marginTop: "0.75rem" }}>
+                    {destinationRecommendations.map((item) => (
+                      <article className="signal" key={`${item.city}-${item.region}`}>
+                        <div className="section-title">
+                          <h3>
+                            {item.city} · {item.theme}
+                          </h3>
+                          <span className="pill">
+                            {item.withinBudget === null
+                              ? "预算待填写"
+                              : item.withinBudget
+                                ? "预算内"
+                                : "可能超预算"}
+                          </span>
+                        </div>
+                        <p>{item.whyFit}</p>
+                        <p className="hint">
+                          参考总费用 {money(item.estimatedTotalPerPersonCents)}/人 ·
+                          交通 {money(item.estimatedTransportPerPersonCents)}/人
+                          {item.distanceKm === null
+                            ? ""
+                            : ` · 距出发地约 ${item.distanceKm} 公里（直线）`}
                         </p>
-                      )}
-                      <button
-                        type="button"
-                        className="primary"
-                        onClick={() => {
-                          setDestinationDraft(item.city);
-                          setNotice(
-                            `已选择${item.city}，请继续填写旅行名称和昵称后创建旅行。`,
-                          );
-                          requestAnimationFrame(() => {
-                            destinationInputRef.current?.scrollIntoView({
-                              behavior: "smooth",
-                              block: "center",
+                        <p className="hint">
+                          建议交通：{item.suggestedTransport} · 亮点：
+                          {item.highlights.join("、")}
+                        </p>
+                        {item.tradeoffs.length > 0 && (
+                          <p className="warning-text">
+                            取舍：{item.tradeoffs.join("、")}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          className="primary"
+                          onClick={() => {
+                            setDestinationDraft(item.city);
+                            setNotice(
+                              `已选择${item.city}，请继续填写旅行名称和昵称后创建旅行。`,
+                            );
+                            requestAnimationFrame(() => {
+                              destinationInputRef.current?.scrollIntoView({
+                                behavior: "smooth",
+                                block: "center",
+                              });
+                              destinationInputRef.current?.focus();
                             });
-                            destinationInputRef.current?.focus();
-                          });
-                        }}
-                      >
-                        使用 {item.city} 并返回表单
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              )}
-              {destinationRecommendationSummary && (
-                <p className="hint">
-                  {destinationRecommendationSummary}
-                  。费用为 AI 估算，距离为百度坐标之间的直线距离。
-                </p>
-              )}
-              <div className="actions">
-                <button className="primary" disabled={busy}>
-                  {busy ? "正在创建…" : "创建旅行并进入共识板"}
-                </button>
-              </div>
-            </form>
-            <aside className="panel story span-5">
-              <div className="story-media" aria-hidden="true" />
-              <div className="story-body">
-                <h2>
-                  把群聊期待，
-                  <br />
-                  整理成一起出发的路线。
-                </h2>
-                <p>
-                  先保留每个人的时间和预算底线，再邀请同伴加入确认各自想法。
-                </p>
-                <ul>
-                  <li>个人预算与硬约束仅本人可修改</li>
-                  <li>支持共同行程与不同返程时间分支</li>
-                  <li>真实报价来源标注，不自动产生预订</li>
-                </ul>
-                <div className="big-symbol">山 海 同 行</div>
-              </div>
-            </aside>
-          </div>
+                          }}
+                        >
+                          使用 {item.city} 并返回表单
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                {destinationRecommendationSummary && (
+                  <p className="hint">
+                    {destinationRecommendationSummary}
+                    。费用为 AI 估算，距离为百度坐标之间的直线距离。
+                  </p>
+                )}
+              </form>
+
+              <JourneyComposerPreview
+                origin={originDraft}
+                destination={destinationDraft}
+                memberCount={countDraft}
+                onPickDestination={(city) => setDestinationDraft(city)}
+              />
+            </div>
+          </section>
         ) : loading && !workspace ? (
           <section className="panel loading" role="status">
             正在核对成员身份与最新状态…
@@ -1311,8 +1468,16 @@ export function MemberWorkspace({
           <section className="panel narrow">
             <h2>使用邀请链接或恢复码进入</h2>
             <p>
-              新加入请向发起人获取邀请链接；如果此前已加入过本次旅行，可用恢复码直接找回原身份。
+              当前处于真实数据库协作模式：新加入请向发起人获取邀请链接，或新建一场由你发起的旅行；如果此前已加入过本次旅行，可用 12 位恢复码找回原身份。
             </p>
+            <div className="actions" style={{ marginBottom: "1rem" }}>
+              <Link className="button primary" href="/trips/new">
+                + 创建一场新旅行并进入共识板
+              </Link>
+              <Link className="button" href={`/trip/${encodeURIComponent(tripId)}`}>
+                浏览空间地图画布
+              </Link>
+            </div>
             <form onSubmit={recover}>
               <label>
                 身份恢复码
@@ -1454,6 +1619,73 @@ export function MemberWorkspace({
             )}
             {workspace && view === "collaborate" && (
               <div className="bento-grid-12">
+                <div className="span-12">
+                  <PostcardHeroBanner
+                    statusBadge={
+                      workspace.sharedState.currentVersion
+                        ? `v${workspace.sharedState.currentVersion} 已同步 · 持续共创`
+                        : "需求收集中 · 成员共创"
+                    }
+                    title={workspace.trip.title}
+                    subtitle={`${workspace.trip.origin}出发 · 每位同伴均可补充或核对自己的不可妥协条件。`}
+                    destinationName={
+                      workspace.trip.destinationPreference ?? "青岛"
+                    }
+                    stampTitle="CO-CREATE"
+                    stampSubtitle={`${workspace.members.length}人同行`}
+                    members={workspace.members}
+                    currentMemberId={member.memberId}
+                    weatherText={`${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`}
+                    actions={
+                      <>
+                        <Link className="button" href={`${root}/map`}>
+                          地点与天气
+                        </Link>
+                        <Link className="button" href={`${root}/materials`}>
+                          导入群聊与截图
+                        </Link>
+                        <Link className="button primary" href={`${root}/plans`}>
+                          进入三方案对比
+                        </Link>
+                      </>
+                    }
+                  />
+                  <div className="progress-rings-row">
+                    <ProgressRingPill
+                      percent={Math.min(
+                        100,
+                        Math.round(
+                          (workspace.members.length /
+                            Math.max(1, workspace.trip.expectedMemberCount)) *
+                            100,
+                        ),
+                      )}
+                      title={`${workspace.members.length}/${workspace.trip.expectedMemberCount} 位同伴已加入`}
+                      subtitle="成员会话独立隔离"
+                    />
+                    <ProgressRingPill
+                      percent={
+                        workspace.sharedState.unresolvedBlockingConflictIds
+                          .length === 0
+                          ? 100
+                          : 45
+                      }
+                      title={
+                        workspace.sharedState.unresolvedBlockingConflictIds
+                          .length === 0
+                          ? "无未解阻塞冲突"
+                          : `${workspace.sharedState.unresolvedBlockingConflictIds.length} 项阻塞待确认`
+                      }
+                      subtitle="确认后即可发布方案"
+                      tone={
+                        workspace.sharedState.unresolvedBlockingConflictIds
+                          .length === 0
+                          ? "accent"
+                          : "branch"
+                      }
+                    />
+                  </div>
+                </div>
                 {(pendingOwnSignals.length > 0 ||
                   pendingOwnConflicts.length > 0) && (
                   <section className="panel span-12 quick-confirm-card">
@@ -2108,12 +2340,22 @@ export function MemberWorkspace({
                     );
                     return (
                       <article className={`panel plan-card ${p.type}`} key={p.id}>
-                        <div className="plan-card-head">
-                          <span className="plan-tier">
+                        <div className="plan-card-photo">
+                          <Image
+                            src={inferCityProfile(p.destination).coverUrl}
+                            alt={p.destination}
+                            fill
+                            sizes="(max-width: 1080px) 100vw, 380px"
+                            className="object-cover"
+                          />
+                          <div className="plan-card-photo-scrim" />
+                          <span className="plan-tier-badge">
                             {p.type === "safe"
                               ? `候选方案 · ${p.title} · 推荐共识`
                               : `候选方案 · ${p.title}`}
                           </span>
+                        </div>
+                        <div className="plan-card-head">
                           <h2>{p.destination}</h2>
                           <p className="price">
                             {money(p.estimatedTotalCostCents)}
@@ -2465,98 +2707,108 @@ export function MemberWorkspace({
                 </div>
               </section>
             )}
-            {final && (view === "plan" || view === "live") && (
+            {final && (view === "plan" || view === "live") && (() => {
+              const editorialMapTrip = convertFinalPlanToEditorialTrip(
+                final,
+                workspace,
+              );
+              return (
               <>
-                <div className="final-overview panel">
-                  <div>
-                    <span className="version-tag">当前版本 · v{final.version}</span>
-                    <h2>{final.title}</h2>
-                    <p>北京时间 · 共同行程与个人分支</p>
-                  </div>
-                  <div>
-                    <p className="price">
-                      {money(final.totals.teamTotalCents)}
-                      <small>团队预计费用 · 各费用来源见明细</small>
-                    </p>
-                  </div>
-                  <div className="actions">
-                    <button onClick={() => setMine(!mine)}>
-                      {mine ? "查看共享行程" : "只看我的行程"}
-                    </button>
-                    <Link className="button" href={`${root}/live`}>
-                      行中变化与我的通知
-                    </Link>
-                  </div>
-                </div>
+                <PostcardHeroBanner
+                  statusBadge={`当前版本 v${final.version} · 共创主干与个人分轨`}
+                  title={final.title}
+                  subtitle={`${workspace?.trip.origin ?? "出发地"}出发 · 共同体验与个人分轨在同一张旅行手账中同步。`}
+                  destinationName={editorialMapTrip.destination.name}
+                  stampTitle="JOURNAL"
+                  stampSubtitle={`v${final.version} · ${workspace?.members.length ?? 1}人`}
+                  members={workspace?.members ?? []}
+                  currentMemberId={member.memberId}
+                  weatherText={
+                    workspace
+                      ? `${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`
+                      : undefined
+                  }
+                  actions={
+                    <>
+                      <button onClick={() => setMine(!mine)}>
+                        {mine ? "查看共享行程" : "只看我的行程"}
+                      </button>
+                      <Link className="button primary" href={`${root}/live`}>
+                        行中变化与我的通知
+                      </Link>
+                    </>
+                  }
+                />
                 <div className="bento-grid-12">
-                  <section className="panel span-8">
+                  <section className="panel span-7">
                     <div className="section-title">
                       <h2 className="inline-icon-heading">
                         <IconClock size={18} />
-                        {mine ? `${member.name}的行程` : "共享时间轴"}
+                        {mine ? `${member.name}的行程` : "共享主干与个人分轨时间轴"}
                       </h2>
-                      <span>共同主线与个人分支</span>
+                      <span>含车次票根与返程分支</span>
                     </div>
-                    <div className="timeline">
-                      {[
-                        ...final.sharedSegments.map((s) => ({
-                          ...s,
-                          detail: s.location,
-                          branch: false,
-                        })),
-                        ...final.branches.map((s) => ({ ...s, branch: true })),
-                      ]
-                        .filter(
-                          (s) =>
-                            !mine || s.participantIds.includes(member.memberId),
-                        )
-                        .sort((a, b) => a.startAt.localeCompare(b.startAt))
-                        .map((s) => (
-                          <article
-                            className={
-                              s.branch
-                                ? "timeline-item branch-item"
-                                : "timeline-item"
-                            }
-                            key={s.id}
-                          >
-                            <time>
-                              {dateTime(s.startAt)} — {dateTime(s.endAt)}
-                            </time>
-                            <h3>{s.title}</h3>
-                            <p>
-                              {s.detail} · {names(s.participantIds)}
-                            </p>
-                          </article>
-                        ))}
-                    </div>
+                    <JournalBranchTimeline
+                      sharedSegments={final.sharedSegments}
+                      branches={final.branches}
+                      memberName={(id) => name(id)}
+                      destinationName={editorialMapTrip.destination.name}
+                      personal={mine}
+                      viewerMemberId={member.memberId}
+                    />
                   </section>
-                  <aside className="panel span-4">
-                    <h2 className="inline-icon-heading">
-                      <IconWallet size={18} />
-                      任务、风险与分摊
-                    </h2>
-                    <h3>成员预计费用</h3>
-                    {final.totals.memberTotals
-                      .filter((c) => !mine || c.memberId === member.memberId)
-                      .map((c) => (
-                        <div className="cost-row" key={c.memberId}>
-                          <span>{name(c.memberId)}</span>
-                          <strong>{money(c.costCents)}</strong>
-                        </div>
+                  <aside className="span-5 journal-right-stack">
+                    <div className="panel journal-map-frame-card">
+                      <div className="section-title">
+                        <h2 className="inline-icon-heading">
+                          <IconCompass size={18} />
+                          路线与分轨地图
+                        </h2>
+                        <Link
+                          href={`/trip/${encodeURIComponent(tripId)}`}
+                          className="link-button"
+                        >
+                          全屏交互 →
+                        </Link>
+                      </div>
+                      <div className="journal-arch-map">
+                        <EditorialMap
+                          center={editorialMapTrip.destination.center}
+                          days={editorialMapTrip.days}
+                          isCoastal={editorialMapTrip.isCoastal}
+                          readOnly
+                          showDegradeToggle={false}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="panel">
+                      <h2 className="inline-icon-heading">
+                        <IconWallet size={18} />
+                        任务、风险与分摊
+                      </h2>
+                      <h3>成员预计费用</h3>
+                      {final.totals.memberTotals
+                        .filter((c) => !mine || c.memberId === member.memberId)
+                        .map((c) => (
+                          <div className="cost-row" key={c.memberId}>
+                            <span>{name(c.memberId)}</span>
+                            <strong>{money(c.costCents)}</strong>
+                          </div>
+                        ))}
+                      <h3>待办任务</h3>
+                      {final.tasks.map((t) => (
+                        <p key={t.id}>
+                          {t.title} · {name(t.ownerMemberId)} · {dateTime(t.dueAt)}
+                        </p>
                       ))}
-                    <h3>待办任务</h3>
-                    {final.tasks.map((t) => (
-                      <p key={t.id}>
-                        {t.title} · {name(t.ownerMemberId)} · {dateTime(t.dueAt)}
-                      </p>
-                    ))}
-                    <h3>风险提醒</h3>
-                    {final.risks.map((r) => (
-                      <p key={r.id}>
-                        {r.title}：{r.description}
-                      </p>
-                    ))}
+                      <h3>风险提醒</h3>
+                      {final.risks.map((r) => (
+                        <p key={r.id}>
+                          {r.title}：{r.description}
+                        </p>
+                      ))}
+                    </div>
                   </aside>
                 </div>
                 <section className="panel">
@@ -2651,7 +2903,8 @@ export function MemberWorkspace({
                   </p>
                 </section>
               </>
-            )}
+              );
+            })()}
           </>
         )}
       </AppShell>

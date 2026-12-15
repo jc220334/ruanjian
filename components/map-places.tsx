@@ -1,6 +1,9 @@
 "use client";
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { EditorialMap } from "@/components/map/EditorialMap";
+import { inferCityProfile } from "@/lib/editorial-trips";
+import { recalculateDayTransits } from "@/lib/geo-utils";
 import {
   IconCalendar,
   IconCloudSun,
@@ -343,11 +346,61 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setSelected(next);
     sessionStorage.setItem(placeDraftKey(tripId), JSON.stringify(next));
   }
+  const mapCenter =
+    selected[0]
+      ? ([selected[0].longitude, selected[0].latitude] as [number, number])
+      : places[0]
+        ? ([places[0].longitude, places[0].latitude] as [number, number])
+        : inferCityProfile(region || "青岛").center;
+
+  const mapCover = inferCityProfile(region || "青岛").coverUrl;
+  const previewDays = [
+    {
+      dayIndex: 1,
+      date: "已选地点路线",
+      summary: "来自百度地图真实搜索点位",
+      items: recalculateDayTransits(
+        selected.map((p, idx) => ({
+          id: p.id ?? `sel-${idx}`,
+          name: p.name,
+          category: "sight" as const,
+          coordinates: [p.longitude, p.latitude] as [number, number],
+          coverUrl: mapCover,
+          durationMin: 60,
+          tags: ["已选点位"],
+          aiNote: p.address ?? undefined,
+        })),
+      ),
+    },
+  ];
+  const nearbyMapPois = places
+    .filter(
+      (p) =>
+        !selected.some(
+          (s) => s.latitude === p.latitude && s.longitude === p.longitude,
+        ),
+    )
+    .slice(0, 8)
+    .map((p, idx) => ({
+      id: p.id ?? `place-${idx}`,
+      name: p.name,
+      category: "sight" as const,
+      coordinates: [p.longitude, p.latitude] as [number, number],
+      coverUrl: mapCover,
+      durationMin: 60,
+      tags: ["百度搜索结果"],
+      aiNote: p.address ?? "百度地图搜索结果",
+      openHours: "以现场营业时间为准",
+      tips: ["点击下方卡片「加入行程草稿」即可连线"],
+      address: p.address ?? undefined,
+    }));
+
   return (
     <AppShell
       modeBadge="百度地图 & 天气实况"
       title="把想去的地方，放进计划。"
       subtitle="地点来自百度地图。选择仅保存到此标签页的行程草稿，生成最终行程时随请求提交。"
+      tripId={tripId}
       navItems={[
         {
           id: "collaborate",
@@ -555,6 +608,24 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           天气暂不可用：{weatherError}
         </p>
       )}
+      <section className="panel map-places-preview-panel">
+        <div className="section-title">
+          <h2 className="inline-icon-heading">
+            <IconMapPin size={18} />
+            空间点位与路线预览
+          </h2>
+          <span>{selected.length} 个已选点位 · {places.length} 个搜索结果</span>
+        </div>
+        <div className="map-places-viewport">
+          <EditorialMap
+            center={mapCenter}
+            days={previewDays}
+            nearbyPois={nearbyMapPois}
+            readOnly
+            showDegradeToggle={false}
+          />
+        </div>
+      </section>
       <div className="bento-grid-12">
         <div className="span-7">
           <div className="signal-grid">

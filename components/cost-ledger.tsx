@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { BudgetDonutChart } from "@/components/journal/TravelWidgets";
 import { copyText, money, request } from "@/lib/web-client";
 import type {
   BudgetStatus,
@@ -277,6 +278,23 @@ export function CostLedger({
     (b) => b.memberId !== member.memberId,
   );
   const settlement = ledger?.settlement;
+  const donutSegments = (() => {
+    const items = ledger?.items ?? [];
+    const shared = items
+      .filter((i) => i.scope === "shared")
+      .reduce((s, i) => s + i.amountCents, 0);
+    const branch = items
+      .filter((i) => i.scope === "branch")
+      .reduce((s, i) => s + i.amountCents, 0);
+    const personal = items
+      .filter((i) => i.scope === "personal")
+      .reduce((s, i) => s + i.amountCents, 0);
+    return [
+      { label: "共同费用", cents: shared, color: "var(--accent-destination)" },
+      { label: "分支费用", cents: branch, color: "var(--branch-accent)" },
+      { label: "个人费用", cents: personal, color: "#7aaec2" },
+    ];
+  })();
 
   return (
     <section className="panel">
@@ -309,45 +327,58 @@ export function CostLedger({
         <p className="muted">正在加载账本…</p>
       ) : ledger ? (
         <>
-          <p>
-            <strong>团队账本总计：{money(ledger.teamTotalCents)}</strong>
-            {ledger.overBudgetMemberIds.length > 0 && (
-              <span className="warning-text">
-                {" "}
-                · 超预算成员：
-                {ledger.overBudgetMemberIds.map(name).join("、")}
-              </span>
-            )}
-          </p>
-
-          {myBudget && !myBudget.isRedactedForViewer && (
-            <div className="feedback">
-              <strong>
-                我的分摊总计：{money(myBudget.totalCents ?? 0)}（
-                {BUDGET_STATUS_LABEL[myBudget.budgetRiskStatus]}）
-              </strong>
-              <p className="hint">
-                共同 {money(myBudget.sharedCents ?? 0)} · 分支{" "}
-                {money(myBudget.branchCents ?? 0)} · 个人{" "}
-                {money(myBudget.personalCents ?? 0)}
-                {myBudget.maxBudgetCents !== null
-                  ? ` · 预算上限 ${money(myBudget.maxBudgetCents)}`
-                  : " · 未设置预算上限"}
+          <div className="ledger-hero-row">
+            <div className="ledger-hero-summary">
+              <p>
+                <strong>团队账本总计：{money(ledger.teamTotalCents)}</strong>
+                {ledger.overBudgetMemberIds.length > 0 && (
+                  <span className="warning-text">
+                    {" "}
+                    · 超预算成员：
+                    {ledger.overBudgetMemberIds.map(name).join("、")}
+                  </span>
+                )}
               </p>
-            </div>
-          )}
 
-          {otherBudgets.length > 0 && !mine && (
-            <p className="muted">
-              其他成员预算状态：
-              {otherBudgets
-                .map(
-                  (b) =>
-                    `${name(b.memberId)}（${BUDGET_STATUS_LABEL[b.budgetRiskStatus]}）`,
-                )
-                .join("；")}
-            </p>
-          )}
+              {myBudget && !myBudget.isRedactedForViewer && (
+                <div className="feedback">
+                  <strong>
+                    我的分摊总计：{money(myBudget.totalCents ?? 0)}（
+                    {BUDGET_STATUS_LABEL[myBudget.budgetRiskStatus]}）
+                  </strong>
+                  <p className="hint">
+                    共同 {money(myBudget.sharedCents ?? 0)} · 分支{" "}
+                    {money(myBudget.branchCents ?? 0)} · 个人{" "}
+                    {money(myBudget.personalCents ?? 0)}
+                    {myBudget.maxBudgetCents !== null
+                      ? ` · 预算上限 ${money(myBudget.maxBudgetCents)}`
+                      : " · 未设置预算上限"}
+                  </p>
+                </div>
+              )}
+
+              {otherBudgets.length > 0 && !mine && (
+                <p className="muted">
+                  其他成员预算状态：
+                  {otherBudgets
+                    .map(
+                      (b) =>
+                        `${name(b.memberId)}（${BUDGET_STATUS_LABEL[b.budgetRiskStatus]}）`,
+                    )
+                    .join("；")}
+                </p>
+              )}
+            </div>
+
+            {ledger.teamTotalCents > 0 && (
+              <BudgetDonutChart
+                title="分摊账单结构"
+                totalCents={ledger.teamTotalCents}
+                memberCount={workspace.members.length}
+                segments={donutSegments}
+              />
+            )}
+          </div>
 
           {visibleItems.length ? (
             visibleItems.map((item) => {

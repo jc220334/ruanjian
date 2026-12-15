@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import {
   useEffect,
   useState,
@@ -11,18 +12,35 @@ import {
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import {
+  BudgetDonutChart,
+  JournalBranchTimeline,
+  JourneyComposerPreview,
+  PostcardHeroBanner,
+  PRESET_PREFERENCES,
+  PrivacyBudgetSlider,
+  ProgressRingPill,
+  RouteBoardingTicket,
+  TravelerAvatarStepper,
+} from "@/components/journal/TravelWidgets";
+import { EditorialMap } from "@/components/map/EditorialMap";
+import {
+  convertFinalPlanToEditorialTrip,
+  inferCityProfile,
+} from "@/lib/editorial-trips";
+import {
+  IconArrowRight,
   IconCalendar,
   IconCheck,
   IconClock,
   IconCompass,
   IconCopy,
   IconDownload,
+  IconEdit,
   IconFileText,
   IconLayers,
   IconLogOut,
   IconPlus,
   IconShield,
-  IconSparkles,
   IconUsers,
   IconWallet,
   IconZap,
@@ -99,6 +117,11 @@ export function TravelApp({
   const [repair, setRepair] = useState<string | null>(null);
   const [inviteValid, setInviteValid] = useState(false);
   const [joinAs, setJoinAs] = useState("member-b");
+  const [demoOrigin, setDemoOrigin] = useState("北京");
+  const [demoDestination, setDemoDestination] = useState("青岛");
+  const [demoCount, setDemoCount] = useState(5);
+  const [demoBudget, setDemoBudget] = useState("400");
+  const [demoPreferences, setDemoPreferences] = useState("看海、拍照、少爬山");
   const generation = useRef(0);
 
   useEffect(() => {
@@ -335,6 +358,7 @@ export function TravelApp({
       modeBadge="演示空间 · 非实时数据"
       title={viewTitle}
       subtitle={viewSubtitle}
+      tripId={view !== "new" ? tripId : undefined}
       navItems={steps.map((s, i) => ({
         id: s.v,
         label: s.name,
@@ -473,122 +497,201 @@ export function TravelApp({
           </p>
         )}
         {view === "new" ? (
-          <div className="bento-grid-12">
-            <form className="panel span-7" onSubmit={create}>
-              <div className="section-title">
-                <h2 className="inline-icon-heading">
-                  <IconCompass size={18} />
-                  这次想怎么出发？
-                </h2>
-                <span>约 1 分钟</span>
-              </div>
-              <p className="hint">
-                当前后端使用固定五人演示数据。提交后进入预设场景，表单不会创建真实旅行。
-              </p>
-              <div className="form-grid">
-                <label className="full">
-                  旅行名称
-                  <input
-                    name="title"
-                    required
-                    maxLength={80}
-                    defaultValue="五个人周末去青岛"
+          <section className="composer-editorial-shell">
+            <div className="composer-editorial-grid">
+              <form className="composer-open-form" onSubmit={create}>
+                <header className="composer-open-head">
+                  <div className="composer-head-title-row">
+                    <span className="composer-compass-badge" aria-hidden="true">
+                      <IconCompass size={20} />
+                    </span>
+                    <div>
+                      <span className="composer-kicker-stamp">约 1 分钟 · 演示模式</span>
+                      <h2>这次想怎么出发？</h2>
+                    </div>
+                  </div>
+                  <p className="composer-head-lead">
+                    点选右侧景区实景邮票或下方贴纸快速体验；当前后端使用固定五人演示数据，不会创建真实行程。
+                  </p>
+                </header>
+
+                <div className="composer-step-block">
+                  <div className="composer-step-head">
+                    <span className="composer-step-circle" aria-hidden="true">01</span>
+                    <span className="composer-step-title">路线与时间票面</span>
+                    <svg
+                      className="composer-wave-divider"
+                      viewBox="0 0 240 12"
+                      fill="none"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6 T 150 6 T 180 6 T 210 6 T 240 6"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                      />
+                    </svg>
+                  </div>
+
+                  <label className="composer-underline-field">
+                    <span className="composer-field-caption">旅行名称</span>
+                    <span className="composer-underline-input-wrap">
+                      <input
+                        name="title"
+                        required
+                        maxLength={80}
+                        className="composer-underline-input is-title"
+                        defaultValue="五个人周末去青岛"
+                      />
+                      <IconEdit size={15} className="composer-input-trailing" />
+                    </span>
+                  </label>
+
+                  <RouteBoardingTicket
+                    origin={demoOrigin}
+                    onOriginChange={setDemoOrigin}
+                    destination={demoDestination}
+                    onDestinationChange={setDemoDestination}
                   />
-                </label>
-                <label>
-                  从哪里出发
-                  <input name="origin" required defaultValue="北京" />
-                </label>
-                <label>
-                  目的地偏好
-                  <input
-                    name="destination"
-                    placeholder="例如：距离远近"
+
+                  <div className="composer-date-duo">
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">
+                        <IconCalendar size={12} />
+                        出发时间（北京时间）
+                      </span>
+                      <input
+                        type="datetime-local"
+                        name="start"
+                        required
+                        className="composer-underline-input"
+                        defaultValue="2026-12-05T14:00"
+                      />
+                    </label>
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">
+                        <IconCalendar size={12} />
+                        常规返程上限（北京时间）
+                      </span>
+                      <input
+                        type="datetime-local"
+                        name="end"
+                        required
+                        className="composer-underline-input"
+                        defaultValue="2026-12-06T20:00"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="composer-tear-divider" aria-hidden="true" />
+
+                <div className="composer-step-block">
+                  <div className="composer-step-head">
+                    <span className="composer-step-circle is-coral" aria-hidden="true">02</span>
+                    <span className="composer-step-title">同行成员与偏好</span>
+                    <svg
+                      className="composer-wave-divider"
+                      viewBox="0 0 240 12"
+                      fill="none"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6 T 150 6 T 180 6 T 210 6 T 240 6"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                      />
+                    </svg>
+                  </div>
+
+                  <div className="composer-people-nick-row">
+                    <TravelerAvatarStepper
+                      label="预计人数"
+                      count={demoCount}
+                      onChange={setDemoCount}
+                    />
+
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">你的称呼</span>
+                      <input
+                        name="name"
+                        required
+                        maxLength={30}
+                        className="composer-underline-input"
+                        defaultValue="小张"
+                      />
+                    </label>
+                  </div>
+
+                  <PrivacyBudgetSlider
+                    label="个人预算"
+                    privacyBadge="可留空"
+                    value={demoBudget}
+                    onChange={setDemoBudget}
+                    placeholder="400"
                   />
-                </label>
-                <label>
-                  出发时间（北京时间）
-                  <input
-                    type="datetime-local"
-                    name="start"
-                    required
-                    defaultValue="2026-12-05T14:00"
-                  />
-                </label>
-                <label>
-                  常规返程上限（北京时间）
-                  <input
-                    type="datetime-local"
-                    name="end"
-                    required
-                    defaultValue="2026-12-06T20:00"
-                  />
-                </label>
-                <label>
-                  预计人数
-                  <input
-                    name="count"
-                    type="number"
-                    min={1}
-                    max={50}
-                    required
-                    defaultValue={5}
-                  />
-                </label>
-                <label>
-                  你的称呼
-                  <input
-                    name="name"
-                    required
-                    maxLength={30}
-                    defaultValue="小张"
-                  />
-                </label>
-                <label>
-                  个人预算（元，可留空）
-                  <input
-                    name="budget"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    defaultValue={400}
-                  />
-                </label>
-                <label>
-                  喜欢什么
-                  <input name="preferences" defaultValue="看海、拍照、少爬山" />
-                </label>
-              </div>
-              <label className="check">
-                <input type="checkbox" name="together" />
-                必须全程同行
-              </label>
-              <div className="actions">
-                <button className="primary" disabled={busy}>
-                  {busy ? "正在准备演示…" : "进入五人演示"}
-                </button>
-              </div>
-            </form>
-            <aside className="panel story span-5">
-              <div className="story-media" aria-hidden="true" />
-              <div className="story-body">
-                <h2>
-                  把分歧变成
-                  <br />
-                  可以一起走的路线。
-                </h2>
-                <p>
-                  小张想控制预算，小李希望住得舒服。小王需要早回家，小李只能晚返程。
-                </p>
-                <ul>
-                  <li>先保留每个人不能妥协的条件</li>
-                  <li>共同活动，允许个人返程分支</li>
-                  <li>每一笔费用都清楚归属</li>
-                </ul>
-                <div className="big-symbol">山 海 同 行</div>
-              </div>
-            </aside>
-          </div>
+
+                  <div className="composer-sticker-section">
+                    <label className="composer-underline-field">
+                      <span className="composer-field-caption">喜欢什么</span>
+                      <input
+                        name="preferences"
+                        value={demoPreferences}
+                        className="composer-underline-input"
+                        onChange={(e) => setDemoPreferences(e.target.value)}
+                      />
+                    </label>
+                    <div className="composer-sticker-pool" aria-label="快捷共同偏好贴纸">
+                      {PRESET_PREFERENCES.map((pref, idx) => {
+                        const tokens = demoPreferences
+                          .split(/[，,、]/)
+                          .map((s) => s.trim())
+                          .filter(Boolean);
+                        const isPicked = tokens.includes(pref);
+                        return (
+                          <button
+                            key={pref}
+                            type="button"
+                            className={`composer-sticker ${isPicked ? "is-picked" : ""} ${idx % 2 === 1 ? "is-stamp-shape" : ""}`}
+                            onClick={() => {
+                              const nextTokens = isPicked
+                                ? tokens.filter((t) => t !== pref)
+                                : [...tokens, pref];
+                              setDemoPreferences(nextTokens.join("、"));
+                            }}
+                          >
+                            {isPicked ? "✓ " : "+ "}
+                            {pref}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <label className="composer-together-pill">
+                    <input type="checkbox" name="together" />
+                    <span>必须全程同行</span>
+                  </label>
+                </div>
+
+                <div className="composer-open-actions">
+                  <button className="composer-submit-pill" disabled={busy}>
+                    <span>{busy ? "正在准备演示…" : "进入五人演示"}</span>
+                    <IconArrowRight size={16} />
+                  </button>
+                </div>
+              </form>
+
+              <JourneyComposerPreview
+                origin={demoOrigin}
+                destination={demoDestination}
+                memberCount={demoCount}
+                onPickDestination={(city) => setDemoDestination(city)}
+              />
+            </div>
+          </section>
         ) : view === "join" ? (
           <section className="panel narrow">
             <h2>五个人周末去青岛</h2>
@@ -652,58 +755,55 @@ export function TravelApp({
           <>
             {workspace && view === "collaborate" && (
               <>
-                <div className="bento-summary-bar">
-                  <div className="avatars">
-                    {workspace.members.map((m) => (
-                      <span
-                        key={m.id}
-                        title={m.name}
-                        className={
-                          m.id === identity ? "avatar current" : "avatar"
+                <PostcardHeroBanner
+                  statusBadge="五人演示 · 需求共识中"
+                  title={workspace.trip.title}
+                  subtitle={`${workspace.trip.origin}出发 · 保留每个人的返程与预算底线，把群聊想法排进同一本周末手账。`}
+                  destinationName={workspace.trip.destinationPreference ?? "青岛"}
+                  stampTitle="WEEKEND"
+                  stampSubtitle={`${workspace.members.length}人共创`}
+                  members={workspace.members}
+                  currentMemberId={identity}
+                  weatherText="12月5—6日 · 周末档期"
+                  actions={
+                    <>
+                      <button
+                        onClick={() =>
+                          void act(async () => {
+                            const link = `${location.origin}${root}/join?invite=demo-five-person`;
+                            const copied = await copyText(link);
+                            setNotice(
+                              copied
+                                ? "演示邀请链接已复制。"
+                                : `当前浏览器不支持自动复制，请手动复制：${link}`,
+                            );
+                          })
                         }
                       >
-                        {m.name.slice(-1)}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="metric-chips">
-                    <div className="metric-chip">
-                      <IconCheck size={16} />
-                      <strong>{workspace.consensus.agreed.length}</strong>
-                      <span>已达成共识</span>
-                    </div>
-                    <div className="metric-chip">
-                      <IconShield size={16} />
-                      <strong>{workspace.consensus.conflicts.length}</strong>
-                      <span>待协调冲突</span>
-                    </div>
-                    <div className="metric-chip">
-                      <IconSparkles size={16} />
-                      <strong>{workspace.signals.length}</strong>
-                      <span>原始需求</span>
-                    </div>
-                  </div>
-                  <div className="actions" style={{ marginTop: 0 }}>
-                    <button
-                      onClick={() =>
-                        void act(async () => {
-                          const link = `${location.origin}${root}/join?invite=demo-five-person`;
-                          const copied = await copyText(link);
-                          setNotice(
-                            copied
-                              ? "演示邀请链接已复制。"
-                              : `当前浏览器不支持自动复制，请手动复制：${link}`,
-                          );
-                        })
-                      }
-                    >
-                      <IconCopy size={15} />
-                      复制演示邀请
-                    </button>
-                    <Link className="button" href={`${root}/materials`}>
-                      导入群聊与截图
-                    </Link>
-                  </div>
+                        <IconCopy size={15} />
+                        复制演示邀请
+                      </button>
+                      <Link className="button" href={`${root}/materials`}>
+                        导入群聊与截图
+                      </Link>
+                      <Link className="button primary" href={`${root}/plans`}>
+                        前往三方案对比
+                      </Link>
+                    </>
+                  }
+                />
+                <div className="progress-rings-row">
+                  <ProgressRingPill
+                    percent={Math.min(100, Math.round((workspace.consensus.agreed.length / Math.max(1, workspace.signals.length)) * 100))}
+                    title={`${workspace.consensus.agreed.length} 项共识已对齐`}
+                    subtitle={`共收集 ${workspace.signals.length} 条原始想法`}
+                  />
+                  <ProgressRingPill
+                    percent={Math.round(((workspace.consensus.conflicts.filter((c) => c.resolutionStatus === "resolved").length) / Math.max(1, workspace.consensus.conflicts.length)) * 100)}
+                    title={`${workspace.consensus.conflicts.length} 项分歧待协商`}
+                    subtitle="支持早晚返程独立分轨"
+                    tone="branch"
+                  />
                 </div>
                 <div className="bento-grid-12">
                   <section className="panel span-5">
@@ -870,12 +970,22 @@ export function TravelApp({
                     );
                     return (
                       <article className={`panel plan-card ${p.type}`} key={p.id}>
-                        <div className="plan-card-head">
-                          <span className="plan-tier">
+                        <div className="plan-card-photo">
+                          <Image
+                            src={inferCityProfile(p.destination).coverUrl}
+                            alt={p.destination}
+                            fill
+                            sizes="(max-width: 1080px) 100vw, 380px"
+                            className="object-cover"
+                          />
+                          <div className="plan-card-photo-scrim" />
+                          <span className="plan-tier-badge">
                             {p.type === "safe"
                               ? `${p.title} · 推荐共识`
                               : p.title}
                           </span>
+                        </div>
+                        <div className="plan-card-head">
                           <h2>{p.destination}</h2>
                           <p className="price">
                             {money(p.estimatedTotalCostCents)}
@@ -958,122 +1068,155 @@ export function TravelApp({
                 )}
               </>
             )}
-            {final && (view === "plan" || view === "live") && (
+            {final && (view === "plan" || view === "live") && (() => {
+              const editorialMapTrip = convertFinalPlanToEditorialTrip(
+                final,
+                workspace,
+              );
+              const sharedCostCents = final.costItems
+                .filter((c) => c.scope === "shared")
+                .reduce((s, c) => s + c.amountCents, 0);
+              const branchCostCents = final.costItems
+                .filter((c) => c.scope === "branch")
+                .reduce((s, c) => s + c.amountCents, 0);
+              const personalCostCents = final.costItems
+                .filter((c) => c.scope === "personal")
+                .reduce((s, c) => s + c.amountCents, 0);
+
+              return (
               <>
-                <div className="final-overview panel">
-                  <div>
-                    <span className="version-tag">已发布 · v{final.version}</span>
-                    <h2>{final.title}</h2>
-                    <p>北京时间 · 共同行程与个人分支</p>
-                  </div>
-                  <div>
-                    <p className="price">
-                      {money(final.totals.teamTotalCents)}
-                      <small>全团队预计费用 · 演示</small>
-                    </p>
-                  </div>
-                  <div className="actions">
-                    <button onClick={() => setPersonal(!personal)}>
-                      {personal ? "查看共享行程" : "只看我的行程"}
-                    </button>
-                    <button onClick={exportPlan}>导出行程</button>
-                    <Link className="button" href={`${root}/live`}>
-                      模拟现场变更
-                    </Link>
-                  </div>
-                </div>
+                <PostcardHeroBanner
+                  statusBadge={`v${final.version} 已定稿 · 共识与分轨同步`}
+                  title={final.title}
+                  subtitle="共创主干与个人返程分轨 — 把共同相聚与各自出发排进同一张轻盈周末手账。"
+                  destinationName={editorialMapTrip.destination.name}
+                  stampTitle="JOURNAL"
+                  stampSubtitle={`v${final.version} · ${workspace?.members.length ?? 5}人`}
+                  members={workspace?.members ?? members}
+                  currentMemberId={identity}
+                  weatherText="12月5—6日 · 北京出发"
+                  actions={
+                    <>
+                      <button onClick={() => setPersonal(!personal)}>
+                        {personal ? "查看共享行程" : "只看我的行程"}
+                      </button>
+                      <button onClick={exportPlan}>
+                        <IconDownload size={15} />
+                        导出行程
+                      </button>
+                      <Link className="button primary" href={`${root}/live`}>
+                        模拟现场变更
+                      </Link>
+                    </>
+                  }
+                />
                 <div className="bento-grid-12">
-                  <section className="panel span-8">
+                  <section className="panel span-7">
                     <div className="section-title">
                       <h2 className="inline-icon-heading">
                         <IconClock size={18} />
                         {personal
-                          ? `${memberName(identity)}的行程`
-                          : "共享时间轴"}
+                          ? `${memberName(identity)}的个人行程线`
+                          : "共享主干与个人分轨时间轴"}
                       </h2>
-                      <span>按时间排列 · 含个人分支</span>
+                      <span>含高铁票根与返程分支</span>
                     </div>
-                    <div className="timeline">
-                      {[
-                        ...final.sharedSegments
-                          .filter(
-                            (s) =>
-                              !personal || s.participantIds.includes(identity),
-                          )
-                          .map((s) => ({
-                            ...s,
-                            detail: s.location,
-                            branch: false,
-                          })),
-                        ...final.branches
-                          .filter(
-                            (s) =>
-                              !personal || s.participantIds.includes(identity),
-                          )
-                          .map((s) => ({ ...s, branch: true })),
-                      ]
-                        .sort((a, b) => a.startAt.localeCompare(b.startAt))
-                        .map((s) => (
-                          <article
-                            key={s.id}
-                            className={
-                              s.branch
-                                ? "timeline-item branch-item"
-                                : "timeline-item"
-                            }
-                          >
-                            <time>
-                              {dateTime(s.startAt)} — {dateTime(s.endAt)}
-                            </time>
-                            <h3>{s.title}</h3>
-                            <p>{s.detail}</p>
-                            <p className="muted">
-                              {s.branch ? "个人分支" : "共同安排"} ·{" "}
-                              {names(s.participantIds)}
-                            </p>
-                          </article>
-                        ))}
-                    </div>
+                    <JournalBranchTimeline
+                      sharedSegments={final.sharedSegments}
+                      branches={final.branches}
+                      memberName={(id) => memberName(id)}
+                      destinationName={editorialMapTrip.destination.name}
+                      personal={personal}
+                      viewerMemberId={identity}
+                    />
                     {personal &&
                       !final.branches.some((s) =>
                         s.participantIds.includes(identity),
                       ) && <p className="muted">当前成员没有独立返程分支。</p>}
                   </section>
-                  <aside className="panel span-4">
-                    <h2 className="inline-icon-heading">
-                      <IconWallet size={18} />
-                      此刻需要处理
-                    </h2>
-                    {final.tasks.map((t) => (
-                      <article className="task" key={t.id}>
-                        <h3>{t.title}</h3>
-                        <p>
-                          {memberName(t.ownerMemberId)}负责 ·{" "}
-                          {dateTime(t.dueAt)}
-                        </p>
-                        <span className="pill">
-                          {t.status === "done" ? "已完成" : "待处理"}
-                        </span>
-                      </article>
-                    ))}
-                    <h3>风险提醒</h3>
-                    {final.risks.map((r) => (
-                      <p key={r.id}>
-                        {r.title}：{r.description}
-                      </p>
-                    ))}
-                    <h3>成员预计费用</h3>
-                    {final.totals.memberTotals
-                      .filter((t) => !personal || t.memberId === identity)
-                      .map((t) => (
-                        <div className="cost-row" key={t.memberId}>
-                          <span>{memberName(t.memberId)}</span>
-                          <strong>{money(t.costCents)}</strong>
-                        </div>
+                  <aside className="span-5 journal-right-stack">
+                    <div className="panel journal-map-frame-card">
+                      <div className="section-title">
+                        <h2 className="inline-icon-heading">
+                          <IconCompass size={18} />
+                          路线与分轨地图
+                        </h2>
+                        <Link
+                          href={`/trip/${encodeURIComponent(tripId)}`}
+                          className="link-button"
+                        >
+                          全屏编辑 →
+                        </Link>
+                      </div>
+                      <div className="journal-arch-map">
+                        <EditorialMap
+                          center={editorialMapTrip.destination.center}
+                          days={editorialMapTrip.days}
+                          isCoastal={editorialMapTrip.isCoastal}
+                          readOnly
+                          showDegradeToggle={false}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="panel">
+                      <BudgetDonutChart
+                        title="团队预算与分摊结构"
+                        totalCents={final.totals.teamTotalCents}
+                        memberCount={workspace?.members.length ?? 5}
+                        segments={[
+                          {
+                            label: "共同支出",
+                            cents: sharedCostCents,
+                            color: "var(--accent-destination)",
+                          },
+                          {
+                            label: "分轨交通",
+                            cents: branchCostCents,
+                            color: "var(--branch-accent)",
+                          },
+                          {
+                            label: "个人预算",
+                            cents: personalCostCents,
+                            color: "#7aaec2",
+                          },
+                        ]}
+                      />
+                    </div>
+
+                    <div className="panel">
+                      <h2 className="inline-icon-heading">
+                        <IconWallet size={18} />
+                        此刻待办与风险
+                      </h2>
+                      {final.tasks.map((t) => (
+                        <article className="task" key={t.id}>
+                          <h3>{t.title}</h3>
+                          <p>
+                            {memberName(t.ownerMemberId)}负责 ·{" "}
+                            {dateTime(t.dueAt)}
+                          </p>
+                          <span className="pill">
+                            {t.status === "done" ? "已完成" : "待处理"}
+                          </span>
+                        </article>
                       ))}
-                    <p className="hint">
-                      金额由服务器汇总；未展示任何成员预算上限。
-                    </p>
+                      <h3>风险提醒</h3>
+                      {final.risks.map((r) => (
+                        <p key={r.id}>
+                          {r.title}：{r.description}
+                        </p>
+                      ))}
+                      <h3>成员预计费用</h3>
+                      {final.totals.memberTotals
+                        .filter((t) => !personal || t.memberId === identity)
+                        .map((t) => (
+                          <div className="cost-row" key={t.memberId}>
+                            <span>{memberName(t.memberId)}</span>
+                            <strong>{money(t.costCents)}</strong>
+                          </div>
+                        ))}
+                    </div>
                   </aside>
                 </div>
                 <section className="panel">
@@ -1182,7 +1325,8 @@ export function TravelApp({
                   </Link>
                 </div>
               </>
-            )}
+              );
+            })()}
           </>
         )}
         {editing && (

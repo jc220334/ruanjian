@@ -100,6 +100,18 @@ export function MyTripsSection() {
           </Link>
         ))}
       </div>
+      <div className="my-trips-canvas-links">
+        {trips.slice(0, 3).map((trip) => (
+          <Link
+            key={`canvas-${trip.tripId}`}
+            href={`/trip/${encodeURIComponent(trip.tripId)}`}
+            className="glass-pill-btn"
+          >
+            打开「{trip.title}」空间画布
+            <IconArrowRight size={13} />
+          </Link>
+        ))}
+      </div>
     </section>
   );
 }

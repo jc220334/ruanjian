@@ -317,6 +317,7 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
       modeBadge="成员空间 · 外部核价截图"
       title="把外部查到的车次，放回共同计划。"
       subtitle="软件不查票、不购票；使用者从官方渠道查询后上传截图，本人确认并由创建人定稿。"
+      tripId={tripId}
       navItems={[
         {
           id: "collaborate",
