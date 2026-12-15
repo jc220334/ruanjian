@@ -238,7 +238,9 @@ describe("Baidu Map provider", () => {
     ]);
     expect(transit.routes[0]?.transferCount).toBe(0);
     expect(transit.taxiEstimate).toMatchObject({
-      totalPriceCents: 2100,
+      totalPriceCents: 2450,
+      minPriceCents: 2100,
+      maxPriceCents: 2800,
       durationMinutes: 26,
       distanceMeters: 8728,
     });

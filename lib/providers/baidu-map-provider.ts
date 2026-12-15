@@ -374,6 +374,8 @@ export type MapRouteOption = {
 
 export type MapTaxiEstimate = {
   totalPriceCents: number;
+  minPriceCents: number;
+  maxPriceCents: number;
   durationMinutes: number;
   distanceMeters: number;
   description: string | null;
@@ -886,7 +888,10 @@ function parseTaxiEstimate(
       )
     : [taxi.detail];
   if (details.length === 0) return undefined;
-  const pricedDetail = details.find((item) => item.total_price != null);
+  const prices = details
+    .map((item) => item.total_price)
+    .filter((item): item is number => item != null)
+    .map((item) => Math.round(item * 100));
   const duration = Math.max(
     taxi.duration ?? 0,
     ...details.map((item) => item.duration ?? 0),
@@ -900,11 +905,25 @@ function parseTaxiEstimate(
   const descriptions = details
     .map((item) => item.desc?.trim())
     .filter((item): item is string => Boolean(item));
+  const minPriceCents =
+    prices.length > 0 ? Math.min(...prices) : 0;
+  const maxPriceCents =
+    prices.length > 1
+      ? Math.max(...prices)
+      : prices.length === 1
+        ? Math.round(minPriceCents * 1.1)
+        : 0;
+  const lowerRangeCents =
+    prices.length === 1
+      ? Math.round(minPriceCents * 0.9)
+      : minPriceCents;
   return {
     totalPriceCents:
-      pricedDetail?.total_price == null
-        ? 0
-        : Math.round(pricedDetail.total_price * 100),
+      prices.length > 0
+        ? Math.round((lowerRangeCents + maxPriceCents) / 2)
+        : 0,
+    minPriceCents: lowerRangeCents,
+    maxPriceCents,
     durationMinutes: Math.max(1, durationMinutes || 1),
     distanceMeters: Math.round(distance),
     description: descriptions.length ? descriptions.join("；") : null,

@@ -2146,6 +2146,24 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
+.route-fare-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.55rem;
+  margin: 0.25rem 0 0.6rem;
+}
+
+.route-fare-line strong {
+  color: var(--coastal-teal-deep);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-fare-line span {
+  color: var(--ink-muted);
+  font-size: 0.74rem;
+}
+
 .transit-plan {
   margin-top: 0.8rem;
   padding: 0.85rem 0.9rem;

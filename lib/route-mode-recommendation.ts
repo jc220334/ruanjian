@@ -68,6 +68,17 @@ export function estimateTaxiFareCents(distanceMeters: number): number {
   return Math.round(1000 + Math.max(0, distanceKm - 3) * 220);
 }
 
+export function estimateSharedRideFareCents(
+  durationMinutes: number,
+  vehicle: "shared_bicycle" | "shared_e_bike",
+): number {
+  const minutes = Math.max(1, Math.ceil(durationMinutes));
+  if (vehicle === "shared_e_bike") {
+    return Math.ceil(minutes / 15) * 300;
+  }
+  return Math.ceil(minutes / 30) * 150;
+}
+
 function chinaDateKey(iso: string): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return "";

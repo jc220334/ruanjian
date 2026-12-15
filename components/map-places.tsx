@@ -27,6 +27,7 @@ import {
   candidateModesForLeg,
   chooseBestRouteMode,
   classifySharedMobilityPlaces,
+  estimateSharedRideFareCents,
   estimateTaxiFareCents,
   recommendRouteMode,
   routeModeLabels,
@@ -104,6 +105,8 @@ type RouteSearchResult = {
   metadata: { source: string; fetchedAt: string };
   taxiEstimate?: {
     totalPriceCents: number;
+    minPriceCents: number;
+    maxPriceCents: number;
     durationMinutes: number;
     distanceMeters: number;
     description: string | null;
@@ -116,6 +119,11 @@ type DisplayRoute = RouteResult & {
   from: { name: string; latitude: number; longitude: number };
   to: { name: string; latitude: number; longitude: number };
   recommendation: RouteModeRecommendation;
+  fareInfo: {
+    cents: number | null;
+    maxCents?: number;
+    note: string;
+  };
 };
 type DestinationRecommendation = {
   city: string;
@@ -174,6 +182,57 @@ function routeHeadlineLabel(route: DisplayRoute): string {
   if (kinds.has("subway")) return "地铁";
   if (kinds.has("bus")) return "公交";
   return "公共交通";
+}
+
+function routeFareInfo(params: {
+  mode: RouteTravelMode;
+  route: RouteResult;
+  recommendation: RouteModeRecommendation;
+  taxiEstimate?: RouteSearchResult["taxiEstimate"];
+}): DisplayRoute["fareInfo"] {
+  if (params.mode === "walking") {
+    return { cents: 0, maxCents: 0, note: "步行" };
+  }
+  if (params.mode === "transit") {
+    return {
+      cents: params.route.fareCents > 0 ? params.route.fareCents : null,
+      maxCents: params.route.fareCents > 0 ? params.route.fareCents : undefined,
+      note: "百度地图公共交通参考票价",
+    };
+  }
+  if (params.mode === "riding") {
+    const vehicle =
+      params.recommendation.vehicle ??
+      (params.recommendation.label.includes("电瓶车")
+        ? "shared_e_bike"
+        : "shared_bicycle");
+    return {
+      cents: estimateSharedRideFareCents(
+        params.route.durationMinutes,
+        vehicle,
+      ),
+      maxCents: estimateSharedRideFareCents(
+        params.route.durationMinutes,
+        vehicle,
+      ),
+      note:
+        vehicle === "shared_e_bike"
+          ? "按共享电瓶车约3元/15分钟估算"
+          : "按共享单车约1.5元/30分钟估算",
+    };
+  }
+  const estimated = estimateTaxiFareCents(params.route.distanceMeters);
+  const cents =
+    params.taxiEstimate?.minPriceCents || Math.round(estimated * 0.85);
+  const maxCents =
+    params.taxiEstimate?.maxPriceCents || Math.round(estimated * 1.15);
+  return {
+    cents,
+    maxCents,
+    note: params.taxiEstimate?.minPriceCents
+      ? "百度出租车预估范围"
+      : "按10元起步、超出3公里约2.2元/公里估算的范围",
+  };
 }
 
 export const placeDraftKey = (tripId: string) => `weekend:places:${tripId}`;
@@ -682,6 +741,9 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           const chosenAttempt = available.find(
             (item) => item.mode === chosen.mode,
           )!;
+          const taxiEstimate = available.find(
+            (item) => item.taxiEstimate,
+          )?.taxiEstimate;
           const baseRecommendation = recommendRouteMode({
             origin,
             destination,
@@ -704,9 +766,16 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                     assessment.recommendedVehicle === "shared_e_bike"
                       ? "骑行（共享电瓶车）"
                       : "骑行（共享单车）",
+                  vehicle: assessment.recommendedVehicle,
                 }
               : {}),
           };
+          const fareInfo = routeFareInfo({
+            mode: chosen.mode,
+            route: chosenAttempt.route,
+            recommendation: actualRecommendation,
+            taxiEstimate,
+          });
           return {
             ...chosenAttempt.route,
             mode: chosen.mode,
@@ -723,6 +792,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
               longitude: destination.longitude,
             },
             recommendation: actualRecommendation,
+            fareInfo,
           };
         },
       );
@@ -1273,6 +1343,18 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                   <p className="route-leg-meta">
                     {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
                     {route.durationMinutes} 分钟
+                  </p>
+                  <p className="route-fare-line">
+                    <strong>
+                      {route.fareInfo.cents == null
+                        ? "费用：待核对"
+                        : route.fareInfo.maxCents != null &&
+                            route.fareInfo.maxCents >
+                              route.fareInfo.cents
+                          ? `参考费用：${money(route.fareInfo.cents)}–${money(route.fareInfo.maxCents)}`
+                          : `参考费用：${money(route.fareInfo.cents)}`}
+                    </strong>
+                    <span>{route.fareInfo.note}</span>
                   </p>
                   {route.mode === "transit" &&
                     route.transitSegments &&
