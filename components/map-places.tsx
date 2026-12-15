@@ -795,9 +795,17 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             recommendation: actualRecommendation,
             taxiEstimate,
           });
+          const estimatedWaitMinutes =
+            chosen.mode === "transit"
+              ? estimateTransitWaitMinutes(
+                  chosenAttempt.route.transitSegments ?? [],
+                )
+              : 0;
           return {
             ...chosenAttempt.route,
             mode: chosen.mode,
+            durationMinutes:
+              chosenAttempt.route.durationMinutes + estimatedWaitMinutes,
             cached: chosenAttempt.cached,
             metadata: chosenAttempt.metadata,
             from: {
@@ -1396,8 +1404,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                                     {segment.distanceMeters >= 1000
                                       ? `${(segment.distanceMeters / 1000).toFixed(1)} 公里`
                                       : `${Math.round(segment.distanceMeters)} 米`}
-                                    {" · "}
-                                    {segment.durationMinutes} 分钟
                                   </p>
                                 ) : (
                                   <p>
@@ -1407,11 +1413,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                                     {segment.stopCount != null
                                       ? ` · 坐 ${segment.stopCount} 站`
                                       : ""}
-                                    {" · "}
-                                    {segment.durationMinutes} 分钟
-                                    {" · 预估候车 "}
-                                    {estimateTransitWaitMinutes([segment])}
-                                    {" 分钟"}
                                   </p>
                                 )}
                               </div>
