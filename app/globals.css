@@ -220,6 +220,14 @@ label {
   color: var(--ink-secondary);
 }
 
+.field-note {
+  display: block;
+  color: var(--ink-muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
 h1,
 h2,
 h3,
@@ -1997,6 +2005,86 @@ pre {
 .task:last-of-type {
   border-bottom: 0;
   margin-bottom: 0;
+}
+
+.route-map-frame {
+  position: relative;
+  margin: 0.9rem 0 0.35rem;
+  overflow: hidden;
+  border: 1px solid #c9e3dd;
+  border-radius: 20px;
+  background: #f2faf7;
+  box-shadow: 0 12px 30px -20px rgba(19, 42, 46, 0.35);
+}
+
+.cycling-condition-card {
+  margin-top: 0.9rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #c9e3dd;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.cycling-condition-card .section-title {
+  margin-bottom: 0.6rem;
+}
+
+.cycling-condition-card p {
+  margin: 0.45rem 0 0;
+}
+
+.route-map-frame svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.route-map-legend {
+  position: absolute;
+  right: 0.85rem;
+  bottom: 0.75rem;
+  display: flex;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 0.32rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--ink-secondary);
+  font-size: 0.72rem;
+  backdrop-filter: blur(8px);
+}
+
+.route-map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  white-space: nowrap;
+}
+
+.route-map-legend i {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+}
+
+.route-leg-card {
+  padding: 0.95rem 0 0.45rem;
+  border-top: 1px solid rgba(15, 118, 110, 0.13);
+}
+
+.route-leg-card .section-title {
+  align-items: flex-start;
+  margin-bottom: 0.45rem;
+}
+
+.route-leg-card h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.route-leg-card p {
+  margin: 0.25rem 0;
 }
 
 /* Weather Strip & Tables */

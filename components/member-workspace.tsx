@@ -561,6 +561,9 @@ export function MemberWorkspace({
           endAt: `${end}:00+08:00`,
           organizer: {
             name: organizerName,
+            ...(String(f.get("age") ?? "").trim()
+              ? { age: Number(f.get("age")) }
+              : {}),
             ...(String(f.get("budget") ?? "").trim()
               ? { maxBudgetCents: Math.round(Number(f.get("budget")) * 100) }
               : {}),
@@ -673,6 +676,9 @@ export function MemberWorkspace({
           body: JSON.stringify({
             shareToken: invite,
             name: String(f.get("name")).trim(),
+            ...(String(f.get("age") ?? "").trim()
+              ? { age: Number(f.get("age")) }
+              : {}),
           }),
         },
       );
@@ -1257,6 +1263,20 @@ export function MemberWorkspace({
                   <input name="name" maxLength={20} required />
                 </label>
                 <label>
+                  年龄（用于骑行判断）
+                  <input
+                    name="age"
+                    type="number"
+                    min={6}
+                    max={100}
+                    step={1}
+                    placeholder="例如：28"
+                  />
+                  <small className="field-note">
+                    仅用于判断骑行资格：普通自行车通常需满12周岁，共享电瓶车通常需满16周岁。其他成员只能获知年龄段，看不到具体年龄；留空时不会推荐骑行。
+                  </small>
+                </label>
+                <label>
                   个人预算（元，仅本人可见）
                   <input name="budget" type="number" min={0} step="0.01" />
                 </label>
@@ -1405,6 +1425,21 @@ export function MemberWorkspace({
                     required
                     autoComplete="nickname"
                   />
+                </label>
+                <label>
+                  年龄（用于骑行判断）
+                  <input
+                    name="age"
+                    type="number"
+                    min={6}
+                    max={100}
+                    step={1}
+                    placeholder="例如：28"
+                    autoComplete="off"
+                  />
+                  <small className="field-note">
+                    仅用于判断骑行资格：普通自行车通常需满12周岁，共享电瓶车通常需满16周岁。其他成员只能获知年龄段，看不到具体年龄；留空时不会推荐骑行。
+                  </small>
                 </label>
                 <p className="hint">
                   加入前不展示成员预算、约束和候选方案。已有有效身份会直接进入共识板。

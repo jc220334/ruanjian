@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { RouteMapPreview } from "@/components/route-map-preview";
 import {
   IconCalendar,
   IconCloudSun,
@@ -20,6 +21,16 @@ import {
   request,
 } from "@/lib/web-client";
 import { sortPlacesForVisitPreview } from "@/lib/ai/itinerary-planning";
+import {
+  assessCyclingConditions,
+  classifySharedMobilityPlaces,
+  recommendRouteMode,
+  routeModeLabels,
+  type CyclingAssessment,
+  type RouteModeRecommendation,
+  type RouteTravelMode,
+  type SharedMobilityStatus,
+} from "@/lib/route-mode-recommendation";
 import type {
   MemberSession,
   TripWorkspaceV04,
@@ -65,6 +76,7 @@ type RouteResult = {
   distanceMeters: number;
   durationMinutes: number;
   summary: string;
+  polyline?: Array<{ latitude: number; longitude: number }>;
 };
 type RouteSearchResult = {
   routes: RouteResult[];
@@ -74,6 +86,9 @@ type RouteSearchResult = {
 type DisplayRoute = RouteResult & {
   cached: boolean;
   metadata: { source: string; fetchedAt: string };
+  from: { name: string; latitude: number; longitude: number };
+  to: { name: string; latitude: number; longitude: number };
+  recommendation: RouteModeRecommendation;
 };
 type DestinationRecommendation = {
   city: string;
@@ -84,6 +99,16 @@ type DestinationRecommendation = {
   distanceKm: number | null;
   withinBudget: boolean | null;
 };
+const mobilityStatusLabels: Record<SharedMobilityStatus, string> = {
+  detected: "地图检索到相关服务点",
+  not_detected: "未检索到",
+  unknown: "暂无法确认",
+};
+const seasonLabels = {
+  suitable: "季节适宜",
+  caution: "需要谨慎",
+  unsuitable: "不建议骑行",
+} as const;
 export const placeDraftKey = (tripId: string) => `weekend:places:${tripId}`;
 const regionDraftKey = (tripId: string) => `weekend:places-region:${tripId}`;
 /** 多段路线查询并发上限，避免触发地图 QPS / 分钟配额限制。 */
@@ -115,11 +140,12 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [region, setRegion] = useState(""),
     [weather, setWeather] = useState<Weather | null>(null),
     [weatherError, setWeatherError] = useState(""),
-    [routeMode, setRouteMode] = useState("driving"),
-    [routes, setRoutes] = useState<
-      Array<DisplayRoute & { fromName: string; toName: string }>
-    >([]),
+    [routeMode, setRouteMode] = useState<RouteTravelMode | "auto">("auto"),
+    [routes, setRoutes] = useState<DisplayRoute[]>([]),
     [routeError, setRouteError] = useState(""),
+    [cyclingAssessment, setCyclingAssessment] =
+      useState<CyclingAssessment | null>(null),
+    [cyclingNotice, setCyclingNotice] = useState(""),
     [recommendationBusy, setRecommendationBusy] = useState(false),
     [recommendationError, setRecommendationError] = useState(""),
     [recommendationSummary, setRecommendationSummary] = useState(""),
@@ -144,6 +170,84 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       return "";
     }
   };
+  async function detectSharedMobility(city: string): Promise<{
+    sharedBicycle: SharedMobilityStatus;
+    sharedEBike: SharedMobilityStatus;
+    notice: string;
+  }> {
+    if (!city.trim()) {
+      return {
+        sharedBicycle: "unknown",
+        sharedEBike: "unknown",
+        notice: "缺少目的地城市信息，未判断当地共享单车与电瓶车情况。",
+      };
+    }
+    const cacheKey = `weekend:shared-mobility:${tripId}:${city}`;
+    try {
+      const cached = JSON.parse(
+        sessionStorage.getItem(cacheKey) ?? "null",
+      ) as {
+        sharedBicycle?: SharedMobilityStatus;
+        sharedEBike?: SharedMobilityStatus;
+        notice?: string;
+      } | null;
+      if (
+        cached &&
+        cached.sharedBicycle &&
+        cached.sharedEBike &&
+        cached.notice
+      ) {
+        return {
+          sharedBicycle: cached.sharedBicycle,
+          sharedEBike: cached.sharedEBike,
+          notice: `${cached.notice}（本标签页缓存）`,
+        };
+      }
+    } catch {
+      // Ignore malformed cache and query again.
+    }
+
+    const probe = async (
+      query: string,
+      kind: "bicycle" | "e_bike",
+    ): Promise<SharedMobilityStatus> => {
+      try {
+        const result = await request<{ places: Place[] }>(
+          `/api/maps/places?tripId=${encodeURIComponent(tripId)}&query=${encodeURIComponent(query)}&region=${encodeURIComponent(city)}&page=0`,
+          actor(),
+        );
+        return classifySharedMobilityPlaces(result.places, kind);
+      } catch {
+        return "unknown";
+      }
+    };
+    const [sharedBicycle, sharedEBike] = await Promise.all([
+      probe("共享单车", "bicycle"),
+      probe("共享电瓶车", "e_bike"),
+    ]);
+    const notice =
+      sharedBicycle === "detected" && sharedEBike === "detected"
+        ? "百度地图检索到共享单车和共享电瓶车相关服务点，但不等同于现场一定有车或电量充足。"
+        : sharedBicycle === "detected"
+          ? "百度地图检索到共享单车服务点，未检索到共享电瓶车；现场可用性仍需出发前确认。"
+          : sharedEBike === "detected"
+            ? "百度地图检索到共享电瓶车服务点，未检索到共享单车；现场车辆与电量仍需出发前确认。"
+            : sharedBicycle === "not_detected" &&
+                sharedEBike === "not_detected"
+              ? "当前地图检索未发现共享单车或共享电瓶车服务点，不把骑行作为默认推荐。"
+              : "共享车辆地图查询暂不可用，缺少当地车辆数据时不推荐骑行。";
+    if (sharedBicycle !== "unknown" || sharedEBike !== "unknown") {
+      try {
+        sessionStorage.setItem(
+          cacheKey,
+          JSON.stringify({ sharedBicycle, sharedEBike, notice }),
+        );
+      } catch {
+        // Cache failures do not block route planning.
+      }
+    }
+    return { sharedBicycle, sharedEBike, notice };
+  }
   useEffect(() => {
     try {
       const value = JSON.parse(
@@ -257,24 +361,65 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setBusy(true);
     setRouteError("");
     setRoutes([]);
+    setCyclingAssessment(null);
+    setCyclingNotice("");
     try {
       const orderedSelected = sortPlacesForVisitPreview(selected);
       const legs = orderedSelected.slice(0, -1);
+      const routeCity =
+        orderedSelected.find((place) => place.city)?.city ||
+        orderedSelected[0]?.city ||
+        region.trim();
+      const [workspace, mobility] = await Promise.all([
+        request<TripWorkspaceV04>(
+          `/api/trips/${encodeURIComponent(tripId)}/workspace`,
+          actor(),
+        ).catch(() => null),
+        detectSharedMobility(routeCity),
+      ]);
+      const assessment = assessCyclingConditions({
+        ageBands:
+          workspace?.members.map((member) => member.ageBand ?? "unknown") ?? [
+            "unknown",
+          ],
+        startAt: workspace?.trip.startAt ?? new Date().toISOString(),
+        endAt: workspace?.trip.endAt ?? new Date().toISOString(),
+        destinationLatitude:
+          orderedSelected.reduce(
+            (sum, place) => sum + place.latitude,
+            0,
+          ) / orderedSelected.length,
+        forecasts: weather?.forecasts ?? [],
+        sharedBicycle: mobility.sharedBicycle,
+        sharedEBike: mobility.sharedEBike,
+      });
+      setCyclingAssessment(assessment);
+      setCyclingNotice(
+        workspace
+          ? mobility.notice
+          : `${mobility.notice} 同时未能读取成员年龄，骑行推荐已关闭。`,
+      );
       const results = await mapWithConcurrency(
         legs,
         ROUTE_CONCURRENCY,
         async (origin, index) => {
           const destination = orderedSelected[index + 1];
-          const value = await request<RouteSearchResult>(
-            "/api/maps/routes",
-            actor(),
-            {
+          const city = origin.city || region.trim() || undefined;
+          const recommendation = recommendRouteMode({
+            origin,
+            destination,
+            override: routeMode,
+            transitAvailable: Boolean(city),
+            cycling: assessment,
+          });
+          const requestRoute = (mode: RouteTravelMode) =>
+            request<RouteSearchResult>("/api/maps/routes", actor(), {
               method: "POST",
               timeoutMs: 30000,
               body: JSON.stringify({
                 tripId,
-                mode: routeMode,
-                city: origin.city || region.trim() || undefined,
+                mode,
+                city,
                 origin: {
                   name: origin.name,
                   latitude: origin.latitude,
@@ -286,8 +431,24 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                   longitude: destination.longitude,
                 },
               }),
-            },
-          );
+            });
+          let actualRecommendation = recommendation;
+          let value: RouteSearchResult;
+          try {
+            value = await requestRoute(recommendation.mode);
+          } catch (error) {
+            if (routeMode === "auto" && recommendation.mode !== "driving") {
+              value = await requestRoute("driving");
+              actualRecommendation = {
+                ...recommendation,
+                mode: "driving",
+                label: routeModeLabels.driving,
+                reason: `没有可用的${recommendation.label}路线，已改用驾车`,
+              };
+            } else {
+              throw error;
+            }
+          }
           const firstRoute = value.routes[0];
           if (!firstRoute) {
             throw new Error(
@@ -296,10 +457,20 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           }
           return {
             ...firstRoute,
+            mode: actualRecommendation.mode,
             cached: value.cached,
             metadata: value.metadata,
-            fromName: origin.name,
-            toName: destination.name,
+            from: {
+              name: origin.name,
+              latitude: origin.latitude,
+              longitude: origin.longitude,
+            },
+            to: {
+              name: destination.name,
+              latitude: destination.latitude,
+              longitude: destination.longitude,
+            },
+            recommendation: actualRecommendation,
           };
         },
       );
@@ -717,11 +888,16 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           </p>
           <div className="form-grid">
             <label className="full">
-              路线方式
+              路线方式（可手动覆盖智能推荐）
               <select
                 value={routeMode}
-                onChange={(e) => setRouteMode(e.target.value)}
+                onChange={(event) =>
+                  setRouteMode(
+                    event.target.value as RouteTravelMode | "auto",
+                  )
+                }
               >
+                <option value="auto">智能推荐（每段可不同）</option>
                 <option value="driving">驾车</option>
                 <option value="walking">步行</option>
                 <option value="riding">骑行</option>
@@ -755,16 +931,96 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                 )}{" "}
                 分钟
               </strong>
+              {cyclingAssessment && (
+                <div className="cycling-condition-card">
+                  <div className="section-title">
+                    <strong>骑行条件判断</strong>
+                    <span className="pill">
+                      {seasonLabels[cyclingAssessment.season]}
+                    </span>
+                  </div>
+                  <div className="metric-chips">
+                    <span className="metric-chip">
+                      <span>
+                        共享单车：
+                        {
+                          mobilityStatusLabels[
+                            cyclingAssessment.sharedBicycle
+                          ]
+                        }
+                      </span>
+                    </span>
+                    <span className="metric-chip">
+                      <span>
+                        共享电瓶车：
+                        {
+                          mobilityStatusLabels[
+                            cyclingAssessment.sharedEBike
+                          ]
+                        }
+                      </span>
+                    </span>
+                    <span className="metric-chip">
+                      <span>
+                        年龄条件：
+                        {cyclingAssessment.eBikeEligible
+                          ? "全员满16周岁"
+                          : cyclingAssessment.ordinaryBikeEligible
+                            ? "可骑普通自行车，但不是全员满16周岁"
+                            : "未满足或未填全年龄"}
+                      </span>
+                    </span>
+                  </div>
+                  <p>{cyclingAssessment.seasonReason}</p>
+                  {cyclingAssessment.blockers.map((reason) => (
+                    <p className="warning-text" key={reason}>
+                      {reason}
+                    </p>
+                  ))}
+                  <p className="hint">
+                    {cyclingNotice ||
+                      "共享车辆来自百度地图地点检索，不代表现场实时余车或电量。"}
+                  </p>
+                </div>
+              )}
+              <RouteMapPreview
+                legs={routes.map((route) => ({
+                  id: route.id,
+                  mode: route.recommendation.mode,
+                  fromName: route.from.name,
+                  toName: route.to.name,
+                  from: route.from,
+                  to: route.to,
+                  polyline: route.polyline,
+                }))}
+              />
               {routes.map((route, index) => (
-                <article key={`${route.id}-${index}`}>
-                  <h3>
-                    {index + 1}. {route.fromName} → {route.toName}
-                  </h3>
+                <article
+                  className="route-leg-card"
+                  key={`${route.id}-${index}`}
+                >
+                  <div className="section-title">
+                    <h3>
+                      {index + 1}. {route.from.name} → {route.to.name}
+                    </h3>
+                    <span className="pill">
+                      {route.recommendation.source === "recommended"
+                        ? "推荐"
+                        : "手动"}{" "}
+                      · {route.recommendation.label}
+                    </span>
+                  </div>
+                  <p>
+                    <strong>
+                      推荐方式：{route.recommendation.label}
+                    </strong>
+                    {" · "}
+                    {route.recommendation.reason}
+                  </p>
                   <p>
                     {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
                     {route.durationMinutes} 分钟
                   </p>
-                  <p>{route.summary}</p>
                   <p className="hint">
                     来源：{route.metadata.source} ·{" "}
                     {dateTime(route.metadata.fetchedAt)}

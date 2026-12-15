@@ -1,0 +1,303 @@
+import type { MemberAgeBand } from "@/lib/member-age";
+
+export type RouteTravelMode =
+  | "driving"
+  | "walking"
+  | "riding"
+  | "transit";
+
+export type SharedMobilityStatus =
+  | "detected"
+  | "not_detected"
+  | "unknown";
+
+export type CyclingSeasonSuitability =
+  | "suitable"
+  | "caution"
+  | "unsuitable";
+
+export type CyclingAssessment = {
+  season: CyclingSeasonSuitability;
+  seasonReason: string;
+  sharedBicycle: SharedMobilityStatus;
+  sharedEBike: SharedMobilityStatus;
+  ordinaryBikeEligible: boolean;
+  eBikeEligible: boolean;
+  recommendedVehicle: "shared_bicycle" | "shared_e_bike" | null;
+  blockers: string[];
+};
+
+export type RouteModeRecommendation = {
+  mode: RouteTravelMode;
+  label: string;
+  reason: string;
+  distanceKm: number;
+  source: "recommended" | "manual";
+  vehicle?: "shared_bicycle" | "shared_e_bike";
+};
+
+export const routeModeLabels: Record<RouteTravelMode, string> = {
+  driving: "驾车",
+  walking: "步行",
+  riding: "骑行",
+  transit: "公共交通",
+};
+
+export function straightLineDistanceKm(
+  origin: { latitude: number; longitude: number },
+  destination: { latitude: number; longitude: number },
+): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const earthRadiusKm = 6371;
+  const dLat = radians(destination.latitude - origin.latitude);
+  const dLng = radians(destination.longitude - origin.longitude);
+  const lat1 = radians(origin.latitude);
+  const lat2 = radians(destination.latitude);
+  const value =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
+}
+
+function chinaDateKey(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
+export function classifySharedMobilityPlaces(
+  places: ReadonlyArray<{
+    name: string;
+    address?: string | null;
+    category?: string | null;
+  }>,
+  kind: "bicycle" | "e_bike",
+): SharedMobilityStatus {
+  const positive =
+    kind === "bicycle"
+      ? /共享单车|哈啰单车|美团单车|青桔单车|公共自行车|单车停放|单车驿|单车服务/
+      : /共享电(?:动|瓶)?(?:单)?车|共享电动自行车|电单车|哈啰电单车|青桔电单车|美团电单车|小遛|松果出行/;
+  const negative =
+    /有限公司|科技公司|运营中心|总部|招聘|专卖|维修|修理|二手|批发|客服/;
+  const detected = places.some((place) => {
+    const text = `${place.name} ${place.category ?? ""}`;
+    return positive.test(text) && !negative.test(text);
+  });
+  return detected ? "detected" : "not_detected";
+}
+
+export function assessCyclingConditions(params: {
+  ageBands: readonly MemberAgeBand[];
+  startAt: string;
+  endAt: string;
+  destinationLatitude: number;
+  forecasts?: ReadonlyArray<{
+    date: string;
+    dayText?: string | null;
+    nightText?: string | null;
+    lowC: number;
+    highC: number;
+  }>;
+  sharedBicycle: SharedMobilityStatus;
+  sharedEBike: SharedMobilityStatus;
+}): CyclingAssessment {
+  const startDate = chinaDateKey(params.startAt);
+  const endDate = chinaDateKey(params.endAt);
+  const matchingForecasts = (params.forecasts ?? []).filter(
+    (forecast) =>
+      forecast.date >= startDate && forecast.date <= endDate,
+  );
+  const startMonth = Number(startDate.slice(5, 7));
+  let season: CyclingSeasonSuitability = "suitable";
+  let seasonReason = "旅行日期的季节与气温适合骑行";
+
+  if (matchingForecasts.length > 0) {
+    const rain = matchingForecasts.some((forecast) =>
+      /雨|雪|雷|冰雹/.test(
+        `${forecast.dayText ?? ""}${forecast.nightText ?? ""}`,
+      ),
+    );
+    const high = Math.max(...matchingForecasts.map((item) => item.highC));
+    const low = Math.min(...matchingForecasts.map((item) => item.lowC));
+    if (rain || high >= 35 || low <= 0) {
+      season = "unsuitable";
+      seasonReason = rain
+        ? "所选日期预报有雨雪，湿滑路况不适合骑行"
+        : high >= 35
+          ? "预报最高温超过35℃，不建议长时间骑行"
+          : "预报最低温接近或低于0℃，路面与体感不适合骑行";
+    } else if (high >= 30 || low <= 8) {
+      season = "caution";
+      seasonReason =
+        high >= 30
+          ? "天气偏热，若骑行需避开正午并做好防晒"
+          : "天气偏凉，若骑行需保暖并缩短在途时间";
+    }
+  } else if (startMonth >= 4 && startMonth <= 5) {
+    seasonReason = "春季气温通常较适合骑行";
+  } else if (startMonth >= 9 && startMonth <= 10) {
+    seasonReason = "秋季气温通常较适合骑行";
+  } else if (startMonth >= 6 && startMonth <= 8) {
+    if (params.destinationLatitude < 32) {
+      season = "caution";
+      seasonReason = "南方夏季炎热，骑行需避开正午并做好防晒";
+    } else {
+      seasonReason = "北方夏季通常可骑行，仍需关注高温与阵雨";
+    }
+  } else if (startMonth === 11 || startMonth <= 2) {
+    if (params.destinationLatitude >= 32) {
+      season = "unsuitable";
+      seasonReason = "北方冬季寒冷，默认不推荐用骑行作为主要接驳方式";
+    } else if (params.destinationLatitude >= 28) {
+      season = "caution";
+      seasonReason = "冬季早晚偏凉，骑行需保暖并避开低温时段";
+    } else {
+      seasonReason = "南方冬季通常可骑行，仍应出发前查看当日天气";
+    }
+  } else {
+    season = "caution";
+    seasonReason = "换季天气变化较大，骑行前需复核天气";
+  }
+
+  const knownBands = params.ageBands.filter((band) => band !== "unknown");
+  const ageKnown =
+    params.ageBands.length > 0 &&
+    params.ageBands.every((band) => band !== "unknown");
+  const ordinaryBikeEligible =
+    ageKnown && knownBands.every((band) => band !== "under_12");
+  const eBikeEligible =
+    ageKnown && knownBands.every((band) => band === "age_16_plus");
+  const blockers: string[] = [];
+  if (!ageKnown) {
+    blockers.push("有成员未填写年龄，不能判断骑行资格");
+  } else if (!ordinaryBikeEligible) {
+    blockers.push("团队中有未满12周岁的成员，不推荐统一骑行");
+  }
+
+  if (season === "unsuitable") {
+    blockers.push(seasonReason);
+  }
+
+  let recommendedVehicle: CyclingAssessment["recommendedVehicle"] = null;
+  if (season !== "unsuitable") {
+    if (
+      eBikeEligible &&
+      params.sharedEBike === "detected"
+    ) {
+      recommendedVehicle = "shared_e_bike";
+    } else if (
+      ordinaryBikeEligible &&
+      params.sharedBicycle === "detected"
+    ) {
+      recommendedVehicle = "shared_bicycle";
+    } else if (
+      params.sharedBicycle !== "detected" &&
+      params.sharedEBike !== "detected"
+    ) {
+      blockers.push("未在地图中检索到共享单车或共享电瓶车服务点");
+    } else if (ordinaryBikeEligible) {
+      blockers.push(
+        params.sharedEBike === "detected"
+          ? "共享电瓶车要求成员均已满16周岁，当前条件不满足"
+          : "当地未检索到共享单车",
+      );
+    }
+  }
+
+  return {
+    season,
+    seasonReason,
+    sharedBicycle: params.sharedBicycle,
+    sharedEBike: params.sharedEBike,
+    ordinaryBikeEligible,
+    eBikeEligible,
+    recommendedVehicle,
+    blockers: [...new Set(blockers)],
+  };
+}
+
+export function recommendRouteMode(params: {
+  origin: { latitude: number; longitude: number };
+  destination: { latitude: number; longitude: number };
+  override?: RouteTravelMode | "auto";
+  transitAvailable?: boolean;
+  cycling?: CyclingAssessment;
+}): RouteModeRecommendation {
+  const distanceKm = straightLineDistanceKm(
+    params.origin,
+    params.destination,
+  );
+
+  if (params.override && params.override !== "auto") {
+    return {
+      mode: params.override,
+      label: routeModeLabels[params.override],
+      reason: "当前由你手动指定，可改回智能推荐",
+      distanceKm,
+      source: "manual",
+    };
+  }
+
+  if (distanceKm <= 1.5) {
+    return {
+      mode: "walking",
+      label: routeModeLabels.walking,
+      reason: "短距离步行更直接，也省去等车与停车时间",
+      distanceKm,
+      source: "recommended",
+    };
+  }
+  const cycling = params.cycling;
+  const maxRideDistance =
+    cycling?.recommendedVehicle === "shared_e_bike" ? 10 : 6;
+  if (
+    distanceKm > 1.5 &&
+    distanceKm <= maxRideDistance &&
+    cycling?.recommendedVehicle
+  ) {
+    const electric = cycling.recommendedVehicle === "shared_e_bike";
+    const vehicle = cycling.recommendedVehicle;
+    return {
+      mode: "riding",
+      label: electric ? "骑行（共享电瓶车）" : "骑行（共享单车）",
+      reason: electric
+        ? "当地检索到共享电瓶车且成员均满16周岁；距离适中，可用电瓶车减少步行"
+        : "当地检索到共享单车且成员均满12周岁；中短距离骑行比打车更省",
+      distanceKm,
+      source: "recommended",
+      vehicle,
+    };
+  }
+  if (distanceKm <= 15 && params.transitAvailable !== false) {
+    return {
+      mode: "transit",
+      label: routeModeLabels.transit,
+      reason:
+        distanceKm <= 6 && cycling?.blockers.length
+          ? `不推荐骑行：${cycling.blockers[0]}。改选公共交通更稳妥`
+          : "市区中距离优先公共交通，成本更稳定",
+      distanceKm,
+      source: "recommended",
+    };
+  }
+  return {
+    mode: "driving",
+    label: routeModeLabels.driving,
+    reason:
+      distanceKm > 15
+        ? "距离较远，驾车能明显减少换乘与在途时间"
+        : distanceKm <= 6 && cycling?.blockers.length
+          ? `不推荐骑行：${cycling.blockers[0]}。当前改按驾车估算`
+          : "当前路线缺少公交城市信息，先按驾车估算",
+    distanceKm,
+    source: "recommended",
+  };
+}

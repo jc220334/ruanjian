@@ -29,6 +29,9 @@ export const PublicMemberSchema = z
     name: NonEmptyStringSchema,
     role: MemberRoleSchema,
     budgetStatus: BudgetRiskStatusSchema,
+    ageBand: z
+      .enum(["under_12", "age_12_15", "age_16_plus", "unknown"])
+      .optional(),
   })
   .strict();
 export type PublicMember = z.infer<typeof PublicMemberSchema>;
@@ -50,6 +53,7 @@ export const CreateTripInputSchema = z
     organizer: z.object({
       name: NonEmptyStringSchema,
       maxBudgetCents: CentsSchema.nullable(),
+      age: z.number().int().min(6).max(100).optional(),
     }),
     sharedPreferences: z.array(NonEmptyStringSchema).default([]),
     initialConstraints: z.array(InitialConstraintInputSchema).default([]),

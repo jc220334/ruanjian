@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  assessCyclingConditions,
+  classifySharedMobilityPlaces,
+  recommendRouteMode,
+  straightLineDistanceKm,
+} from "@/lib/route-mode-recommendation";
+
+const origin = { latitude: 39.935, longitude: 119.6 };
+const suitableCycling = assessCyclingConditions({
+  ageBands: ["age_16_plus", "age_16_plus"],
+  startAt: "2027-05-01T09:00:00+08:00",
+  endAt: "2027-05-02T18:00:00+08:00",
+  destinationLatitude: 39.94,
+  sharedBicycle: "detected",
+  sharedEBike: "not_detected",
+});
+
+describe("route mode recommendation", () => {
+  it("recommends different transport modes for different leg lengths", () => {
+    const near = { latitude: 39.938, longitude: 119.602 };
+    const medium = { latitude: 39.97, longitude: 119.63 };
+    const city = { latitude: 40.04, longitude: 119.68 };
+    const far = { latitude: 40.35, longitude: 120.05 };
+
+    expect(
+      recommendRouteMode({ origin, destination: near, transitAvailable: true })
+        .mode,
+    ).toBe("walking");
+    expect(
+      recommendRouteMode({
+        origin,
+        destination: medium,
+        transitAvailable: true,
+        cycling: suitableCycling,
+      }),
+    ).toMatchObject({
+      mode: "riding",
+      vehicle: "shared_bicycle",
+      label: "骑行（共享单车）",
+    });
+    expect(
+      recommendRouteMode({
+        origin,
+        destination: city,
+        transitAvailable: true,
+        cycling: suitableCycling,
+      }).mode,
+    ).toBe("transit");
+    expect(
+      recommendRouteMode({ origin, destination: far, transitAvailable: true })
+        .mode,
+    ).toBe("driving");
+  });
+
+  it("falls back to driving without city information and preserves a manual choice", () => {
+    const destination = { latitude: 40.04, longitude: 119.68 };
+
+    expect(
+      recommendRouteMode({
+        origin,
+        destination,
+        transitAvailable: false,
+      }).mode,
+    ).toBe("driving");
+    expect(
+      recommendRouteMode({
+        origin,
+        destination,
+        override: "transit",
+      }),
+    ).toMatchObject({
+      mode: "transit",
+      label: "公共交通",
+      source: "manual",
+    });
+    expect(straightLineDistanceKm(origin, destination)).toBeGreaterThan(10);
+  });
+
+  it("requires known ages and detected shared vehicles before recommending riding", () => {
+    const destination = { latitude: 39.97, longitude: 119.63 };
+    const unknownAge = assessCyclingConditions({
+      ageBands: ["age_16_plus", "unknown"],
+      startAt: "2027-05-01T09:00:00+08:00",
+      endAt: "2027-05-02T18:00:00+08:00",
+      destinationLatitude: 39.94,
+      sharedBicycle: "detected",
+      sharedEBike: "detected",
+    });
+    const noVehicle = assessCyclingConditions({
+      ageBands: ["age_16_plus"],
+      startAt: "2027-05-01T09:00:00+08:00",
+      endAt: "2027-05-02T18:00:00+08:00",
+      destinationLatitude: 39.94,
+      sharedBicycle: "not_detected",
+      sharedEBike: "not_detected",
+    });
+
+    expect(unknownAge.recommendedVehicle).toBeNull();
+    expect(
+      recommendRouteMode({
+        origin,
+        destination,
+        transitAvailable: true,
+        cycling: unknownAge,
+      }).mode,
+    ).toBe("transit");
+    expect(noVehicle.recommendedVehicle).toBeNull();
+    expect(noVehicle.blockers.join(" ")).toContain("未在地图中检索到");
+  });
+
+  it("prefers a shared e-bike for adults and blocks cycling in northern winter", () => {
+    const destination = { latitude: 39.99, longitude: 119.66 };
+    const eBike = assessCyclingConditions({
+      ageBands: ["age_16_plus", "age_16_plus"],
+      startAt: "2027-05-01T09:00:00+08:00",
+      endAt: "2027-05-02T18:00:00+08:00",
+      destinationLatitude: 39.94,
+      sharedBicycle: "detected",
+      sharedEBike: "detected",
+    });
+    const winter = assessCyclingConditions({
+      ageBands: ["age_16_plus"],
+      startAt: "2027-01-10T09:00:00+08:00",
+      endAt: "2027-01-11T18:00:00+08:00",
+      destinationLatitude: 39.94,
+      sharedBicycle: "detected",
+      sharedEBike: "detected",
+    });
+    const rain = assessCyclingConditions({
+      ageBands: ["age_16_plus"],
+      startAt: "2027-05-01T09:00:00+08:00",
+      endAt: "2027-05-02T18:00:00+08:00",
+      destinationLatitude: 39.94,
+      forecasts: [
+        {
+          date: "2027-05-01",
+          dayText: "中雨",
+          lowC: 16,
+          highC: 22,
+        },
+      ],
+      sharedBicycle: "detected",
+      sharedEBike: "detected",
+    });
+
+    expect(eBike.recommendedVehicle).toBe("shared_e_bike");
+    expect(
+      recommendRouteMode({
+        origin,
+        destination,
+        transitAvailable: true,
+        cycling: eBike,
+      }).label,
+    ).toBe("骑行（共享电瓶车）");
+    expect(winter.season).toBe("unsuitable");
+    expect(winter.recommendedVehicle).toBeNull();
+    expect(rain.season).toBe("unsuitable");
+  });
+
+  it("distinguishes real shared-mobility service points from bike shops and offices", () => {
+    expect(
+      classifySharedMobilityPlaces(
+        [
+          { name: "美团单车停放点" },
+          { name: "共享单车维修专卖店" },
+        ],
+        "bicycle",
+      ),
+    ).toBe("detected");
+    expect(
+      classifySharedMobilityPlaces(
+        [{ name: "某共享单车科技有限公司" }, { name: "单车维修店" }],
+        "bicycle",
+      ),
+    ).toBe("not_detected");
+    expect(
+      classifySharedMobilityPlaces(
+        [{ name: "哈啰电单车服务点" }],
+        "e_bike",
+      ),
+    ).toBe("detected");
+  });
+});
