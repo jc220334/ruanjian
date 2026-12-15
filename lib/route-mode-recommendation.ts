@@ -70,12 +70,8 @@ export function estimateTaxiFareCents(distanceMeters: number): number {
 
 export function estimateSharedRideFareCents(
   durationMinutes: number,
-  vehicle: "shared_bicycle" | "shared_e_bike",
 ): number {
   const minutes = Math.max(1, Math.ceil(durationMinutes));
-  if (vehicle === "shared_e_bike") {
-    return Math.ceil(minutes / 15) * 300;
-  }
   return Math.ceil(minutes / 30) * 150;
 }
 

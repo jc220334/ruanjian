@@ -262,8 +262,7 @@ describe("route mode recommendation", () => {
 
   it("uses riding within 2.5 km and compares transit against taxi beyond it", () => {
     expect(estimateTaxiFareCents(8_500)).toBe(2_210);
-    expect(estimateSharedRideFareCents(36, "shared_e_bike")).toBe(900);
-    expect(estimateSharedRideFareCents(36, "shared_bicycle")).toBe(300);
+    expect(estimateSharedRideFareCents(36)).toBe(300);
     const eBike = assessCyclingConditions({
       ageBands: ["age_16_plus"],
       startAt: "2027-05-01T09:00:00+08:00",
