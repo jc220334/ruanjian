@@ -7,6 +7,7 @@ import {
   classifySharedMobilityPlaces,
   estimateTaxiFareCents,
   estimateSharedRideFareCents,
+  estimateTransitWaitMinutes,
   isRouteModeAllowedForActualDistance,
   recommendRouteMode,
   selectBestBaiduRoute,
@@ -265,6 +266,13 @@ describe("route mode recommendation", () => {
     expect(estimateTaxiFareCents(8_500)).toBe(2_210);
     expect(estimateSharedRideFareCents(36)).toBe(300);
     expect(
+      estimateTransitWaitMinutes([
+        { kind: "walking" },
+        { kind: "subway" },
+        { kind: "bus" },
+      ]),
+    ).toBe(12);
+    expect(
       isRouteModeAllowedForActualDistance({
         mode: "riding",
         distanceMeters: 2400,
@@ -376,14 +384,14 @@ describe("route mode recommendation", () => {
       {
         mode: "transit",
         route: {
-          durationMinutes: 47,
+          durationMinutes: 43,
           distanceMeters: 8_500,
           fareCents: 0,
           transferCount: 0,
           taxiDurationMinutes: 20,
           taxiFareCents: 0,
           transitSegments: [
-            { kind: "subway", durationMinutes: 47, distanceMeters: 8_500 },
+            { kind: "subway", durationMinutes: 43, distanceMeters: 8_500 },
           ],
         },
       },
@@ -398,14 +406,14 @@ describe("route mode recommendation", () => {
       {
         mode: "transit",
         route: {
-          durationMinutes: 46,
+          durationMinutes: 42,
           distanceMeters: 8_500,
           fareCents: 0,
           transferCount: 0,
           taxiDurationMinutes: 20,
           taxiFareCents: 0,
           transitSegments: [
-            { kind: "subway", durationMinutes: 46, distanceMeters: 8_500 },
+            { kind: "subway", durationMinutes: 42, distanceMeters: 8_500 },
           ],
         },
       },

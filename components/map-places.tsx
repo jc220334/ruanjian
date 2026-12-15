@@ -29,6 +29,7 @@ import {
   classifySharedMobilityPlaces,
   estimateSharedRideFareCents,
   estimateTaxiFareCents,
+  estimateTransitWaitMinutes,
   isRouteModeAllowedForActualDistance,
   recommendRouteMode,
   routeModeLabels,
@@ -1408,6 +1409,9 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                                       : ""}
                                     {" · "}
                                     {segment.durationMinutes} 分钟
+                                    {" · 预估候车 "}
+                                    {estimateTransitWaitMinutes([segment])}
+                                    {" 分钟"}
                                   </p>
                                 )}
                               </div>

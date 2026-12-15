@@ -75,6 +75,20 @@ export function estimateSharedRideFareCents(
   return Math.ceil(minutes / 30) * 150;
 }
 
+export function estimateTransitWaitMinutes(
+  segments: ReadonlyArray<{
+    kind: "walking" | "bus" | "subway" | "rail" | "other";
+  }>,
+): number {
+  return segments.reduce((sum, segment) => {
+    if (segment.kind === "walking") return sum;
+    if (segment.kind === "subway") return sum + 4;
+    if (segment.kind === "bus") return sum + 8;
+    if (segment.kind === "rail") return sum + 15;
+    return sum + 6;
+  }, 0);
+}
+
 export function isRouteModeAllowedForActualDistance(params: {
   mode: RouteTravelMode;
   distanceMeters: number;
@@ -384,10 +398,12 @@ export function selectBestBaiduRoute<
         .filter((segment) => segment.kind === "walking")
         .reduce((sum, segment) => sum + segment.durationMinutes, 0);
       const segments = route.transitSegments ?? [];
+      const waitMinutes = estimateTransitWaitMinutes(segments);
       const hasRail = segments.some((segment) => segment.kind === "subway");
       const hasBus = segments.some((segment) => segment.kind === "bus");
       return (
         route.durationMinutes +
+        waitMinutes +
         (route.transferCount ?? 0) * 8 +
         walkingMinutes * 0.35 +
         fareYuan * 0.8 +
@@ -459,8 +475,10 @@ export function chooseBestRouteMode<
         .reduce((sum, segment) => sum + segment.durationMinutes, 0);
       const hasSubway = segments.some((segment) => segment.kind === "subway");
       const hasBus = segments.some((segment) => segment.kind === "bus");
+      const waitMinutes = estimateTransitWaitMinutes(segments);
       return (
         route.durationMinutes +
+        waitMinutes +
         (route.transferCount ?? 0) * 6 +
         walkingMinutes * 0.3 +
         fareYuan * 0.2 +
