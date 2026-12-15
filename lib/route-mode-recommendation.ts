@@ -75,6 +75,26 @@ export function estimateSharedRideFareCents(
   return Math.ceil(minutes / 30) * 150;
 }
 
+export function isRouteModeAllowedForActualDistance(params: {
+  mode: RouteTravelMode;
+  distanceMeters: number;
+  cycling?: CyclingAssessment;
+}): boolean {
+  if (params.mode === "walking") {
+    return (
+      params.distanceMeters <= 1000 &&
+      params.cycling?.walkingAllowed !== false
+    );
+  }
+  if (params.mode === "riding") {
+    return (
+      params.distanceMeters <= 2500 &&
+      Boolean(params.cycling?.recommendedVehicle)
+    );
+  }
+  return true;
+}
+
 function chinaDateKey(iso: string): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return "";

@@ -7,6 +7,7 @@ import {
   classifySharedMobilityPlaces,
   estimateTaxiFareCents,
   estimateSharedRideFareCents,
+  isRouteModeAllowedForActualDistance,
   recommendRouteMode,
   selectBestBaiduRoute,
   straightLineDistanceKm,
@@ -263,6 +264,27 @@ describe("route mode recommendation", () => {
   it("uses riding within 2.5 km and compares transit against taxi beyond it", () => {
     expect(estimateTaxiFareCents(8_500)).toBe(2_210);
     expect(estimateSharedRideFareCents(36)).toBe(300);
+    expect(
+      isRouteModeAllowedForActualDistance({
+        mode: "riding",
+        distanceMeters: 2400,
+        cycling: suitableCycling,
+      }),
+    ).toBe(true);
+    expect(
+      isRouteModeAllowedForActualDistance({
+        mode: "riding",
+        distanceMeters: 3500,
+        cycling: suitableCycling,
+      }),
+    ).toBe(false);
+    expect(
+      isRouteModeAllowedForActualDistance({
+        mode: "walking",
+        distanceMeters: 1100,
+        cycling: suitableCycling,
+      }),
+    ).toBe(false);
     const eBike = assessCyclingConditions({
       ageBands: ["age_16_plus"],
       startAt: "2027-05-01T09:00:00+08:00",

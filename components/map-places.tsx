@@ -29,6 +29,7 @@ import {
   classifySharedMobilityPlaces,
   estimateSharedRideFareCents,
   estimateTaxiFareCents,
+  isRouteModeAllowedForActualDistance,
   recommendRouteMode,
   routeModeLabels,
   selectBestBaiduRoute,
@@ -631,8 +632,9 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             transitAvailable: Boolean(city),
             cycling: assessment,
           });
-          const attempts = await Promise.all(
-            candidateModes.map(async (mode) => {
+          const fetchAttempts = (modes: RouteTravelMode[]) =>
+            Promise.all(
+              modes.map(async (mode) => {
               try {
                 const value = await requestRoute(mode);
                 const route = selectBestBaiduRoute(
@@ -662,46 +664,73 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                       : new Error("路线查询失败"),
                 };
               }
-            }),
+              }),
+            );
+          const attempts = await fetchAttempts(candidateModes);
+          const successfulAttempts = (
+            items: typeof attempts,
+          ): Array<{
+            mode: RouteTravelMode;
+            route: RouteResult;
+            cached: boolean;
+            metadata: { source: string; fetchedAt: string };
+            taxiEstimate?: RouteSearchResult["taxiEstimate"];
+          }> =>
+            items.filter(
+              (
+                item,
+              ): item is {
+                mode: RouteTravelMode;
+                route: RouteResult;
+                cached: boolean;
+                metadata: { source: string; fetchedAt: string };
+                taxiEstimate?: RouteSearchResult["taxiEstimate"];
+              } => "route" in item,
+            );
+          const allowedByActualDistance = <
+            T extends { mode: RouteTravelMode; route: RouteResult },
+          >(
+            items: T[],
+          ) =>
+            routeMode === "auto"
+              ? items.filter((item) =>
+                  isRouteModeAllowedForActualDistance({
+                    mode: item.mode,
+                    distanceMeters: item.route.distanceMeters,
+                    cycling: assessment,
+                  }),
+                )
+              : items;
+          let available = allowedByActualDistance(
+            successfulAttempts(attempts),
           );
-          let available = attempts.filter(
-            (
-              item,
-            ): item is {
-              mode: RouteTravelMode;
-              route: RouteResult;
-              cached: boolean;
-              metadata: { source: string; fetchedAt: string };
-              taxiEstimate?: RouteSearchResult["taxiEstimate"];
-            } => "route" in item,
-          );
-          if (
-            available.length === 0 &&
-            routeMode === "auto" &&
-            !candidateModes.includes("driving")
-          ) {
-            try {
-              const fallback = await requestRoute("driving");
-              const route = selectBestBaiduRoute(
-                fallback.routes,
-                "driving",
+          let allAttempts: typeof attempts = attempts;
+          if (available.length === 0 && routeMode === "auto") {
+            const fallbackModes: RouteTravelMode[] = [];
+            if (
+              candidateModes.includes("walking") &&
+              assessment.recommendedVehicle &&
+              !candidateModes.includes("riding")
+            ) {
+              fallbackModes.push("riding");
+            }
+            if (city && !candidateModes.includes("transit")) {
+              fallbackModes.push("transit");
+            }
+            if (!candidateModes.includes("driving")) {
+              fallbackModes.push("driving");
+            }
+            if (fallbackModes.length > 0) {
+              const fallbackAttempts =
+                await fetchAttempts(fallbackModes);
+              allAttempts = [...attempts, ...fallbackAttempts];
+              available = allowedByActualDistance(
+                successfulAttempts(fallbackAttempts),
               );
-              if (route) {
-                available = [
-                  {
-                    mode: "driving",
-                    route,
-                    cached: fallback.cached,
-                    metadata: fallback.metadata,
-                  },
-                ];
-              }
-            } catch {
-              // Throw the original mode failure below when fallback also fails.
             }
           }
           if (available.length === 0) {
-            const firstError = attempts.find(
+            const firstError = allAttempts.find(
               (item): item is { mode: RouteTravelMode; error: Error } =>
                 "error" in item,
             )?.error;
@@ -1336,7 +1365,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                           ? `参考费用：${money(route.fareInfo.cents)}–${money(route.fareInfo.maxCents)}`
                           : `参考费用：${money(route.fareInfo.cents)}`}
                     </strong>
-                    <span>{route.fareInfo.note}</span>
                   </p>
                   {route.mode === "transit" &&
                     route.transitSegments &&
