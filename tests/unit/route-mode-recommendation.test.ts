@@ -296,10 +296,39 @@ describe("route mode recommendation", () => {
       {
         mode: "transit",
         route: {
+          durationMinutes: 45,
+          distanceMeters: 8_500,
+          fareCents: 400,
+          transferCount: 2,
+          taxiFareCents: 3000,
+          taxiDurationMinutes: 12,
+          transitSegments: [
+            { kind: "walking", durationMinutes: 10, distanceMeters: 700 },
+            { kind: "subway", durationMinutes: 35, distanceMeters: 7_800 },
+          ],
+        },
+      },
+      {
+        mode: "driving",
+        route: {
+          durationMinutes: 12,
+          distanceMeters: 8_700,
+          fareCents: 0,
+        },
+      },
+    ]);
+    expect(taxiWins?.mode).toBe("driving");
+
+    const expensiveTaxi = chooseBestRouteMode([
+      {
+        mode: "transit",
+        route: {
           durationMinutes: 35,
           distanceMeters: 8_500,
           fareCents: 400,
           transferCount: 0,
+          taxiFareCents: 10_000,
+          taxiDurationMinutes: 12,
           transitSegments: [
             { kind: "walking", durationMinutes: 6, distanceMeters: 450 },
             { kind: "subway", durationMinutes: 29, distanceMeters: 8_050 },
@@ -315,7 +344,7 @@ describe("route mode recommendation", () => {
         },
       },
     ]);
-    expect(taxiWins?.mode).toBe("driving");
+    expect(expensiveTaxi?.mode).toBe("transit");
 
     const transitWins = chooseBestRouteMode([
       {

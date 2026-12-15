@@ -162,6 +162,21 @@ describe("Baidu Map provider", () => {
       Response.json({
         status: 0,
         result: {
+          taxi: {
+            distance: 8_728,
+            duration: 1_560,
+            detail: [
+              {
+                desc: "白天(06:00-23:00)",
+                total_price: 21,
+              },
+              {
+                desc: "夜间(23:00-06:00)",
+                total_price: 28,
+              },
+            ],
+            total: 2,
+          },
           routes: [
             {
               distance: 1672,
@@ -222,6 +237,11 @@ describe("Baidu Map provider", () => {
       }),
     ]);
     expect(transit.routes[0]?.transferCount).toBe(0);
+    expect(transit.taxiEstimate).toMatchObject({
+      totalPriceCents: 2100,
+      durationMinutes: 26,
+      distanceMeters: 8728,
+    });
     const transitUrl = String(transitFetch.mock.calls[0]?.[0]);
     expect(transitUrl).toContain("tactics_incity=5");
     expect(transitUrl).toContain("page_size=10");

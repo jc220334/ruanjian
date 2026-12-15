@@ -167,6 +167,33 @@ const BaiduRouteSchema = z
   })
   .passthrough();
 
+const BaiduTaxiDetailSchema = z
+  .object({
+    desc: z.string().optional(),
+    km_price: z.coerce.number().nonnegative().optional(),
+    start_price: z.coerce.number().nonnegative().optional(),
+    total_price: z.coerce.number().nonnegative().optional(),
+    distance: z.coerce.number().nonnegative().optional(),
+    duration: z.coerce.number().nonnegative().optional(),
+    remark: z.string().optional(),
+  })
+  .passthrough();
+
+const BaiduTaxiSchema = z
+  .object({
+    detail: z
+      .union([
+        BaiduTaxiDetailSchema,
+        z.array(z.union([BaiduTaxiDetailSchema, z.string()])),
+      ])
+      .optional(),
+    total: z.coerce.number().int().nonnegative().optional(),
+    distance: z.coerce.number().nonnegative().optional(),
+    duration: z.coerce.number().nonnegative().optional(),
+    remark: z.string().optional(),
+  })
+  .passthrough();
+
 const BaiduRouteResponseSchema = z
   .object({
     status: z.number(),
@@ -174,6 +201,7 @@ const BaiduRouteResponseSchema = z
     result: z
       .object({
         routes: z.array(BaiduRouteSchema).default([]),
+        taxi: BaiduTaxiSchema.optional(),
       })
       .optional(),
   })
@@ -344,12 +372,21 @@ export type MapRouteOption = {
   transferCount?: number;
 };
 
+export type MapTaxiEstimate = {
+  totalPriceCents: number;
+  durationMinutes: number;
+  distanceMeters: number;
+  description: string | null;
+  remark: string | null;
+};
+
 export type MapRouteSearchResult = {
   mode: BaiduRouteInput["mode"];
   origin: BaiduRouteInput["origin"];
   destination: BaiduRouteInput["destination"];
   routes: MapRouteOption[];
   metadata: MapQueryMetadata;
+  taxiEstimate?: MapTaxiEstimate;
   stale?: boolean;
 };
 
@@ -836,6 +873,51 @@ export async function fetchBaiduStaticRouteImage(
   };
 }
 
+function parseTaxiEstimate(
+  taxi: z.infer<typeof BaiduTaxiSchema> | undefined,
+): MapTaxiEstimate | undefined {
+  if (!taxi?.detail) return undefined;
+  const details = Array.isArray(taxi.detail)
+    ? taxi.detail.filter(
+        (
+          item,
+        ): item is z.infer<typeof BaiduTaxiDetailSchema> =>
+          typeof item === "object",
+      )
+    : [taxi.detail];
+  if (details.length === 0) return undefined;
+  const pricedDetail = details.find((item) => item.total_price != null);
+  const duration = Math.max(
+    taxi.duration ?? 0,
+    ...details.map((item) => item.duration ?? 0),
+  );
+  const distance = Math.max(
+    taxi.distance ?? 0,
+    ...details.map((item) => item.distance ?? 0),
+  );
+  const durationMinutes =
+    duration > 120 ? Math.ceil(duration / 60) : Math.round(duration);
+  const descriptions = details
+    .map((item) => item.desc?.trim())
+    .filter((item): item is string => Boolean(item));
+  return {
+    totalPriceCents:
+      pricedDetail?.total_price == null
+        ? 0
+        : Math.round(pricedDetail.total_price * 100),
+    durationMinutes: Math.max(1, durationMinutes || 1),
+    distanceMeters: Math.round(distance),
+    description: descriptions.length ? descriptions.join("；") : null,
+    remark:
+      [
+        taxi.remark?.trim(),
+        ...details.map((item) => item.remark?.trim()),
+      ]
+        .filter((item): item is string => Boolean(item))
+        .join("；") || null,
+  };
+}
+
 export async function searchBaiduRoutes(
   rawInput: BaiduRouteInput,
   options: BaiduMapOptions = {},
@@ -957,6 +1039,9 @@ export async function searchBaiduRoutes(
     origin: input.origin,
     destination: input.destination,
     routes,
+    ...(input.mode === "transit"
+      ? { taxiEstimate: parseTaxiEstimate(parsed.data.result?.taxi) }
+      : {}),
     metadata: {
       provider: "baidu",
       source: "verified_live_api",

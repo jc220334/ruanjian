@@ -101,6 +101,13 @@ type RouteSearchResult = {
   routes: RouteResult[];
   cached: boolean;
   metadata: { source: string; fetchedAt: string };
+  taxiEstimate?: {
+    totalPriceCents: number;
+    durationMinutes: number;
+    distanceMeters: number;
+    description: string | null;
+    remark: string | null;
+  };
 };
 type DisplayRoute = RouteResult & {
   cached: boolean;
@@ -589,6 +596,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                       route,
                       cached: value.cached,
                       metadata: value.metadata,
+                      taxiEstimate: value.taxiEstimate,
                     }
                   : {
                       mode,
@@ -615,6 +623,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
               route: RouteResult;
               cached: boolean;
               metadata: { source: string; fetchedAt: string };
+              taxiEstimate?: RouteSearchResult["taxiEstimate"];
             } => "route" in item,
           );
           if (
@@ -657,7 +666,11 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           const chosen = chooseBestRouteMode(
             available.map((item) => ({
               mode: item.mode,
-              route: item.route,
+              route: {
+                ...item.route,
+                taxiFareCents: item.taxiEstimate?.totalPriceCents,
+                taxiDurationMinutes: item.taxiEstimate?.durationMinutes,
+              },
             })),
           );
           if (!chosen) {
