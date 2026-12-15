@@ -372,6 +372,50 @@ describe("route mode recommendation", () => {
     ]);
     expect(expensiveTaxi?.mode).toBe("transit");
 
+    const twentyMinuteBoundary = chooseBestRouteMode([
+      {
+        mode: "transit",
+        route: {
+          durationMinutes: 47,
+          distanceMeters: 8_500,
+          fareCents: 0,
+          transferCount: 0,
+          taxiDurationMinutes: 20,
+          taxiFareCents: 0,
+          transitSegments: [
+            { kind: "subway", durationMinutes: 47, distanceMeters: 8_500 },
+          ],
+        },
+      },
+      {
+        mode: "driving",
+        route: { durationMinutes: 20, distanceMeters: 8_600, fareCents: 0 },
+      },
+    ]);
+    expect(twentyMinuteBoundary?.mode).toBe("driving");
+
+    const nineteenMinuteBoundary = chooseBestRouteMode([
+      {
+        mode: "transit",
+        route: {
+          durationMinutes: 46,
+          distanceMeters: 8_500,
+          fareCents: 0,
+          transferCount: 0,
+          taxiDurationMinutes: 20,
+          taxiFareCents: 0,
+          transitSegments: [
+            { kind: "subway", durationMinutes: 46, distanceMeters: 8_500 },
+          ],
+        },
+      },
+      {
+        mode: "driving",
+        route: { durationMinutes: 20, distanceMeters: 8_600, fareCents: 0 },
+      },
+    ]);
+    expect(nineteenMinuteBoundary?.mode).toBe("transit");
+
     const transitWins = chooseBestRouteMode([
       {
         mode: "transit",

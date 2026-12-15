@@ -490,11 +490,11 @@ export function chooseBestRouteMode<
       (transit.route.taxiFareCents ??
         taxi.route.taxiFareCents ??
         0) / 100;
-    // 5 元费用约折算为 1 分钟决策成本；只有公共交通多消耗 25 分钟
+    // 5 元费用约折算为 1 分钟决策成本；只有公共交通多消耗 20 分钟
     // 以上时，打车才值得优先。
     const taxiBurden =
       taxiDuration + 5 + taxiFareYuan * 0.2;
-    return transitBurden - taxiBurden >= 25 ? taxi : transit;
+    return transitBurden - taxiBurden >= 20 ? taxi : transit;
   }
   return [...candidates].sort(
     (left, right) =>
