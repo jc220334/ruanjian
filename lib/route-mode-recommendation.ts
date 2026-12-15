@@ -31,6 +31,7 @@ export type RouteModeRecommendation = {
   mode: RouteTravelMode;
   label: string;
   reason: string;
+  negativeReason?: string;
   distanceKm: number;
   source: "recommended" | "manual";
   vehicle?: "shared_bicycle" | "shared_e_bike";
@@ -240,7 +241,7 @@ export function recommendRouteMode(params: {
     return {
       mode: params.override,
       label: routeModeLabels[params.override],
-      reason: "当前由你手动指定，可改回智能推荐",
+      reason: `已按你的选择采用${routeModeLabels[params.override]}`,
       distanceKm,
       source: "manual",
     };
@@ -250,7 +251,7 @@ export function recommendRouteMode(params: {
     return {
       mode: "walking",
       label: routeModeLabels.walking,
-      reason: "短距离步行更直接，也省去等车与停车时间",
+      reason: "距离较近，步行最直接，不需要等车或寻找停车位",
       distanceKm,
       source: "recommended",
     };
@@ -269,8 +270,8 @@ export function recommendRouteMode(params: {
       mode: "riding",
       label: electric ? "骑行（共享电瓶车）" : "骑行（共享单车）",
       reason: electric
-        ? "当地检索到共享电瓶车且成员均满16周岁；距离适中，可用电瓶车减少步行"
-        : "当地检索到共享单车且成员均满12周岁；中短距离骑行比打车更省",
+        ? "当地检到共享电瓶车，成员均满16周岁，路程和季节也适合骑行"
+        : "当地检到共享单车，成员均满12周岁，路程和季节也适合骑行",
       distanceKm,
       source: "recommended",
       vehicle,
@@ -280,10 +281,10 @@ export function recommendRouteMode(params: {
     return {
       mode: "transit",
       label: routeModeLabels.transit,
-      reason:
-        distanceKm <= 6 && cycling?.blockers.length
-          ? `不推荐骑行：${cycling.blockers[0]}。改选公共交通更稳妥`
-          : "市区中距离优先公共交通，成本更稳定",
+      reason: "公共交通成本较低，按百度地图班次与换乘方案出行更稳妥",
+      ...(distanceKm <= 6 && cycling?.blockers.length
+        ? { negativeReason: cycling.blockers[0] }
+        : {}),
       distanceKm,
       source: "recommended",
     };
@@ -293,11 +294,62 @@ export function recommendRouteMode(params: {
     label: routeModeLabels.driving,
     reason:
       distanceKm > 15
-        ? "距离较远，驾车能明显减少换乘与在途时间"
+        ? "距离较远，驾车能减少换乘并缩短在途时间"
         : distanceKm <= 6 && cycling?.blockers.length
-          ? `不推荐骑行：${cycling.blockers[0]}。当前改按驾车估算`
+          ? "驾车可以直接到达，减少等待与换乘"
           : "当前路线缺少公交城市信息，先按驾车估算",
+    ...(distanceKm <= 6 && cycling?.blockers.length
+      ? { negativeReason: cycling.blockers[0] }
+      : {}),
     distanceKm,
     source: "recommended",
   };
+}
+
+export type BaiduRouteCandidateMetrics = {
+  durationMinutes: number;
+  distanceMeters: number;
+  fareCents: number;
+  tollCents?: number;
+  transferCount?: number;
+  transitSegments?: ReadonlyArray<{
+    kind: "walking" | "bus" | "subway" | "rail" | "other";
+    durationMinutes: number;
+    distanceMeters: number;
+  }>;
+};
+
+/**
+ * Baidu can return several valid schemes for the same mode. Prefer fewer
+ * transfers and less walking for transit, while using elapsed time as the
+ * primary factor for every other mode.
+ */
+export function selectBestBaiduRoute<
+  T extends BaiduRouteCandidateMetrics,
+>(routes: readonly T[], mode: RouteTravelMode): T | undefined {
+  if (routes.length === 0) return undefined;
+  const score = (route: T) => {
+    const fareYuan = route.fareCents / 100;
+    if (mode === "transit") {
+      const walkingMinutes = (route.transitSegments ?? [])
+        .filter((segment) => segment.kind === "walking")
+        .reduce((sum, segment) => sum + segment.durationMinutes, 0);
+      return (
+        route.durationMinutes +
+        (route.transferCount ?? 0) * 8 +
+        walkingMinutes * 0.35 +
+        fareYuan * 0.8
+      );
+    }
+    if (mode === "driving") {
+      return route.durationMinutes + (route.tollCents ?? 0) / 5_000;
+    }
+    return route.durationMinutes + fareYuan * 0.6;
+  };
+
+  return [...routes].sort(
+    (left, right) =>
+      score(left) - score(right) ||
+      left.distanceMeters - right.distanceMeters,
+  )[0];
 }

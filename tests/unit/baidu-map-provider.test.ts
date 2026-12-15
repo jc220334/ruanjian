@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  fetchBaiduStaticRouteImage,
   geocodeBaiduAddress,
   MapProviderError,
   searchBaiduRoutes,
@@ -177,6 +178,16 @@ describe("Baidu Map provider", () => {
                     distance: 857,
                     duration: 187,
                     instruction: "乘317路经过1站",
+                    vehicle_info: {
+                      type: 3,
+                      detail: {
+                        name: "317路",
+                        type: 0,
+                        stop_num: 1,
+                        on_station: "五四广场站",
+                        off_station: "市政府站",
+                      },
+                    },
                   },
                 ],
               ],
@@ -196,6 +207,132 @@ describe("Baidu Map provider", () => {
     );
     expect(transit.routes[0]?.steps).toHaveLength(2);
     expect(transit.routes[0]?.fareCents).toBe(200);
+    expect(transit.routes[0]?.transitSegments).toEqual([
+      expect.objectContaining({
+        kind: "walking",
+        label: "步行",
+      }),
+      expect.objectContaining({
+        kind: "bus",
+        label: "317路公交",
+        lineName: "317路",
+        fromName: "五四广场站",
+        toName: "市政府站",
+        stopCount: 1,
+      }),
+    ]);
+    expect(transit.routes[0]?.transferCount).toBe(0);
+
+    const subwayFetch = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        status: 0,
+        result: {
+          routes: [
+            {
+              distance: 5400,
+              duration: 1800,
+              line_price: 4,
+              steps: [
+                {
+                  distance: 350,
+                  duration: 300,
+                  instruction: "步行350米",
+                },
+                {
+                  distance: 2200,
+                  duration: 600,
+                  instruction: "乘地铁2号线经过3站到春熙路站",
+                  vehicle_info: {
+                    type: 3,
+                    detail: {
+                      name: "地铁2号线",
+                      type: 1,
+                      stop_num: 3,
+                      on_station: "天府广场站",
+                      off_station: "春熙路站",
+                    },
+                  },
+                },
+                {
+                  distance: 2700,
+                  duration: 720,
+                  instruction: "乘地铁1号线经过4站到火车南站",
+                  vehicle_info: {
+                    type: 3,
+                    detail: {
+                      name: "地铁1号线",
+                      type: 1,
+                      stop_num: 4,
+                      on_station: "春熙路站",
+                      off_station: "火车南站",
+                    },
+                  },
+                },
+                {
+                  distance: 150,
+                  duration: 180,
+                  instruction: "步行150米",
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const subway = await searchBaiduRoutes(
+      {
+        mode: "transit",
+        city: "成都市",
+        origin: { latitude: 30.657, longitude: 104.066 },
+        destination: { latitude: 30.606, longitude: 104.067 },
+      },
+      { apiKey: "test-server-key", fetchFn: subwayFetch },
+    );
+    expect(subway.routes[0]?.transitSegments).toEqual([
+      expect.objectContaining({ kind: "walking", label: "步行" }),
+      expect.objectContaining({
+        kind: "subway",
+        label: "地铁2号线",
+        fromName: "天府广场站",
+        toName: "春熙路站",
+        stopCount: 3,
+      }),
+      expect.objectContaining({
+        kind: "subway",
+        label: "地铁1号线",
+        fromName: "春熙路站",
+        toName: "火车南站",
+        stopCount: 4,
+      }),
+      expect.objectContaining({ kind: "walking", label: "步行" }),
+    ]);
+    expect(subway.routes[0]?.transferCount).toBe(1);
+
+    const imageFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        }),
+      );
+    const image = await fetchBaiduStaticRouteImage(
+      {
+        points: [
+          { latitude: 39.94, longitude: 119.6 },
+          { latitude: 39.98, longitude: 119.68 },
+        ],
+        width: 720,
+        height: 380,
+      },
+      { apiKey: "test-server-key", fetchFn: imageFetch },
+    );
+    expect(image.contentType).toBe("image/png");
+    expect(image.bytes.byteLength).toBe(4);
+    const imageUrl = String(imageFetch.mock.calls[0]?.[0]);
+    expect(imageUrl).toContain("/staticimage/v2");
+    expect(imageUrl).toContain("paths=");
+    expect(imageUrl).toContain("center=");
 
     const quotaFetch = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({

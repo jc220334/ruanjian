@@ -113,6 +113,28 @@ const OptionalBaiduLinePriceSchema = z.preprocess(
     .optional(),
 );
 
+const BaiduTransitVehicleDetailSchema = z
+  .object({
+    name: z.string().optional(),
+    type: z.coerce.number().optional(),
+    stop_num: z.coerce.number().int().nonnegative().optional(),
+    on_station: z.string().optional(),
+    off_station: z.string().optional(),
+  })
+  .passthrough();
+
+const BaiduVehicleInfoSchema = z
+  .object({
+    type: z.coerce.number().optional(),
+    detail: z
+      .union([
+        BaiduTransitVehicleDetailSchema,
+        z.array(BaiduTransitVehicleDetailSchema),
+      ])
+      .optional(),
+  })
+  .passthrough();
+
 const BaiduRouteStepSchema = z
   .object({
     distance: z.coerce.number().nonnegative().default(0),
@@ -121,6 +143,7 @@ const BaiduRouteStepSchema = z
     path: z.string().optional(),
     start_location: BaiduRouteLocationSchema.optional(),
     end_location: BaiduRouteLocationSchema.optional(),
+    vehicle_info: BaiduVehicleInfoSchema.optional(),
   })
   .passthrough();
 
@@ -203,11 +226,33 @@ export const BaiduRouteInputSchema = z
     }
   });
 
+export const BaiduStaticRouteInputSchema = z.object({
+  points: z
+    .array(
+      z.object({
+        latitude: z.number().min(-90).max(90),
+        longitude: z.number().min(-180).max(180),
+      }),
+    )
+    .min(2)
+    .max(2_000),
+  width: z.coerce.number().int().min(320).max(1_280).default(720),
+  height: z.coerce.number().int().min(180).max(720).default(380),
+});
+
 export type BaiduPlaceSearchInput = z.infer<
   typeof BaiduPlaceSearchInputSchema
 >;
 export type BaiduGeocodeInput = z.infer<typeof BaiduGeocodeInputSchema>;
 export type BaiduRouteInput = z.infer<typeof BaiduRouteInputSchema>;
+export type BaiduStaticRouteInput = z.infer<
+  typeof BaiduStaticRouteInputSchema
+>;
+
+export type BaiduStaticRouteImage = {
+  bytes: ArrayBuffer;
+  contentType: string;
+};
 
 export type MapPlace = {
   id: string;
@@ -268,6 +313,19 @@ export type MapRouteStep = {
   durationSeconds: number;
   start: { latitude: number; longitude: number } | null;
   end: { latitude: number; longitude: number } | null;
+  transit: MapTransitSegment | null;
+};
+
+export type MapTransitSegment = {
+  kind: "walking" | "bus" | "subway" | "rail" | "other";
+  label: string;
+  lineName: string | null;
+  fromName: string | null;
+  toName: string | null;
+  stopCount: number | null;
+  instruction: string;
+  distanceMeters: number;
+  durationMinutes: number;
 };
 
 export type MapRouteOption = {
@@ -281,6 +339,8 @@ export type MapRouteOption = {
   summary: string;
   steps: MapRouteStep[];
   polyline: Array<{ latitude: number; longitude: number }>;
+  transitSegments?: MapTransitSegment[];
+  transferCount?: number;
 };
 
 export type MapRouteSearchResult = {
@@ -312,6 +372,96 @@ function normalizeInstruction(value: string | undefined): string {
     .replace(/<[^>]+>/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function transitVehicleDetail(
+  step: z.infer<typeof BaiduRouteStepSchema>,
+): z.infer<typeof BaiduTransitVehicleDetailSchema> | null {
+  const detail = step.vehicle_info?.detail;
+  if (!detail) return null;
+  if (Array.isArray(detail)) return detail[0] ?? null;
+  return detail;
+}
+
+function inferTransitSegment(
+  step: z.infer<typeof BaiduRouteStepSchema>,
+  instruction: string,
+): MapTransitSegment | null {
+  if (!instruction) return null;
+  const detail = transitVehicleDetail(step);
+  const vehicleType = step.vehicle_info?.type;
+  const detailType = detail?.type;
+  const lineMatch = instruction.match(
+    /(?:乘|换乘)\s*((?:地铁|轻轨)\s*[0-9一二三四五六七八九十百]+号线|[A-Za-z0-9\u4e00-\u9fa5]+路)/,
+  );
+  const lineName = detail?.name ?? lineMatch?.[1] ?? null;
+  const rawFrom = detail?.on_station?.trim() || null;
+  const rawTo = detail?.off_station?.trim() || null;
+  const fromFallback =
+    instruction.match(/^(.+?)乘/)?.[1]?.trim() ||
+    instruction.match(/从(.+?站)(?:出发|开始)/)?.[1]?.trim() ||
+    null;
+  const toFallback =
+    instruction.match(/经过\d+站到([^；;，,]+?站)/)?.[1]?.trim() ||
+    instruction.match(/到([^；;，,]+?站)$/)?.[1]?.trim() ||
+    null;
+  const stopCount =
+    detail?.stop_num ??
+    (instruction.match(/经过(\d+)站/)?.[1]
+      ? Number(instruction.match(/经过(\d+)站/)![1])
+      : null);
+
+  let kind: MapTransitSegment["kind"] = "other";
+  if (/^步行|步行\d/.test(instruction)) {
+    kind = "walking";
+  } else if (
+    detailType === 1 ||
+    /地铁|轻轨|轨道交通|号线/.test(instruction)
+  ) {
+    kind = "subway";
+  } else if (
+    vehicleType === 3 ||
+    detailType !== undefined ||
+    /乘\d+路|公交|巴士|BRT/i.test(instruction)
+  ) {
+    kind = "bus";
+  } else if (
+    vehicleType === 1 ||
+    /[GDCZTK]\d+|动车|高铁|火车|列车/.test(instruction)
+  ) {
+    kind = "rail";
+  }
+
+  const label =
+    kind === "walking"
+      ? "步行"
+      : kind === "subway"
+        ? lineName?.includes("地铁") || lineName?.includes("轻轨")
+          ? lineName
+          : lineName?.includes("号线")
+            ? `地铁${lineName}`
+            : lineName ?? "地铁"
+        : kind === "bus"
+          ? lineName
+            ? lineName.includes("公交") || lineName.endsWith("线")
+              ? lineName
+              : `${lineName}公交`
+            : "公交"
+          : kind === "rail"
+            ? lineName ?? "铁路"
+            : lineName ?? "公共交通";
+
+  return {
+    kind,
+    label,
+    lineName,
+    fromName: rawFrom ?? fromFallback,
+    toName: rawTo ?? toFallback,
+    stopCount: Number.isFinite(stopCount) ? stopCount : null,
+    instruction,
+    distanceMeters: step.distance,
+    durationMinutes: Math.max(1, Math.ceil(step.duration / 60)),
+  };
 }
 
 function normalizeOpeningHours(value: unknown): string | null {
@@ -582,6 +732,108 @@ export async function reverseGeocodeBaiduLocation(
   };
 }
 
+function sampleRoutePoints(
+  points: BaiduStaticRouteInput["points"],
+  maxPoints = 160,
+): BaiduStaticRouteInput["points"] {
+  if (points.length <= maxPoints) return points;
+  const step = Math.ceil(points.length / maxPoints);
+  const sampled = points.filter((_, index) => index % step === 0);
+  const last = points.at(-1);
+  if (last && sampled.at(-1) !== last) sampled.push(last);
+  return sampled;
+}
+
+export async function fetchBaiduStaticRouteImage(
+  rawInput: BaiduStaticRouteInput,
+  options: BaiduMapOptions = {},
+): Promise<BaiduStaticRouteImage> {
+  const input = BaiduStaticRouteInputSchema.parse(rawInput);
+  const points = sampleRoutePoints(input.points);
+  const latitudes = points.map((point) => point.latitude);
+  const longitudes = points.map((point) => point.longitude);
+  const minLatitude = Math.min(...latitudes);
+  const maxLatitude = Math.max(...latitudes);
+  const minLongitude = Math.min(...longitudes);
+  const maxLongitude = Math.max(...longitudes);
+  const centerLongitude = (minLongitude + maxLongitude) / 2;
+  const centerLatitude = (minLatitude + maxLatitude) / 2;
+  const span = Math.max(
+    0.01,
+    maxLongitude - minLongitude,
+    maxLatitude - minLatitude,
+  );
+  const zoom = Math.max(
+    5,
+    Math.min(
+      17,
+      Math.floor(Math.log2((input.width * 1.25) / span)),
+    ),
+  );
+  const path = points
+    .map(
+      (point) =>
+        `${point.longitude.toFixed(6)},${point.latitude.toFixed(6)}`,
+    )
+    .join(";");
+  const apiKey = resolveApiKey(options.apiKey);
+  const url = new URL("/staticimage/v2", BAIDU_MAP_BASE_URL);
+  url.searchParams.set("center", `${centerLongitude},${centerLatitude}`);
+  url.searchParams.set("zoom", String(zoom));
+  url.searchParams.set("width", String(input.width));
+  url.searchParams.set("height", String(input.height));
+  url.searchParams.set(
+    "paths",
+    `${path}|weight:6;color:0x0F766EFF;transparent:20`,
+  );
+  url.searchParams.set("scale", "1");
+  url.searchParams.set("ak", apiKey);
+
+  let response: Response;
+  try {
+    response = await (options.fetchFn ?? fetch)(url, {
+      method: "GET",
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (error) {
+    throw new MapProviderError(
+      error instanceof Error && error.name === "TimeoutError"
+        ? "MAP_PROVIDER_TIMEOUT"
+        : "MAP_PROVIDER_ERROR",
+      error instanceof Error && error.name === "TimeoutError"
+        ? "百度地图静态路线图请求超时"
+        : "百度地图静态路线图连接失败",
+    );
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!response.ok || !contentType.startsWith("image/")) {
+    let providerMessage = "";
+    try {
+      const payload = (await response.json()) as {
+        message?: string;
+        msg?: string;
+      };
+      providerMessage = payload.message ?? payload.msg ?? "";
+    } catch {
+      // Non-JSON provider failures use the stable fallback message.
+    }
+    throw new MapProviderError(
+      response.status === 403
+        ? "MAP_PROVIDER_CONFIG"
+        : "MAP_PROVIDER_ERROR",
+      providerMessage ||
+        "百度地图静态路线图暂不可用，请确认AK已开通静态图服务",
+    );
+  }
+
+  return {
+    bytes: await response.arrayBuffer(),
+    contentType,
+  };
+}
+
 export async function searchBaiduRoutes(
   rawInput: BaiduRouteInput,
   options: BaiduMapOptions = {},
@@ -629,24 +881,39 @@ export async function searchBaiduRoutes(
     const flatSteps = route.steps.flatMap((step) =>
       Array.isArray(step) ? step : [step],
     );
-    const steps: MapRouteStep[] = flatSteps.map((step) => ({
-      instruction:
-        normalizeInstruction(step.instruction) || "按路线继续行进",
-      distanceMeters: step.distance,
-      durationSeconds: step.duration,
-      start: step.start_location
-        ? {
-            latitude: step.start_location.lat,
-            longitude: step.start_location.lng,
-          }
-        : null,
-      end: step.end_location
-        ? {
-            latitude: step.end_location.lat,
-            longitude: step.end_location.lng,
-          }
-        : null,
-    }));
+    const steps: MapRouteStep[] = flatSteps.map((step) => {
+      const instruction =
+        normalizeInstruction(step.instruction) || "按路线继续行进";
+      return {
+        instruction,
+        distanceMeters: step.distance,
+        durationSeconds: step.duration,
+        start: step.start_location
+          ? {
+              latitude: step.start_location.lat,
+              longitude: step.start_location.lng,
+            }
+          : null,
+        end: step.end_location
+          ? {
+              latitude: step.end_location.lat,
+              longitude: step.end_location.lng,
+            }
+          : null,
+        transit:
+          input.mode === "transit"
+            ? inferTransitSegment(step, instruction)
+            : null,
+      };
+    });
+    const transitSegments = steps.flatMap((step) =>
+      step.transit ? [step.transit] : [],
+    );
+    const transferCount = Math.max(
+      0,
+      transitSegments.filter((segment) => segment.kind !== "walking").length -
+        1,
+    );
     const polyline = flatSteps.flatMap((step) => parsePath(step.path));
     const linePrice = Array.isArray(route.line_price)
       ? route.line_price.reduce(
@@ -667,9 +934,17 @@ export async function searchBaiduRoutes(
             ? 0
             : Math.round(linePrice * 100)
           : Math.round(route.price * 100),
-      summary: steps.map((step) => step.instruction).slice(0, 3).join("；"),
+      summary:
+        input.mode === "transit"
+          ? transitSegments.map((segment) => segment.instruction).join("；")
+          : steps
+              .map((step) => step.instruction)
+              .slice(0, 3)
+              .join("；"),
       steps,
       polyline,
+      transitSegments,
+      transferCount,
     } satisfies MapRouteOption;
   });
 

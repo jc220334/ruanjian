@@ -251,6 +251,7 @@ export function routeCacheKey(params: {
   destinationCity?: string;
 }): string {
   return JSON.stringify([
+    "route-v2",
     params.tripId,
     params.mode,
     params.origin.latitude,

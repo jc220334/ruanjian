@@ -4,6 +4,7 @@ import {
   assessCyclingConditions,
   classifySharedMobilityPlaces,
   recommendRouteMode,
+  selectBestBaiduRoute,
   straightLineDistanceKm,
 } from "@/lib/route-mode-recommendation";
 
@@ -104,8 +105,11 @@ describe("route mode recommendation", () => {
         destination,
         transitAvailable: true,
         cycling: unknownAge,
-      }).mode,
-    ).toBe("transit");
+      }),
+    ).toMatchObject({
+      mode: "transit",
+      negativeReason: expect.stringContaining("年龄"),
+    });
     expect(noVehicle.recommendedVehicle).toBeNull();
     expect(noVehicle.blockers.join(" ")).toContain("未在地图中检索到");
   });
@@ -181,5 +185,38 @@ describe("route mode recommendation", () => {
         "e_bike",
       ),
     ).toBe("detected");
+  });
+
+  it("chooses the Baidu transit scheme with the best time-transfer-walk balance", () => {
+    const selected = selectBestBaiduRoute(
+      [
+        {
+          id: "walk-heavy",
+          durationMinutes: 48,
+          distanceMeters: 7_200,
+          fareCents: 200,
+          transferCount: 0,
+          transitSegments: [
+            { kind: "walking", durationMinutes: 14, distanceMeters: 1_100 },
+            { kind: "subway", durationMinutes: 34, distanceMeters: 6_100 },
+          ],
+        },
+        {
+          id: "fast-transfer",
+          durationMinutes: 39,
+          distanceMeters: 7_800,
+          fareCents: 400,
+          transferCount: 1,
+          transitSegments: [
+            { kind: "walking", durationMinutes: 5, distanceMeters: 380 },
+            { kind: "bus", durationMinutes: 13, distanceMeters: 2_400 },
+            { kind: "subway", durationMinutes: 21, distanceMeters: 5_020 },
+          ],
+        },
+      ],
+      "transit",
+    );
+
+    expect(selected?.id).toBe("fast-transfer");
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { AppShell } from "@/components/app-shell";
 import { RouteMapPreview } from "@/components/route-map-preview";
 import {
@@ -26,6 +27,7 @@ import {
   classifySharedMobilityPlaces,
   recommendRouteMode,
   routeModeLabels,
+  selectBestBaiduRoute,
   type CyclingAssessment,
   type RouteModeRecommendation,
   type RouteTravelMode,
@@ -75,8 +77,22 @@ type RouteResult = {
   mode: string;
   distanceMeters: number;
   durationMinutes: number;
+  fareCents: number;
+  tollCents?: number;
   summary: string;
   polyline?: Array<{ latitude: number; longitude: number }>;
+  transferCount?: number;
+  transitSegments?: Array<{
+    kind: "walking" | "bus" | "subway" | "rail" | "other";
+    label: string;
+    lineName: string | null;
+    fromName: string | null;
+    toName: string | null;
+    stopCount: number | null;
+    instruction: string;
+    distanceMeters: number;
+    durationMinutes: number;
+  }>;
 };
 type RouteSearchResult = {
   routes: RouteResult[];
@@ -109,6 +125,20 @@ const seasonLabels = {
   caution: "需要谨慎",
   unsuitable: "不建议骑行",
 } as const;
+
+function routeHeadlineLabel(route: DisplayRoute): string {
+  if (route.mode !== "transit") return route.recommendation.label;
+  const kinds = new Set(
+    (route.transitSegments ?? [])
+      .map((segment) => segment.kind)
+      .filter((kind) => kind === "subway" || kind === "bus"),
+  );
+  if (kinds.has("subway") && kinds.has("bus")) return "地铁 + 公交";
+  if (kinds.has("subway")) return "地铁";
+  if (kinds.has("bus")) return "公交";
+  return "公共交通";
+}
+
 export const placeDraftKey = (tripId: string) => `weekend:places:${tripId}`;
 const regionDraftKey = (tripId: string) => `weekend:places-region:${tripId}`;
 /** 多段路线查询并发上限，避免触发地图 QPS / 分钟配额限制。 */
@@ -146,6 +176,9 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     [cyclingAssessment, setCyclingAssessment] =
       useState<CyclingAssessment | null>(null),
     [cyclingNotice, setCyclingNotice] = useState(""),
+    [routeImageUrl, setRouteImageUrl] = useState<string | null>(null),
+    [routeImageLoading, setRouteImageLoading] = useState(false),
+    [routeImageError, setRouteImageError] = useState(""),
     [recommendationBusy, setRecommendationBusy] = useState(false),
     [recommendationError, setRecommendationError] = useState(""),
     [recommendationSummary, setRecommendationSummary] = useState(""),
@@ -162,6 +195,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
   const recommendationFormRef = useRef<HTMLFormElement | null>(null);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
   const seenPlacesRef = useRef<Place[]>([]);
+  const routeImageUrlRef = useRef<string | null>(null);
   // 演示旅行需要携带演示身份头；正式旅行由 Cookie 识别，此值为空。
   const actor = () => {
     try {
@@ -260,6 +294,73 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       });
     } catch {}
   }, [tripId]);
+  useEffect(
+    () => () => {
+      if (routeImageUrlRef.current) {
+        URL.revokeObjectURL(routeImageUrlRef.current);
+        routeImageUrlRef.current = null;
+      }
+    },
+    [],
+  );
+  function replaceRouteImageUrl(next: string | null) {
+    if (routeImageUrlRef.current) {
+      URL.revokeObjectURL(routeImageUrlRef.current);
+    }
+    routeImageUrlRef.current = next;
+    setRouteImageUrl(next);
+  }
+  async function loadRouteImage(routeList: DisplayRoute[]) {
+    replaceRouteImageUrl(null);
+    setRouteImageError("");
+    setRouteImageLoading(true);
+    try {
+      const points = routeList.flatMap((route) =>
+        route.polyline && route.polyline.length > 1
+          ? route.polyline
+          : [route.from, route.to],
+      );
+      const response = await fetch("/api/maps/route-image", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          ...(actor() ? { "X-Demo-Member-Id": actor() } : {}),
+        },
+        body: JSON.stringify({
+          tripId,
+          points,
+          width: 720,
+          height: 380,
+        }),
+      });
+      if (!response.ok) {
+        let message = "百度地图路线截图暂不可用";
+        try {
+          const body = (await response.json()) as {
+            error?: { message?: string };
+          };
+          message = body.error?.message || message;
+        } catch {
+          // Keep the stable fallback for non-JSON errors.
+        }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/")) {
+        throw new Error("百度地图未返回有效路线截图");
+      }
+      replaceRouteImageUrl(URL.createObjectURL(blob));
+    } catch (error) {
+      setRouteImageError(
+        error instanceof Error
+          ? error.message
+          : "百度地图路线截图暂不可用",
+      );
+    } finally {
+      setRouteImageLoading(false);
+    }
+  }
   async function search(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -361,6 +462,9 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setBusy(true);
     setRouteError("");
     setRoutes([]);
+    replaceRouteImageUrl(null);
+    setRouteImageError("");
+    setRouteImageLoading(false);
     setCyclingAssessment(null);
     setCyclingNotice("");
     try {
@@ -449,14 +553,17 @@ export function MapPlaces({ tripId }: { tripId: string }) {
               throw error;
             }
           }
-          const firstRoute = value.routes[0];
-          if (!firstRoute) {
+          const bestRoute = selectBestBaiduRoute(
+            value.routes,
+            actualRecommendation.mode,
+          );
+          if (!bestRoute) {
             throw new Error(
               `${origin.name} 到 ${destination.name} 没有可用路线`,
             );
           }
           return {
-            ...firstRoute,
+            ...bestRoute,
             mode: actualRecommendation.mode,
             cached: value.cached,
             metadata: value.metadata,
@@ -475,6 +582,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         },
       );
       setRoutes(results);
+      void loadRouteImage(results);
     } catch (e) {
       setRouteError((e as Error).message);
     } finally {
@@ -983,17 +1091,42 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                   </p>
                 </div>
               )}
-              <RouteMapPreview
-                legs={routes.map((route) => ({
-                  id: route.id,
-                  mode: route.recommendation.mode,
-                  fromName: route.from.name,
-                  toName: route.to.name,
-                  from: route.from,
-                  to: route.to,
-                  polyline: route.polyline,
-                }))}
-              />
+              {routeImageUrl ? (
+                <figure className="route-map-image-frame">
+                  <Image
+                    src={routeImageUrl}
+                    alt="百度地图路线截图"
+                    width={720}
+                    height={380}
+                    unoptimized
+                  />
+                  <figcaption>百度地图路线截图</figcaption>
+                </figure>
+              ) : routeImageLoading ? (
+                <div className="route-image-loading" role="status">
+                  正在生成百度地图路线截图…
+                </div>
+              ) : (
+                <>
+                  <RouteMapPreview
+                    legs={routes.map((route) => ({
+                      id: route.id,
+                      mode: route.recommendation.mode,
+                      fromName: route.from.name,
+                      toName: route.to.name,
+                      from: route.from,
+                      to: route.to,
+                      polyline: route.polyline,
+                    }))}
+                  />
+                  {routeImageError && (
+                    <p className="hint">
+                      百度地图静态截图暂不可用（{routeImageError}
+                      ），当前显示根据百度轨迹坐标生成的路线示意图。
+                    </p>
+                  )}
+                </>
+              )}
               {routes.map((route, index) => (
                 <article
                   className="route-leg-card"
@@ -1007,25 +1140,73 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                       {route.recommendation.source === "recommended"
                         ? "推荐"
                         : "手动"}{" "}
-                      · {route.recommendation.label}
+                      · {routeHeadlineLabel(route)}
                     </span>
                   </div>
                   <p>
-                    <strong>
-                      推荐方式：{route.recommendation.label}
-                    </strong>
-                    {" · "}
+                    <strong>建议：</strong>
                     {route.recommendation.reason}
                   </p>
-                  <p>
+                  {route.recommendation.negativeReason && (
+                    <p className="warning-text">
+                      <strong>不建议：</strong>
+                      {route.recommendation.negativeReason}
+                    </p>
+                  )}
+                  <p className="route-leg-meta">
                     {(route.distanceMeters / 1000).toFixed(1)} 公里 ·{" "}
                     {route.durationMinutes} 分钟
                   </p>
-                  <p className="hint">
-                    来源：{route.metadata.source} ·{" "}
-                    {dateTime(route.metadata.fetchedAt)}
-                    {route.cached ? " · 缓存结果" : ""}
-                  </p>
+                  {route.mode === "transit" &&
+                    route.transitSegments &&
+                    route.transitSegments.length > 0 && (
+                      <div className="transit-plan">
+                        <div className="section-title">
+                          <strong>百度地图乘车方案</strong>
+                          <span>
+                            {(route.transferCount ?? 0) > 0
+                              ? `换乘 ${route.transferCount} 次`
+                              : "无需换乘"}
+                          </span>
+                        </div>
+                        <ol>
+                          {route.transitSegments.map((segment, segmentIndex) => (
+                            <li
+                              className={`transit-segment ${segment.kind}`}
+                              key={`${segmentIndex}-${segment.instruction}`}
+                            >
+                              <span className="transit-segment-number">
+                                {segmentIndex + 1}
+                              </span>
+                              <div>
+                                <strong>{segment.label}</strong>
+                                {segment.kind === "walking" ? (
+                                  <p>
+                                    步行{" "}
+                                    {segment.distanceMeters >= 1000
+                                      ? `${(segment.distanceMeters / 1000).toFixed(1)} 公里`
+                                      : `${Math.round(segment.distanceMeters)} 米`}
+                                    {" · "}
+                                    {segment.durationMinutes} 分钟
+                                  </p>
+                                ) : (
+                                  <p>
+                                    {segment.fromName && segment.toName
+                                      ? `${segment.fromName} 上车 → ${segment.toName} 下车`
+                                      : segment.instruction}
+                                    {segment.stopCount != null
+                                      ? ` · 坐 ${segment.stopCount} 站`
+                                      : ""}
+                                    {" · "}
+                                    {segment.durationMinutes} 分钟
+                                  </p>
+                                )}
+                              </div>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
                 </article>
               ))}
             </div>
