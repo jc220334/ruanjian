@@ -169,10 +169,10 @@ export function RouteMapPreview({
         )}
 
         <g filter="url(#route-map-shadow)">
-          {legPaths.map(({ leg, points }) => {
+          {legPaths.map(({ leg, points }, legIndex) => {
             const path = toPath(points);
             return (
-              <g key={leg.id}>
+              <g key={`${leg.id}-${legIndex}`}>
                 <path
                   d={path}
                   fill="none"

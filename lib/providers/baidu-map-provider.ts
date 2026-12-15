@@ -851,6 +851,8 @@ export async function searchBaiduRoutes(
     const destinationCity = input.destinationCity ?? input.city!;
     params.city1 = originCity;
     params.city2 = destinationCity;
+    params.tactics_incity = "5";
+    params.page_size = "10";
   }
 
   const payload = await requestBaiduMap(

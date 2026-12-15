@@ -222,6 +222,9 @@ describe("Baidu Map provider", () => {
       }),
     ]);
     expect(transit.routes[0]?.transferCount).toBe(0);
+    const transitUrl = String(transitFetch.mock.calls[0]?.[0]);
+    expect(transitUrl).toContain("tactics_incity=5");
+    expect(transitUrl).toContain("page_size=10");
 
     const subwayFetch = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({

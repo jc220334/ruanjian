@@ -334,11 +334,16 @@ export function selectBestBaiduRoute<
       const walkingMinutes = (route.transitSegments ?? [])
         .filter((segment) => segment.kind === "walking")
         .reduce((sum, segment) => sum + segment.durationMinutes, 0);
+      const segments = route.transitSegments ?? [];
+      const hasRail = segments.some((segment) => segment.kind === "subway");
+      const hasBus = segments.some((segment) => segment.kind === "bus");
       return (
         route.durationMinutes +
         (route.transferCount ?? 0) * 8 +
         walkingMinutes * 0.35 +
-        fareYuan * 0.8
+        fareYuan * 0.8 +
+        (hasBus ? 8 : 0) -
+        (hasRail && !hasBus ? 4 : 0)
       );
     }
     if (mode === "driving") {
@@ -409,13 +414,15 @@ export function chooseBestRouteMode<
         .filter((segment) => segment.kind === "walking")
         .reduce((sum, segment) => sum + segment.durationMinutes, 0);
       const hasSubway = segments.some((segment) => segment.kind === "subway");
+      const hasBus = segments.some((segment) => segment.kind === "bus");
       return (
         route.durationMinutes +
         (route.transferCount ?? 0) * 6 +
         walkingMinutes * 0.3 +
         fareYuan * 0.2 +
         1 -
-        (hasSubway ? 2 : 0)
+        (hasSubway ? 3 : 0) +
+        (hasBus ? 4 : 0)
       );
     }
     if (mode === "driving") {

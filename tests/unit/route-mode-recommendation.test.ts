@@ -189,7 +189,7 @@ describe("route mode recommendation", () => {
     ).toBe("detected");
   });
 
-  it("chooses the Baidu transit scheme with the best time-transfer-walk balance", () => {
+  it("prefers a fully rail transit scheme over a faster bus transfer scheme", () => {
     const selected = selectBestBaiduRoute(
       [
         {
@@ -219,7 +219,7 @@ describe("route mode recommendation", () => {
       "transit",
     );
 
-    expect(selected?.id).toBe("fast-transfer");
+    expect(selected?.id).toBe("walk-heavy");
   });
 
   it("compares actual Baidu transit and riding times before recommending e-bikes", () => {
