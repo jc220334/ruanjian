@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as streamCanvasPost } from "@/app/api/canvas/stream/route";
 import {
   CURATED_TRIP_PLANS,
@@ -35,15 +35,48 @@ describe("editorial canvas theme & geo utilities", () => {
     for (const trip of CURATED_TRIP_PLANS) {
       expect(trip.destination.center).toHaveLength(2);
       expect(trip.days.length).toBeGreaterThanOrEqual(1);
+      expect(trip.themes && trip.themes.length).toBeGreaterThan(0);
+      expect(
+        trip.recommendedOrigins && trip.recommendedOrigins.length,
+      ).toBeGreaterThan(0);
       const coverPath = path.join(process.cwd(), "public", trip.coverUrl ?? "");
       expect(fs.existsSync(coverPath)).toBe(true);
       for (const day of trip.days) {
         for (const item of day.items) {
           expect(item.coordinates[0]).toBeGreaterThan(70);
           expect(item.coordinates[1]).toBeGreaterThan(15);
+          const itemCoverPath = path.join(process.cwd(), "public", item.coverUrl);
+          expect(fs.existsSync(itemCoverPath)).toBe(true);
         }
       }
+      for (const poi of trip.nearbyPois ?? []) {
+        const poiCoverPath = path.join(process.cwd(), "public", poi.coverUrl);
+        expect(fs.existsSync(poiCoverPath)).toBe(true);
+      }
     }
+
+    const qingdao = CURATED_TRIP_PLANS.find((t) => t.id === "qingdao-weekend");
+    expect(qingdao).toBeDefined();
+    const qingdaoImages = qingdao!.days.flatMap((d) =>
+      d.items.map((i) => i.coverUrl),
+    );
+    expect(qingdaoImages).not.toContain("/images/china/xiamen-gulangyu.jpg");
+    expect(qingdaoImages).not.toContain("/images/china/qinhuangdao-beidaihe.jpg");
+  });
+
+  it("supports asymmetric safe padding in computeFitBounds", () => {
+    const fitted = computeFitBounds(
+      [
+        [120.32, 36.06],
+        [120.36, 36.08],
+      ],
+      720,
+      560,
+      { top: 68, right: 152, bottom: 76, left: 68 },
+    );
+    expect(fitted.zoom).toBeGreaterThan(9.2);
+    expect(fitted.zoom).toBeLessThanOrEqual(15.2);
+    expect(fitted.center[0]).toBeGreaterThan(120.34);
   });
 
   it("detects detours and optimizes route distance", () => {
@@ -125,4 +158,119 @@ describe("editorial canvas theme & geo utilities", () => {
     expect(types).toContain("summary");
     expect(types[types.length - 1]).toBe("done");
   });
+
+  it("streams real LLM NDJSON chunks incrementally and falls back on upstream failure", async () => {
+    vi.stubEnv("DEEPSEEK_PROVIDER_MODE", "live");
+    vi.stubEnv("DEEPSEEK_API_KEY", "test-stream-key");
+    vi.stubEnv("DEEPSEEK_API_BASE_URL", "https://deepseek.test/v1");
+
+    const trip = CURATED_TRIP_PLANS[0];
+    const ndjson = [
+      JSON.stringify({
+        type: "item",
+        name: "栈桥海边咖啡馆",
+        category: "cafe",
+        lng: trip.destination.center[0] + 0.01,
+        lat: trip.destination.center[1] + 0.01,
+        startTime: "16:00",
+        durationMin: 60,
+        tags: ["海景", "咖啡"],
+        aiNote: "临海窗位适合看落日",
+        estimatedCostYuan: 42,
+      }),
+      JSON.stringify({
+        type: "meta",
+        mode: "append",
+        summary: "已流式添加栈桥海边咖啡馆。",
+      }),
+    ].join("\n");
+
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const enc = new TextEncoder();
+        const mid = Math.floor(ndjson.length / 2);
+        const chunks = [ndjson.slice(0, mid), ndjson.slice(mid)];
+        for (const content of chunks) {
+          controller.enqueue(
+            enc.encode(
+              `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`,
+            ),
+          );
+        }
+        controller.enqueue(enc.encode("data: [DONE]\n\n"));
+        controller.close();
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response(sseBody, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+
+    const liveRes = await streamCanvasPost(
+      new Request("http://localhost/api/canvas/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-test-enable-live-stream": "true",
+        },
+        body: JSON.stringify({
+          trip,
+          prompt: "加一家海边咖啡",
+          quickIntent: "food",
+          targetDayIndex: 1,
+        }),
+      }),
+    );
+    const liveEvents = (await liveRes.text())
+      .split("\n\n")
+      .map((block) => block.trim())
+      .filter((block) => block.startsWith("data: "))
+      .map((block) => JSON.parse(block.slice(6)) as CanvasStreamEvent);
+    expect(liveEvents.some((e) => e.type === "item" && e.item.name === "栈桥海边咖啡馆")).toBe(true);
+    const liveSummary = liveEvents.find((e) => e.type === "summary");
+    expect(liveSummary && liveSummary.type === "summary" ? liveSummary.providerMode : null).toBe("live");
+
+    // Upstream failure falls back gracefully to curated mode
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockRejectedValueOnce(new Error("upstream down")),
+    );
+    const fallbackRes = await streamCanvasPost(
+      new Request("http://localhost/api/canvas/stream", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-test-enable-live-stream": "true",
+        },
+        body: JSON.stringify({
+          trip,
+          prompt: "加一家海边咖啡",
+          quickIntent: "food",
+          targetDayIndex: 1,
+        }),
+      }),
+    );
+    const fallbackEvents = (await fallbackRes.text())
+      .split("\n\n")
+      .map((block) => block.trim())
+      .filter((block) => block.startsWith("data: "))
+      .map((block) => JSON.parse(block.slice(6)) as CanvasStreamEvent);
+    const fallbackSummary = fallbackEvents.find((e) => e.type === "summary");
+    expect(
+      fallbackSummary && fallbackSummary.type === "summary"
+        ? fallbackSummary.providerMode
+        : null,
+    ).toBe("curated");
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });

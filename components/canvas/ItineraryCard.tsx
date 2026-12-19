@@ -1,8 +1,10 @@
 "use client";
 
 import Image from "next/image";
-import React, { memo } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import {
+  IconArrowDown,
+  IconArrowUp,
   IconBed,
   IconCamera,
   IconClock,
@@ -10,6 +12,7 @@ import {
   IconGitBranch,
   IconGrip,
   IconMapPin,
+  IconMoreHorizontal,
   IconTrain,
   IconTrash,
   IconUtensils,
@@ -62,6 +65,28 @@ function ItineraryCardInner({
 }: ItineraryCardProps) {
   const isHovered = useTripCanvasStore((s) => s.hoveredItemId === item.id);
   const isSelected = useTripCanvasStore((s) => s.selectedItemId === item.id);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const nextDayTarget = dayIndex === totalDays ? 1 : dayIndex + 1;
 
   return (
     <article
@@ -90,7 +115,7 @@ function ItineraryCardInner({
     >
       <div
         className="itinerary-card-drag"
-        title="拖拽调整顺序或跨天移动"
+        title="拖拽调整顺序或换到另一天"
         aria-hidden="true"
       >
         <IconGrip size={15} />
@@ -111,18 +136,95 @@ function ItineraryCardInner({
       </div>
 
       <div className="itinerary-card-body">
-        <div className="itinerary-card-meta-row">
-          <span className="itinerary-card-time tabular-nums">
-            <IconClock size={12} />
-            {item.startTime ?? "弹性时间"} · {item.durationMin}m
-          </span>
-          <CategoryBadge category={item.category} />
-          {item.isBranch && (
-            <span className="card-branch-pill">
-              <IconGitBranch size={11} />
-              个人分支
+        <div className="itinerary-card-top-row">
+          <div className="itinerary-card-meta-row">
+            <span className="itinerary-card-time tabular-nums">
+              <IconClock size={12} />
+              {item.startTime ?? "弹性时间"} · {item.durationMin}m
             </span>
-          )}
+            <CategoryBadge category={item.category} />
+            {item.isBranch && (
+              <span className="card-branch-pill">
+                <IconGitBranch size={11} />
+                个人分支
+              </span>
+            )}
+          </div>
+
+          <div
+            ref={menuRef}
+            className="card-menu-anchor"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="card-menu-trigger"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={`${item.name} 更多操作`}
+              title="调整或移除"
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              <IconMoreHorizontal size={15} />
+            </button>
+
+            {menuOpen && (
+              <div className="card-overflow-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="card-overflow-item"
+                  disabled={index === 0}
+                  onClick={() => {
+                    onMoveStep(dayIndex, item.id, -1);
+                    setMenuOpen(false);
+                  }}
+                >
+                  <IconArrowUp size={13} />
+                  <span>上移一位</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="card-overflow-item"
+                  disabled={index === totalInDay - 1}
+                  onClick={() => {
+                    onMoveStep(dayIndex, item.id, 1);
+                    setMenuOpen(false);
+                  }}
+                >
+                  <IconArrowDown size={13} />
+                  <span>下移一位</span>
+                </button>
+                {totalDays > 1 && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="card-overflow-item"
+                    onClick={() => {
+                      onMoveToDay(dayIndex, item.id, nextDayTarget);
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <IconMapPin size={13} />
+                    <span>移至 Day {nextDayTarget}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="card-overflow-item danger"
+                  onClick={() => {
+                    onRemove(dayIndex, item.id);
+                    setMenuOpen(false);
+                  }}
+                >
+                  <IconTrash size={13} />
+                  <span>从行程移除</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <h3 className="itinerary-card-title">{item.name}</h3>
@@ -138,67 +240,14 @@ function ItineraryCardInner({
                 {tag}
               </span>
             ))}
-            {typeof item.estimatedCostYuan === "number" && (
-              <span className="card-cost-tag tabular-nums">
-                {item.estimatedCostYuan === 0
-                  ? "免费"
-                  : `¥${item.estimatedCostYuan}`}
-              </span>
-            )}
           </div>
-
-          <div
-            className="itinerary-card-controls"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="mini-ctrl-btn"
-              disabled={index === 0}
-              onClick={() => onMoveStep(dayIndex, item.id, -1)}
-              aria-label={`上移 ${item.name}`}
-              title="上移"
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              className="mini-ctrl-btn"
-              disabled={index === totalInDay - 1}
-              onClick={() => onMoveStep(dayIndex, item.id, 1)}
-              aria-label={`下移 ${item.name}`}
-              title="下移"
-            >
-              ↓
-            </button>
-            {totalDays > 1 && (
-              <button
-                type="button"
-                className="mini-ctrl-btn"
-                onClick={() =>
-                  onMoveToDay(
-                    dayIndex,
-                    item.id,
-                    dayIndex === totalDays ? 1 : dayIndex + 1,
-                  )
-                }
-                aria-label={`移动到 Day ${dayIndex === totalDays ? 1 : dayIndex + 1}`}
-                title={`移至 Day ${dayIndex === totalDays ? 1 : dayIndex + 1}`}
-              >
-                <IconMapPin size={12} />
-                D{dayIndex === totalDays ? 1 : dayIndex + 1}
-              </button>
-            )}
-            <button
-              type="button"
-              className="mini-ctrl-btn danger"
-              onClick={() => onRemove(dayIndex, item.id)}
-              aria-label={`移除 ${item.name}`}
-              title="移除节点"
-            >
-              <IconTrash size={12} />
-            </button>
-          </div>
+          {typeof item.estimatedCostYuan === "number" && (
+            <span className="card-cost-tag tabular-nums">
+              {item.estimatedCostYuan === 0
+                ? "免费"
+                : `¥${item.estimatedCostYuan}`}
+            </span>
+          )}
         </div>
       </div>
     </article>

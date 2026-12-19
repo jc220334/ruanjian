@@ -7,13 +7,16 @@ export type ItineraryCategory =
   | "cafe"
   | "transit";
 
-export type TransitMode = "walk" | "drive" | "metro";
+export type CoordSystem = "gcj02" | "bd09";
+
+export type TransitMode = "walk" | "drive" | "metro" | "ride";
 
 export interface ItineraryItem {
   id: string;
   name: string;
   category: ItineraryCategory;
   coordinates: [number, number]; // [lng, lat]
+  coordSystem?: CoordSystem;
   coverUrl: string;
   blurhash?: string;
   startTime?: string;
@@ -22,6 +25,10 @@ export interface ItineraryItem {
     mode: TransitMode;
     durationMin: number;
     distanceKm?: number;
+    polyline?: [number, number][]; // BD-09 [lng, lat][]
+    summary?: string;
+    routeSource?: "baidu" | "estimated";
+    baiduMode?: "driving" | "walking" | "riding" | "transit";
   };
   tags: string[];
   aiNote?: string;
@@ -47,6 +54,7 @@ export interface NearbyPoi {
   name: string;
   category: ItineraryCategory;
   coordinates: [number, number];
+  coordSystem?: CoordSystem;
   coverUrl: string;
   durationMin: number;
   tags: string[];
@@ -58,6 +66,13 @@ export interface NearbyPoi {
   address?: string;
 }
 
+export type TripThemeKey = "coastal" | "ancient" | "food" | "indoor";
+
+export interface RecommendedOrigin {
+  city: string;
+  travelHint: string;
+}
+
 export interface TripPlan {
   id: string;
   title: string;
@@ -65,10 +80,13 @@ export interface TripPlan {
   region?: string;
   coverUrl?: string;
   accentKey?: AccentKey;
+  themes?: TripThemeKey[];
+  recommendedOrigins?: RecommendedOrigin[];
   destination: {
     name: string;
     themeAccent: string;
     center: [number, number]; // [lng, lat]
+    coordSystem?: CoordSystem;
   };
   dateRange: { start: string; end: string };
   pace: "relaxed" | "balanced" | "packed";

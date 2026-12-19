@@ -340,6 +340,15 @@ export type PlanSummary = {
   risks: string[];
   unknowns: string[];
   visitOrder?: string[];
+  score?: {
+    hardViolationPenalty: number;
+    budgetFitScore: number;
+    preferenceFitScore: number;
+    minorityPenalty: number;
+    riskPenalty: number;
+    totalScore: number;
+  };
+  recommendationRank?: number;
 };
 
 export type TravelSegment = {
@@ -441,6 +450,26 @@ export type CostSettlementSummary = {
   transfers: SettlementTransfer[];
 };
 
+export type TripTaskItem = {
+  id: string;
+  title: string;
+  category?: "gear" | "booking" | "ticket" | "other";
+  ownerMemberId: string | null;
+  dueAt: string;
+  status: "todo" | "in_progress" | "done";
+  updatedAt: string;
+};
+
+export type PlanVersionWithSnapshot = {
+  id: string;
+  planId: string;
+  version: number;
+  status: string;
+  publishedByMemberId: string;
+  publishedAt: string;
+  snapshot?: FinalTripPlan;
+};
+
 export type CostLedgerResponse = {
   tripId: string;
   isDemo: boolean;
@@ -449,6 +478,7 @@ export type CostLedgerResponse = {
   memberBudgets: MemberBudgetView[];
   overBudgetMemberIds: string[];
   settlement?: CostSettlementSummary;
+  settledTransferKeys?: string[];
 };
 
 export type CreateCostInput = {

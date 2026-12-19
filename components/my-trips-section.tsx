@@ -6,9 +6,12 @@ import {
   IconArrowRight,
   IconCalendar,
   IconMapPin,
+  IconPlus,
   IconUsers,
 } from "@/components/ui-icons";
+import { loadAllLocalTripDrafts } from "@/lib/editorial-trips";
 import { dateTime, request } from "@/lib/web-client";
+import type { TripPlan } from "@/types/editorial-trip";
 import type { MyTripListItem, MyTripListResponse, TripStatus } from "@/types/trip";
 
 const STATUS_LABEL: Record<TripStatus, string> = {
@@ -20,98 +23,169 @@ const STATUS_LABEL: Record<TripStatus, string> = {
   completed: "已完成",
 };
 
-export function MyTripsSection() {
+export function MyTripsSection({ databaseMode = false }: { databaseMode?: boolean }) {
   const [trips, setTrips] = useState<MyTripListItem[]>([]);
+  const [localDrafts, setLocalDrafts] = useState<TripPlan[]>([]);
 
   useEffect(() => {
     let active = true;
-    request<MyTripListResponse>("/api/trips", "")
-      .then((res) => {
-        if (active && !res.isDemo && Array.isArray(res.trips)) {
-          setTrips(res.trips);
-        }
-      })
-      .catch(() => {
-        // 首页静默降级，不阻断游客首屏体验
-      });
+    const drafts = loadAllLocalTripDrafts();
+    const rafId = requestAnimationFrame(() => {
+      if (active) setLocalDrafts(drafts);
+    });
+
+    if (databaseMode) {
+      request<MyTripListResponse>("/api/trips", "")
+        .then((res) => {
+          if (active && !res.isDemo && Array.isArray(res.trips)) {
+            setTrips(res.trips);
+          }
+        })
+        .catch(() => {
+          // 首页静默降级，不阻断游客首屏体验
+        });
+    }
+
     return () => {
       active = false;
+      cancelAnimationFrame(rafId);
     };
-  }, []);
+  }, [databaseMode]);
 
-  if (!trips.length) {
-    return null;
-  }
+  const hasAny = trips.length > 0 || localDrafts.length > 0 || !databaseMode;
 
   return (
-    <section className="my-trips-section" aria-label="我参与的旅行">
+    <section id="my-trips" className="my-trips-section" aria-label="我的行程">
       <div className="my-trips-head">
         <div>
-          <h2>我参与的旅行</h2>
+          <h2>我的行程</h2>
           <p className="hint" style={{ padding: 0, margin: "0.25rem 0 0" }}>
-            多场旅行身份会自动分别保存，点击即可回到上次进度。
+            你新建的多人行程和刚编辑过的路线草稿都会保存在这里，随时回来接着改。
           </p>
         </div>
         <Link className="button" href="/trips/new">
-          + 再建一个旅行
+          <IconPlus size={14} />
+          <span>新建旅行</span>
         </Link>
       </div>
-      <div className="my-trips-grid">
-        {trips.map((trip) => (
-          <Link key={trip.tripId} href={trip.nextPage} className="trip-card">
-            <div className="trip-card-top">
-              <span className="pill">{STATUS_LABEL[trip.status] ?? trip.status}</span>
-              <span className="trip-card-role">
-                {trip.myMemberName} ·{" "}
-                {trip.myRole === "organizer" ? "发起人" : "成员"}
-              </span>
-            </div>
-            <h3>{trip.title}</h3>
-            <p className="trip-card-meta">
-              <IconMapPin size={14} />
-              <span>
-                {trip.origin}出发
-                {trip.destinationPreference
-                  ? ` → ${trip.destinationPreference}`
-                  : ""}
-              </span>
+
+      {!hasAny ? (
+        <div className="my-trips-empty">
+          <div>
+            <strong>还没有保存的行程</strong>
+            <p className="hint" style={{ margin: "0.25rem 0 0" }}>
+              点上方任意精选路线即可直接开始调整，或新建一趟多人同行计划。
             </p>
-            <p className="trip-card-meta">
-              <IconCalendar size={14} />
-              <span>
-                {dateTime(trip.startAt)} — {dateTime(trip.endAt)}
-              </span>
-            </p>
-            <div className="trip-card-foot">
-              <span className="trip-card-meta">
-                <IconUsers size={14} />
-                <span>
-                  {trip.memberCount} 人
-                  {trip.currentVersion > 0
-                    ? ` · v${trip.currentVersion}`
-                    : " · 未发布"}
+          </div>
+          <Link className="button primary" href="/trips/new">
+            开始新建旅行
+          </Link>
+        </div>
+      ) : (
+        <div className="my-trips-grid">
+          {trips.map((trip) => (
+            <Link key={trip.tripId} href={trip.nextPage} className="trip-card">
+              <div className="trip-card-top">
+                <span className="pill">{STATUS_LABEL[trip.status] ?? trip.status}</span>
+                <span className="trip-card-role">
+                  {trip.myMemberName} · {trip.myRole === "organizer" ? "发起人" : "同伴"}
                 </span>
-              </span>
-              <span className="trip-card-enter">
-                继续协作
-                <IconArrowRight size={14} />
-              </span>
-            </div>
-          </Link>
-        ))}
-      </div>
-      <div className="my-trips-canvas-links">
-        {trips.slice(0, 3).map((trip) => (
-          <Link
-            key={`canvas-${trip.tripId}`}
-            href={`/trip/${encodeURIComponent(trip.tripId)}`}
-            className="glass-pill-btn"
-          >
-            打开「{trip.title}」空间画布
-            <IconArrowRight size={13} />
-          </Link>
-        ))}
-      </div>
+              </div>
+              <h3>{trip.title}</h3>
+              <p className="trip-card-meta">
+                <IconMapPin size={14} />
+                <span>
+                  {trip.origin}出发
+                  {trip.destinationPreference ? ` → ${trip.destinationPreference}` : ""}
+                </span>
+              </p>
+              <p className="trip-card-meta">
+                <IconCalendar size={14} />
+                <span>
+                  {dateTime(trip.startAt)} — {dateTime(trip.endAt)}
+                </span>
+              </p>
+              <div className="trip-card-foot">
+                <span className="trip-card-meta">
+                  <IconUsers size={14} />
+                  <span>
+                    {trip.memberCount} 人
+                    {trip.currentVersion > 0 ? ` · v${trip.currentVersion}` : " · 筹备中"}
+                  </span>
+                </span>
+                <span className="trip-card-enter">
+                  继续规划
+                  <IconArrowRight size={14} />
+                </span>
+              </div>
+            </Link>
+          ))}
+
+          {localDrafts.map((draft) => (
+            <Link
+              key={`draft-${draft.id}`}
+              href={`/trip/${encodeURIComponent(draft.id)}`}
+              className="trip-card"
+            >
+              <div className="trip-card-top">
+                <span className="pill">本地草稿</span>
+                <span className="trip-card-role">{draft.destination.name}</span>
+              </div>
+              <h3>{draft.title}</h3>
+              <p className="trip-card-meta">
+                <IconMapPin size={14} />
+                <span>
+                  {draft.days.length} 天 ·{" "}
+                  {draft.days.reduce((sum, d) => sum + d.items.length, 0)} 个地点
+                </span>
+              </p>
+              <p className="trip-card-meta">
+                <IconCalendar size={14} />
+                <span>
+                  {draft.dateRange.start} — {draft.dateRange.end}
+                </span>
+              </p>
+              <div className="trip-card-foot">
+                <span className="trip-card-meta">
+                  {draft.estimatedBudgetYuan ? `约 ¥${draft.estimatedBudgetYuan}/人` : "随时可改"}
+                </span>
+                <span className="trip-card-enter">
+                  打开行程
+                  <IconArrowRight size={14} />
+                </span>
+              </div>
+            </Link>
+          ))}
+
+          {!databaseMode && (
+            <Link href="/trip/demo-five-person" className="trip-card">
+              <div className="trip-card-top">
+                <span className="pill">示例行程</span>
+                <span className="trip-card-role">5 人协作 · 青岛</span>
+              </div>
+              <h3>五人青岛周末两日行</h3>
+              <p className="trip-card-meta">
+                <IconMapPin size={14} />
+                <span>北京出发 → 青岛 · 含早晚班分轨返程</span>
+              </p>
+              <p className="trip-card-meta">
+                <IconCalendar size={14} />
+                <span>周六 14:35 — 周日 21:20</span>
+              </p>
+              <div className="trip-card-foot">
+                <span className="trip-card-meta">
+                  <IconUsers size={14} />
+                  <span>5 位同伴</span>
+                </span>
+                <span className="trip-card-enter">
+                  打开查看
+                  <IconArrowRight size={14} />
+                </span>
+              </div>
+            </Link>
+          )}
+        </div>
+      )}
     </section>
   );
 }

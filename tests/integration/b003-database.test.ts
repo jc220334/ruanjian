@@ -28,7 +28,11 @@ import {
   getDatabaseWorkspace,
   getInvitePreview,
 } from "@/lib/db-services/trip-service";
-import { getLiveSyncSnapshot } from "@/lib/services/live-sync-service";
+import {
+  getActiveLiveSyncSubscriberCount,
+  getLiveSyncSnapshot,
+  notifyTripLiveSync,
+} from "@/lib/services/live-sync-service";
 import type {
   FinalTripPlan,
   PlanSummary,
@@ -490,5 +494,55 @@ describe("B-003 database workflow", () => {
     );
     abort.abort();
     await reader!.cancel();
+  });
+
+  it("shares a single live-sync hub across subscribers and pushes immediately on notifyTripLiveSync", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    const created = await createTripFixture();
+    const abortA = new AbortController();
+    const abortB = new AbortController();
+    const resA = await liveEventsRoute(
+      requestWithToken(
+        `http://localhost/api/trips/${created.tripId}/events`,
+        created.sessionToken,
+        { signal: abortA.signal },
+      ),
+      { params: Promise.resolve({ tripId: created.tripId }) },
+    );
+    const resB = await liveEventsRoute(
+      requestWithToken(
+        `http://localhost/api/trips/${created.tripId}/events`,
+        created.sessionToken,
+        { signal: abortB.signal },
+      ),
+      { params: Promise.resolve({ tripId: created.tripId }) },
+    );
+    const readerA = resA.body!.getReader();
+    const readerB = resB.body!.getReader();
+    const decoder = new TextDecoder();
+
+    // Drain initial snapshots
+    await readerA.read();
+    await readerB.read();
+    expect(getActiveLiveSyncSubscriberCount(created.tripId)).toBe(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await prisma.trip.update({
+      where: { id: created.tripId },
+      data: { status: "collecting" },
+    });
+    const startedAt = Date.now();
+    notifyTripLiveSync(created.tripId);
+
+    const [nextA, nextB] = await Promise.all([readerA.read(), readerB.read()]);
+    const elapsedMs = Date.now() - startedAt;
+    expect(elapsedMs).toBeLessThan(1000);
+    expect(decoder.decode(nextA.value)).toContain("event: shared-state");
+    expect(decoder.decode(nextB.value)).toContain("event: shared-state");
+
+    abortA.abort();
+    abortB.abort();
+    await Promise.all([readerA.cancel(), readerB.cancel()]);
+    expect(getActiveLiveSyncSubscriberCount(created.tripId)).toBe(0);
   });
 });

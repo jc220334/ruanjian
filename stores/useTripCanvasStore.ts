@@ -3,8 +3,9 @@
 import { useSyncExternalStore } from "react";
 import type { DetourAnalysis } from "@/lib/geo-utils";
 
-export type MapLayerMode = "editorial" | "tiles" | "minimal";
+export type MapLayerMode = "baidu" | "editorial" | "tiles" | "minimal";
 export type DrawerSnapPoint = 15 | 50 | 90;
+const HAS_BAIDU_MAP_AK = Boolean(process.env.NEXT_PUBLIC_BAIDU_MAP_AK?.trim());
 
 export interface FlyToRequest {
   coords: [number, number];
@@ -51,7 +52,7 @@ const initialState: TripCanvasState = {
   isGenerating: false,
   generatingDayIndex: null,
   generatingSkeletonCount: 0,
-  mapLayer: "editorial",
+  mapLayer: HAS_BAIDU_MAP_AK ? "baidu" : "editorial",
   mapPitch3D: false,
   mapDegraded: false,
   flyToRequest: null,

@@ -12,6 +12,7 @@ import type {
   MemberSummary,
   PlanSummary,
   PlanVoteItem,
+  TripTaskItem,
   TripWorkspace,
 } from "@/types/trip";
 
@@ -23,6 +24,8 @@ export type MockTripState = {
   planVotes: Record<string, PlanVoteItem[]>;
   costItems: CostItem[];
   memberBudgets: Record<string, number | null>;
+  tasks: TripTaskItem[];
+  settledTransferKeys: string[];
   materialApplication: {
     idempotencyKeys: string[];
     lastUpdatedAt: string | null;
@@ -47,6 +50,16 @@ function createInitialState(): MockTripState {
         member.maxBudgetCents ?? null,
       ]),
     ),
+    tasks: demoFinalPlans["plan-experience"].tasks.map((task) => ({
+      id: task.id,
+      title: task.title,
+      category: "other" as const,
+      ownerMemberId: task.ownerMemberId,
+      dueAt: task.dueAt,
+      status: task.status === "canceled" ? "done" : task.status,
+      updatedAt: new Date().toISOString(),
+    })),
+    settledTransferKeys: [],
     materialApplication: {
       idempotencyKeys: [],
       lastUpdatedAt: null,

@@ -17,6 +17,7 @@ import { prisma } from "@/lib/db";
 import { generateLiveChangeProposal } from "@/lib/ai/live-change-generation";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
+import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import type {
   AppNotification,
   ChangeRecordView,
@@ -645,6 +646,7 @@ export async function createChange(
 
     return created;
   });
+  notifyTripLiveSync(tripId);
 
   return toChangeView(record);
 }
@@ -759,6 +761,7 @@ export async function confirmChange(
       selectedOptionId: confirmedOption?.id ?? null,
     },
   });
+  notifyTripLiveSync(tripId);
 
   return toChangeView(await loadChange(changeId, tripId));
 }
@@ -1058,6 +1061,7 @@ export async function publishChange(params: {
       newVersion,
     };
   });
+  notifyTripLiveSync(params.tripId);
 
   return {
     change: toChangeView(await loadChange(params.changeId, params.tripId)),
@@ -1110,6 +1114,7 @@ export async function markNotificationRead(
   if (result.count === 0) {
     throw new MockServiceError(404, "NOTIFICATION_NOT_FOUND", "找不到该通知");
   }
+  notifyTripLiveSync(tripId);
   const row = await prisma.notification.findUnique({
     where: { id: notificationId },
   });

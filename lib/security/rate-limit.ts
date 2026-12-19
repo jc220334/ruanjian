@@ -1,3 +1,5 @@
+import { prisma } from "@/lib/db";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
 
 type Bucket = {
@@ -138,4 +140,138 @@ export function consumeRecoveryAttemptQuota(
 
 export function resetRecoveryRateLimitForTests(): void {
   globalRecoveryLimit.__weekendRecoveryRateLimit = new Map();
+}
+
+async function consumePersistentCounter(params: {
+  scopeKey: string;
+  dayKey: string;
+  limit: number;
+  errorCode: "AI_RATE_LIMITED" | "AI_DAILY_QUOTA_EXHAUSTED" | "RATE_LIMITED";
+  errorMessage: string;
+}): Promise<void> {
+  const rows = await prisma.$queryRaw<Array<{ count: number }>>`
+    INSERT INTO "MapQuotaCounter" (
+      "id",
+      "scopeKey",
+      "dayKey",
+      "count",
+      "updatedAt"
+    )
+    VALUES (
+      ${crypto.randomUUID()},
+      ${params.scopeKey},
+      ${params.dayKey},
+      1,
+      CURRENT_TIMESTAMP
+    )
+    ON CONFLICT("scopeKey", "dayKey")
+    DO UPDATE SET
+      "count" = "MapQuotaCounter"."count" + 1,
+      "updatedAt" = CURRENT_TIMESTAMP
+    WHERE "MapQuotaCounter"."count" < ${params.limit}
+    RETURNING "count"
+  `;
+  if (rows.length === 0) {
+    throw new MockServiceError(429, params.errorCode, params.errorMessage);
+  }
+}
+
+export async function consumeAiQuotaPersistent(params: {
+  tripId: string;
+  memberId: string;
+  now?: Date;
+}): Promise<void> {
+  if (!isDatabaseMode()) {
+    consumeAiQuota(params);
+    return;
+  }
+
+  const now = params.now ?? new Date();
+  const minuteWindow = Math.floor(now.getTime() / 60_000);
+  const currentDayKey = dayKey(now);
+  const minuteLimit = positiveInteger("AI_RATE_LIMIT_PER_MINUTE", 10);
+  const dailyLimit = positiveInteger("AI_DAILY_QUOTA", 100);
+  const actor = `${params.tripId}:${params.memberId}`;
+
+  await prisma.$transaction(async (tx) => {
+    const minuteRows = await tx.$queryRaw<Array<{ count: number }>>`
+      INSERT INTO "MapQuotaCounter" (
+        "id",
+        "scopeKey",
+        "dayKey",
+        "count",
+        "updatedAt"
+      )
+      VALUES (
+        ${crypto.randomUUID()},
+        ${`ai-min:${actor}`},
+        ${`${currentDayKey}:m:${minuteWindow}`},
+        1,
+        CURRENT_TIMESTAMP
+      )
+      ON CONFLICT("scopeKey", "dayKey")
+      DO UPDATE SET
+        "count" = "MapQuotaCounter"."count" + 1,
+        "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "MapQuotaCounter"."count" < ${minuteLimit}
+      RETURNING "count"
+    `;
+    if (minuteRows.length === 0) {
+      throw new MockServiceError(
+        429,
+        "AI_RATE_LIMITED",
+        "AI请求过于频繁，请稍后再试",
+      );
+    }
+
+    const dailyRows = await tx.$queryRaw<Array<{ count: number }>>`
+      INSERT INTO "MapQuotaCounter" (
+        "id",
+        "scopeKey",
+        "dayKey",
+        "count",
+        "updatedAt"
+      )
+      VALUES (
+        ${crypto.randomUUID()},
+        ${`ai-day:${actor}`},
+        ${currentDayKey},
+        1,
+        CURRENT_TIMESTAMP
+      )
+      ON CONFLICT("scopeKey", "dayKey")
+      DO UPDATE SET
+        "count" = "MapQuotaCounter"."count" + 1,
+        "updatedAt" = CURRENT_TIMESTAMP
+      WHERE "MapQuotaCounter"."count" < ${dailyLimit}
+      RETURNING "count"
+    `;
+    if (dailyRows.length === 0) {
+      throw new MockServiceError(
+        429,
+        "AI_DAILY_QUOTA_EXHAUSTED",
+        "今日AI使用额度已用完，请明天再试",
+      );
+    }
+  });
+}
+
+export async function consumeRecoveryAttemptQuotaPersistent(
+  tripId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  if (!isDatabaseMode()) {
+    consumeRecoveryAttemptQuota(tripId, now);
+    return;
+  }
+
+  const minuteWindow = Math.floor(now.getTime() / 60_000);
+  const currentDayKey = dayKey(now);
+  await consumePersistentCounter({
+    scopeKey: `recovery-min:${tripId}`,
+    dayKey: `${currentDayKey}:m:${minuteWindow}`,
+    limit: 10,
+    errorCode: "RATE_LIMITED",
+    errorMessage: "恢复码尝试过于频繁，请稍后再试",
+  });
 }

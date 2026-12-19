@@ -1,0 +1,642 @@
+"use client";
+
+import Link from "next/link";
+import type { FormEvent } from "react";
+import {
+  PostcardHeroBanner,
+  ProgressRingPill,
+} from "@/components/journal/TravelWidgets";
+import {
+  IconCheck,
+  IconShield,
+  IconSparkles,
+  IconWallet,
+} from "@/components/ui-icons";
+import { dateTime, money } from "@/lib/web-client";
+import type {
+  ConstraintHardness,
+  MemberSession,
+  MemberSignal,
+  TripWorkspaceV04,
+} from "@/types/trip";
+
+const SIGNAL_STATUS_LABELS: Record<MemberSignal["status"], string> = {
+  pending: "待本人确认",
+  confirmed: "已确认",
+  rejected: "已否定",
+};
+
+export function TripCollaborateView({
+  root,
+  workspace,
+  member,
+  organizer,
+  busy,
+  myBudgetCents,
+  budgetDraft,
+  onBudgetDraftChange,
+  onUpdateOwnBudget,
+  newConstraint,
+  onNewConstraintChange,
+  newConstraintHardness,
+  onNewConstraintHardnessChange,
+  onAddOwnConstraint,
+  pendingOwnSignals,
+  pendingOwnConflicts,
+  onConfirmAllPendingSignals,
+  onConfirmConflict,
+  onUpdateSignal,
+  editing,
+  draft,
+  editingHardness,
+  onStartEditSignal,
+  onCancelEditSignal,
+  onDraftChange,
+  onEditingHardnessChange,
+  memberActionConfirm,
+  onSetMemberActionConfirm,
+  onExecuteMemberAction,
+  name,
+  names,
+}: {
+  root: string;
+  workspace: TripWorkspaceV04;
+  member: MemberSession;
+  organizer: boolean;
+  busy: boolean;
+  myBudgetCents: number | null | undefined;
+  budgetDraft: string;
+  onBudgetDraftChange: (v: string) => void;
+  onUpdateOwnBudget: (e: FormEvent<HTMLFormElement>) => Promise<void>;
+  newConstraint: string;
+  onNewConstraintChange: (v: string) => void;
+  newConstraintHardness: ConstraintHardness;
+  onNewConstraintHardnessChange: (v: ConstraintHardness) => void;
+  onAddOwnConstraint: (e: FormEvent<HTMLFormElement>) => Promise<void>;
+  pendingOwnSignals: MemberSignal[];
+  pendingOwnConflicts: TripWorkspaceV04["consensus"]["conflicts"];
+  onConfirmAllPendingSignals: (signals: MemberSignal[]) => Promise<void>;
+  onConfirmConflict: (conflictId: string, decision: "accept" | "decline") => Promise<void>;
+  onUpdateSignal: (signal: MemberSignal, action: "confirm" | "edit" | "reject") => Promise<void>;
+  editing: MemberSignal | null;
+  draft: string;
+  editingHardness: ConstraintHardness;
+  onStartEditSignal: (signal: MemberSignal) => void;
+  onCancelEditSignal: () => void;
+  onDraftChange: (v: string) => void;
+  onEditingHardnessChange: (h: ConstraintHardness) => void;
+  memberActionConfirm: {
+    type: "remove" | "transfer" | "leave";
+    memberId: string;
+    memberName: string;
+  } | null;
+  onSetMemberActionConfirm: (
+    next: {
+      type: "remove" | "transfer" | "leave";
+      memberId: string;
+      memberName: string;
+    } | null,
+  ) => void;
+  onExecuteMemberAction: () => Promise<void>;
+  name: (id: string | null) => string;
+  names: (ids: string[]) => string;
+}) {
+  return (
+    <div className="bento-grid-12">
+      <div className="span-12">
+        <PostcardHeroBanner
+          statusBadge={
+            workspace.sharedState.currentVersion
+              ? `第 ${workspace.sharedState.currentVersion} 版已定稿 · 可继续调整`
+              : "收集中 · 大家一起定"
+          }
+          title={workspace.trip.title}
+          subtitle={`${workspace.trip.origin}出发 · 每位同伴都可以补充自己的时间底线和偏好。`}
+          destinationName={workspace.trip.destinationPreference ?? "青岛"}
+          stampTitle="TEAM"
+          stampSubtitle={`${workspace.members.length}人同行`}
+          members={workspace.members}
+          currentMemberId={member.memberId}
+          weatherText={`${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`}
+          actions={
+            <>
+              <Link className="button" href={`${root}/map`}>
+                地点与天气
+              </Link>
+              <Link className="button" href={`${root}/materials`}>
+                导入群聊与截图
+              </Link>
+              <Link className="button primary" href={`${root}/plans`}>
+                比较三套方案
+              </Link>
+            </>
+          }
+        />
+
+        <div className="progress-rings-row">
+          <ProgressRingPill
+            percent={Math.min(
+              100,
+              Math.round(
+                (workspace.members.length /
+                  Math.max(1, workspace.trip.expectedMemberCount)) *
+                  100,
+              ),
+            )}
+            title={`${workspace.members.length}/${workspace.trip.expectedMemberCount} 位同伴已加入`}
+            subtitle="每人预算和偏好分开保存"
+          />
+          <ProgressRingPill
+            percent={
+              workspace.sharedState.unresolvedBlockingConflictIds.length === 0
+                ? 100
+                : 45
+            }
+            title={
+              workspace.sharedState.unresolvedBlockingConflictIds.length === 0
+                ? "大家的底线暂无冲突"
+                : `${workspace.sharedState.unresolvedBlockingConflictIds.length} 项时间/预算冲突待协商`
+            }
+            subtitle="确认后就能发布行程"
+            tone={
+              workspace.sharedState.unresolvedBlockingConflictIds.length === 0
+                ? "accent"
+                : "branch"
+            }
+          />
+        </div>
+      </div>
+
+      {(pendingOwnSignals.length > 0 || pendingOwnConflicts.length > 0) && (
+        <section className="panel span-12 quick-confirm-card">
+          <div className="section-title">
+            <h2 className="inline-icon-heading">
+              <IconSparkles size={18} />
+              需要你确认的事项
+            </h2>
+            {pendingOwnSignals.length > 0 && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                onClick={() => void onConfirmAllPendingSignals(pendingOwnSignals)}
+              >
+                全部确认（{pendingOwnSignals.length} 条）
+              </button>
+            )}
+          </div>
+          <p className="hint" style={{ padding: 0 }}>
+            以下内容涉及你的时间或预算要求，核对没问题点「全部确认」即可纳入排程。
+          </p>
+          {pendingOwnSignals.map((s) => (
+            <article className="signal" key={`quick-${s.id}`}>
+              <div className="section-title">
+                <strong>{s.content}</strong>
+                <span className="pill">
+                  {s.hardness === "hard"
+                    ? "硬约束"
+                    : s.hardness === "soft"
+                      ? "偏好"
+                      : "待澄清"}
+                </span>
+              </div>
+              <p className="hint" style={{ padding: 0 }}>
+                来源：{s.source.quote ?? s.source.label}
+              </p>
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onUpdateSignal(s, "confirm")}
+                >
+                  确认
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onStartEditSignal(s)}
+                >
+                  修改
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onUpdateSignal(s, "reject")}
+                >
+                  这条不对
+                </button>
+              </div>
+            </article>
+          ))}
+          {pendingOwnConflicts.map((c) => (
+            <article
+              className={`conflict ${c.severity}`}
+              key={`quick-conflict-${c.id}`}
+            >
+              <div className="section-title">
+                <strong>待协调冲突：{c.title}</strong>
+                <span className="pill">{c.resolutionStatus}</span>
+              </div>
+              <p>{c.description}</p>
+              <div className="actions">
+                {(["accept", "decline"] as const).map((decision) => (
+                  <button
+                    key={decision}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onConfirmConflict(c.id, decision)}
+                  >
+                    {decision === "accept" ? "我接受这个安排" : "我暂不接受"}
+                  </button>
+                ))}
+              </div>
+            </article>
+          ))}
+          {myBudgetCents === null && (
+            <form
+              className="actions"
+              style={{ alignItems: "flex-end", flexWrap: "wrap" }}
+              onSubmit={(event) => void onUpdateOwnBudget(event)}
+            >
+              <label style={{ flex: "1 1 220px" }}>
+                顺便设置个人预算上限（元，选填，仅自己可见）
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="例如：500"
+                  value={budgetDraft}
+                  disabled={busy}
+                  onChange={(event) => onBudgetDraftChange(event.target.value)}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={busy || !budgetDraft.trim()}
+              >
+                保存我的预算
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+
+      <section className="panel span-5">
+        <div className="section-title">
+          <h2 className="inline-icon-heading">
+            <IconCheck size={18} />
+            大家的共识
+          </h2>
+          <span>{workspace.members.length} 位同行伙伴</span>
+        </div>
+        <div className="avatars" style={{ marginBottom: "1rem" }}>
+          {workspace.members.map((m) => (
+            <span
+              key={m.id}
+              title={m.name}
+              className={m.id === member.memberId ? "avatar current" : "avatar"}
+            >
+              {m.name.slice(-1)}
+            </span>
+          ))}
+        </div>
+        <details style={{ marginBottom: "1rem" }}>
+          <summary>同伴管理（{workspace.members.length} 人）</summary>
+          {workspace.members.map((m) => (
+            <div className="member-manage-row" key={m.id}>
+              <span>
+                <strong>{m.name}</strong> ·{" "}
+                {m.role === "organizer" ? "发起人" : "同伴"}
+                {m.id === member.memberId ? "（我）" : ""}
+              </span>
+              <div className="actions" style={{ marginTop: 0 }}>
+                {organizer && m.id !== member.memberId && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        onSetMemberActionConfirm({
+                          type: "transfer",
+                          memberId: m.id,
+                          memberName: m.name,
+                        })
+                      }
+                    >
+                      设为发起人
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        onSetMemberActionConfirm({
+                          type: "remove",
+                          memberId: m.id,
+                          memberName: m.name,
+                        })
+                      }
+                    >
+                      移除
+                    </button>
+                  </>
+                )}
+                {!organizer && m.id === member.memberId && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      onSetMemberActionConfirm({
+                        type: "leave",
+                        memberId: m.id,
+                        memberName: m.name,
+                      })
+                    }
+                  >
+                    退出本次旅行
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+          {memberActionConfirm && (
+            <div className="feedback" style={{ marginTop: "0.75rem" }}>
+              <p style={{ margin: 0 }}>
+                {memberActionConfirm.type === "transfer"
+                  ? `确认把发起人权限转给「${memberActionConfirm.memberName}」？`
+                  : memberActionConfirm.type === "remove"
+                    ? `确认移除「${memberActionConfirm.memberName}」？已有记账记录时无法直接移除。`
+                    : "确认退出本次旅行？退出后需要新邀请或恢复码才能再进入。"}
+              </p>
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onSetMemberActionConfirm(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => void onExecuteMemberAction()}
+                >
+                  确认
+                </button>
+              </div>
+            </div>
+          )}
+        </details>
+
+        {workspace.consensus.agreed.length ? (
+          <ul className="check-list">
+            {workspace.consensus.agreed.map((v) => (
+              <li key={v}>{v}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">还没有达成一致的条目。</p>
+        )}
+
+        <h3>待沟通确认</h3>
+        {workspace.consensus.unknowns.length ? (
+          workspace.consensus.unknowns.map((v) => <p key={v.id}>{v.question}</p>)
+        ) : (
+          <p className="muted">暂无待沟通事项。</p>
+        )}
+        <div className="actions">
+          <Link className="button" href={`${root}/map`}>
+            去地图选景点
+          </Link>
+          <Link className="button" href={`${root}/materials`}>
+            导入群聊记录
+          </Link>
+        </div>
+      </section>
+
+      <section className="panel span-7">
+        <div className="section-title">
+          <h2 className="inline-icon-heading">
+            <IconShield size={18} />
+            需要协调的冲突
+          </h2>
+          <span>{workspace.consensus.conflicts.length} 项</span>
+        </div>
+        {!workspace.consensus.conflicts.length && (
+          <p className="muted">大家的时间与偏好暂未发生冲突。</p>
+        )}
+        {workspace.consensus.conflicts.map((c) => (
+          <article className={`conflict ${c.severity}`} key={c.id}>
+            <div className="section-title">
+              <h3>{c.title}</h3>
+              <span className="pill">{c.resolutionStatus}</span>
+            </div>
+            <p>{c.description}</p>
+            <p className="muted">
+              已接受：{names(c.confirmedByMemberIds) || "暂无"}；暂不接受：
+              {names(c.declinedByMemberIds) || "暂无"}
+            </p>
+            {c.memberIds.includes(member.memberId) && (
+              <div className="actions">
+                {(["accept", "decline"] as const).map((decision) => (
+                  <button
+                    key={decision}
+                    disabled={busy}
+                    onClick={() => void onConfirmConflict(c.id, decision)}
+                  >
+                    {decision === "accept" ? "我接受这个安排" : "我暂不接受"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </article>
+        ))}
+      </section>
+
+      <section className="panel span-7">
+        <h2>补充我的要求</h2>
+        <p className="hint">
+          可以把自己的返程时间限制、住宿偏好或想去的地方记在这里，系统会自动纳入方案计算。
+        </p>
+        <form onSubmit={(event) => void onAddOwnConstraint(event)}>
+          <label>
+            我的要求
+            <textarea
+              value={newConstraint}
+              disabled={busy}
+              maxLength={1000}
+              required
+              placeholder="例如：周日晚八点前必须回到北京、不想太早起床"
+              onChange={(event) => onNewConstraintChange(event.target.value)}
+            />
+          </label>
+          <label className="field-spacer">
+            重要程度
+            <select
+              value={newConstraintHardness}
+              disabled={busy}
+              onChange={(event) =>
+                onNewConstraintHardnessChange(
+                  event.target.value as ConstraintHardness,
+                )
+              }
+            >
+              <option value="hard">必须满足（硬底线）</option>
+              <option value="soft">尽量满足（偏好）</option>
+              <option value="unknown">待商量</option>
+            </select>
+          </label>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={busy || !newConstraint.trim()}
+            >
+              {busy ? "正在保存…" : "添加我的要求"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="panel span-5">
+        <h2 className="inline-icon-heading">
+          <IconWallet size={18} />
+          我的预算上限
+        </h2>
+        <p className="hint">
+          只有你自己能看到和修改具体金额，其他同伴只能看到是否在预算范围内。
+          {myBudgetCents === undefined
+            ? ""
+            : myBudgetCents === null
+              ? " 当前：未设置上限"
+              : ` 当前：${money(myBudgetCents)}`}
+        </p>
+        <form onSubmit={(event) => void onUpdateOwnBudget(event)}>
+          <label>
+            预算上限（元，留空表示不设上限）
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={budgetDraft}
+              disabled={busy}
+              onChange={(event) => onBudgetDraftChange(event.target.value)}
+            />
+          </label>
+          <div className="actions">
+            <button className="primary" disabled={busy}>
+              {busy ? "正在保存…" : "保存我的预算"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="panel span-12">
+        <div className="section-title">
+          <h2 className="inline-icon-heading">
+            <IconSparkles size={18} />
+            大家的需求记录
+          </h2>
+          <span>{workspace.signals.length} 条</span>
+        </div>
+        {!workspace.signals.length && (
+          <p>还没有人提交具体需求，可以从上方补充或导入群聊记录。</p>
+        )}
+        <div className="signal-grid">
+          {workspace.signals.map((s) => (
+            <article className="signal" key={s.id}>
+              <div className="section-title">
+                <strong>{name(s.memberId)}</strong>
+                <span className="pill">
+                  {s.hardness === "hard"
+                    ? "必须满足"
+                    : s.hardness === "soft"
+                      ? "偏好"
+                      : "待商量"}{" "}
+                  · {SIGNAL_STATUS_LABELS[s.status] ?? s.status}
+                </span>
+              </div>
+              <p>{s.content}</p>
+              <details>
+                <summary>查看原文出处</summary>
+                <blockquote>{s.source.quote ?? s.source.label}</blockquote>
+              </details>
+              {s.memberId === member.memberId ? (
+                <div className="actions">
+                  <button
+                    disabled={busy}
+                    onClick={() => void onUpdateSignal(s, "confirm")}
+                  >
+                    确认
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => onStartEditSignal(s)}
+                  >
+                    修改
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => void onUpdateSignal(s, "reject")}
+                  >
+                    这条不对
+                  </button>
+                </div>
+              ) : (
+                <p className="hint">这条要求属于 {name(s.memberId)}，只能由本人修改。</p>
+              )}
+              {editing?.id === s.id && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void onUpdateSignal(s, "edit");
+                  }}
+                >
+                  <label>
+                    修改内容
+                    <textarea
+                      value={draft}
+                      onChange={(e) => onDraftChange(e.target.value)}
+                      required
+                      maxLength={1000}
+                    />
+                  </label>
+                  <label className="field-spacer">
+                    重要程度
+                    <select
+                      value={editingHardness}
+                      disabled={busy}
+                      onChange={(event) =>
+                        onEditingHardnessChange(
+                          event.target.value as ConstraintHardness,
+                        )
+                      }
+                    >
+                      <option value="hard">必须满足</option>
+                      <option value="soft">偏好</option>
+                      <option value="unknown">待商量</option>
+                    </select>
+                  </label>
+                  <div className="actions">
+                    <button
+                      className="primary"
+                      disabled={busy || !draft.trim()}
+                    >
+                      保存修改
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={onCancelEditSignal}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </form>
+              )}
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -4,10 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
-import { BrandMark } from "@/components/brand-mark";
 import { MyTripsSection } from "@/components/my-trips-section";
-import { useTheme } from "@/components/theme-provider";
-import { AccentSwatches, ThemeToggle } from "@/components/ui/ThemeControls";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import {
   IconArrowRight,
   IconClock,
@@ -16,7 +15,6 @@ import {
   IconGitBranch,
   IconMap,
   IconMapPin,
-  IconPlus,
   IconSearch,
   IconShare,
   IconShield,
@@ -28,23 +26,83 @@ import {
   inferCityProfile,
   saveLocalTripDraft,
 } from "@/lib/editorial-trips";
-import { ACCENT_PALETTES, resolveDestinationAccent, type AccentKey } from "@/lib/theme-accents";
-import type { TripPlan } from "@/types/editorial-trip";
+import { ACCENT_PALETTES, resolveDestinationAccent } from "@/lib/theme-accents";
+import type { TripPlan, TripThemeKey } from "@/types/editorial-trip";
+
+type DaysFilter = "all" | "2" | "3";
+type BudgetFilter = "all" | "low" | "mid" | "high";
+
+const THEME_OPTIONS: Array<{ key: TripThemeKey | "all"; label: string }> = [
+  { key: "all", label: "全部" },
+  { key: "coastal", label: "看海" },
+  { key: "ancient", label: "古城" },
+  { key: "food", label: "美食" },
+  { key: "indoor", label: "避雨" },
+];
+
+const DAYS_OPTIONS: Array<{ key: DaysFilter; label: string }> = [
+  { key: "all", label: "不限天数" },
+  { key: "2", label: "2 天周末" },
+  { key: "3", label: "3 天小长假" },
+];
+
+const BUDGET_OPTIONS: Array<{ key: BudgetFilter; label: string }> = [
+  { key: "all", label: "不限预算" },
+  { key: "low", label: "¥700 以内" },
+  { key: "mid", label: "¥700–850" },
+  { key: "high", label: "¥850 以上" },
+];
+
+const ORIGIN_OPTIONS = [
+  "all",
+  "北京",
+  "上海",
+  "广州·深圳",
+  "成都·重庆",
+  "武汉·郑州",
+];
 
 export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
   const router = useRouter();
-  const { setAccent } = useTheme();
   const [query, setQuery] = useState("");
-  const [filterAccent, setFilterAccent] = useState<AccentKey | "all">("all");
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [themeFilter, setThemeFilter] = useState<TripThemeKey | "all">("all");
+  const [daysFilter, setDaysFilter] = useState<DaysFilter>("all");
+  const [budgetFilter, setBudgetFilter] = useState<BudgetFilter>("all");
+  const [originFilter, setOriginFilter] = useState<string>("all");
+
+  const hasActiveFilters =
+    Boolean(query.trim()) ||
+    themeFilter !== "all" ||
+    daysFilter !== "all" ||
+    budgetFilter !== "all" ||
+    originFilter !== "all";
 
   const filteredTrips = useMemo(() => {
     const q = query.trim().toLowerCase();
     return CURATED_TRIP_PLANS.filter((item) => {
-      const matchesAccent =
-        filterAccent === "all" || item.accentKey === filterAccent;
-      const matchesQuery =
-        !q ||
+      if (themeFilter !== "all" && !(item.themes ?? []).includes(themeFilter)) {
+        return false;
+      }
+      if (daysFilter === "2" && item.days.length !== 2) {
+        return false;
+      }
+      if (daysFilter === "3" && item.days.length < 3) {
+        return false;
+      }
+      const budget = item.estimatedBudgetYuan ?? 700;
+      if (budgetFilter === "low" && budget > 700) return false;
+      if (budgetFilter === "mid" && (budget < 700 || budget > 850)) return false;
+      if (budgetFilter === "high" && budget <= 850) return false;
+
+      if (
+        originFilter !== "all" &&
+        !(item.recommendedOrigins ?? []).some((o) => o.city === originFilter)
+      ) {
+        return false;
+      }
+
+      if (!q) return true;
+      return (
         item.title.toLowerCase().includes(q) ||
         item.destination.name.toLowerCase().includes(q) ||
         (item.region ?? "").toLowerCase().includes(q) ||
@@ -55,10 +113,18 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
               spot.name.toLowerCase().includes(q) ||
               spot.tags.some((t) => t.toLowerCase().includes(q)),
           ),
-        );
-      return matchesAccent && matchesQuery;
+        )
+      );
     });
-  }, [query, filterAccent]);
+  }, [query, themeFilter, daysFilter, budgetFilter, originFilter]);
+
+  const resetFilters = () => {
+    setQuery("");
+    setThemeFilter("all");
+    setDaysFilter("all");
+    setBudgetFilter("all");
+    setOriginFilter("all");
+  };
 
   const handleQuickCreate = (e: FormEvent) => {
     e.preventDefault();
@@ -83,8 +149,8 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
     const draft: TripPlan = {
       ...base,
       id: customId,
-      title: `${raw}周末灵感漫游`,
-      subtitle: `由空间画布即时生成的 ${raw} 两日初稿`,
+      title: `${raw}周末慢游计划`,
+      subtitle: `为你初拟的 ${raw} 两日出发草稿，可随时增删改`,
       region: raw,
       coverUrl: profile.coverUrl,
       accentKey,
@@ -96,7 +162,7 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
       isCoastal: profile.isCoastal,
       days: base.days.map((d, idx) => ({
         ...d,
-        summary: idx === 0 ? `${raw}城市初探与慢游主线` : `${raw}地道风味与弹性收尾`,
+        summary: idx === 0 ? `${raw}城市初探与主线漫步` : `${raw}地道风味与轻松收尾`,
         items: d.items.map((spot, sIdx) => ({
           ...spot,
           id: `${customId}-${idx}-${sIdx}`,
@@ -113,341 +179,403 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
   };
 
   return (
-    <main className="editorial-home-root">
-      {/* 悬浮毛玻璃导航栏 */}
-      <header className="editorial-nav glass-panel">
-        <div className="editorial-nav-inner">
-          <Link href="/" className="brand">
-            <BrandMark />
-            <span>
-              漫游志 · 周末共创
-              <small>空间感知旅行画布 & 多人协作</small>
-            </span>
-          </Link>
+    <div className="editorial-home-root">
+      <SiteHeader />
 
-          <nav className="editorial-nav-links" aria-label="主导航">
-            <a href="#inspiration-bento" className="nav-text-link">
-              灵感精选
-            </a>
+      <main>
+        {/* 旅行明信片首屏与快速规划入口 */}
+        <div className="home-hero-surface">
+          <section className="home-hero-band">
+          <div className="home-hero-copy">
+            <h1>
+              挑个好地方，
+              <br />
+              和朋友轻松出发。
+            </h1>
+            <p className="home-hero-lead">
+              看实景、看地图、问 AI 随手调路线，和同伴把周末的吃住行一次定好。
+            </p>
+
+            <form className="home-search-dock" onSubmit={handleQuickCreate}>
+              <IconSearch size={18} className="search-icon" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜城市或玩法，如青岛、西湖、看海…"
+                aria-label="搜索目的地或输入想去的城市"
+              />
+              <button type="submit" className="primary">
+                <span>开始规划</span>
+                <IconArrowRight size={15} />
+              </button>
+            </form>
+
+            <div className="home-quick-links">
+              <span className="home-quick-links-label">常逛：</span>
+              <button
+                type="button"
+                className="home-quick-chip"
+                onClick={() => setThemeFilter("coastal")}
+              >
+                去海边吹风
+              </button>
+              <button
+                type="button"
+                className="home-quick-chip"
+                onClick={() => setThemeFilter("indoor")}
+              >
+                下雨不愁室内游
+              </button>
+              <Link href="/trips/demo-five-person/collaborate" className="home-quick-chip">
+                <IconUsers size={12} />
+                <span>五人青岛示例</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="home-hero-preview">
             <Link
               href={`/trip/${CURATED_TRIP_PLANS[0].id}`}
-              className="nav-text-link"
+              className="hero-featured-card"
             >
-              规划工作台
-            </Link>
-            <Link
-              href={`/share/${CURATED_TRIP_PLANS[0].id}`}
-              className="nav-text-link"
-            >
-              游记杂志
-            </Link>
-          </nav>
-
-          <div className="editorial-nav-actions">
-            <ThemeToggle compact />
-            {!databaseMode && (
-              <Link
-                href="/trip/demo-five-person"
-                className="glass-pill-btn hide-sm"
-              >
-                <IconUsers size={15} />
-                <span>五人演示画布</span>
-              </Link>
-            )}
-            <Link className="button primary" href="/trips/new">
-              <IconPlus size={15} />
-              <span>发起多人协作</span>
+              <Image
+                src={CURATED_TRIP_PLANS[0].coverUrl!}
+                alt={CURATED_TRIP_PLANS[0].title}
+                fill
+                priority
+                sizes="(max-width: 1024px) 100vw, 520px"
+                className="object-cover"
+              />
+              <div className="hero-featured-scrim" />
+              <div className="hero-featured-top">
+                <span className="glass-badge">
+                  <IconMapPin size={13} />
+                  {CURATED_TRIP_PLANS[0].region}
+                </span>
+                <span className="glass-badge tabular-nums">
+                  {CURATED_TRIP_PLANS[0].days.length} 天 ·{" "}
+                  {CURATED_TRIP_PLANS[0].days.reduce((s, d) => s + d.items.length, 0)} 站
+                </span>
+              </div>
+              <div className="hero-featured-bottom">
+                <h2>{CURATED_TRIP_PLANS[0].title}</h2>
+                <p>{CURATED_TRIP_PLANS[0].subtitle}</p>
+                <div className="hero-featured-cta">
+                  <span>开始规划路线</span>
+                  <IconArrowRight size={15} />
+                </div>
+              </div>
             </Link>
           </div>
-        </div>
-      </header>
-
-      {/* 杂志封面主视觉与交互检索入口 */}
-      <section className="home-hero-band">
-        <div className="home-hero-copy">
-          <h1>
-            把风景、地图与同伴期待，
-            <br />
-            编排在同一张画布里。
-          </h1>
-          <p className="home-hero-lead">
-            告别纯文本聊天框与来回切地图的割裂体验。在杂志级实拍、60fps 地理联动与流式 AI 编排之间，轻松决定下一次出发。
-          </p>
-
-          <form className="home-search-dock glass-panel" onSubmit={handleQuickCreate}>
-            <IconSearch size={18} className="search-icon" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜城市或氛围（如：青岛、西湖、避雨室内、古城），回车即开画布…"
-              aria-label="搜索目的地或输入新城市"
-            />
-            <button type="submit" className="primary">
-              <span>进入工作台</span>
-              <IconArrowRight size={15} />
-            </button>
-          </form>
-
-          <div className="home-mood-row">
-            <span className="home-mood-label">目的地情绪色：</span>
-            <AccentSwatches
-              showAllOption
-              allActive={filterAccent === "all"}
-              onSelectAll={() => setFilterAccent("all")}
-              onChange={(key) => {
-                setFilterAccent(key);
-                setAccent(key);
-              }}
-            />
-          </div>
+          </section>
         </div>
 
-        {/* 右侧动态预览微视窗 */}
-        <div className="home-hero-preview">
-          <Link
-            href={`/trip/${CURATED_TRIP_PLANS[0].id}`}
-            className="hero-featured-card"
-          >
-            <Image
-              src={CURATED_TRIP_PLANS[0].coverUrl!}
-              alt={CURATED_TRIP_PLANS[0].title}
-              fill
-              priority
-              sizes="(max-width: 1024px) 100vw, 520px"
-              className="object-cover"
-            />
-            <div className="hero-featured-scrim" />
-            <div className="hero-featured-top">
-              <span className="glass-badge">
-                <IconMapPin size={13} />
-                {CURATED_TRIP_PLANS[0].region}
-              </span>
-              <span className="glass-badge tabular-nums">
-                2 Days · {CURATED_TRIP_PLANS[0].days.reduce((s, d) => s + d.items.length, 0)} 站
-              </span>
+        {/* 精选路线画廊与四维旅行筛选 */}
+        <section id="inspiration-bento" className="home-bento-section">
+          <div className="section-head-row">
+            <div>
+              <h2>精选周末灵感路线</h2>
+              <p>
+                点开任意目的地即可在地图上排路线，和同伴一起改天数、换餐厅。
+              </p>
             </div>
-            <div className="hero-featured-bottom">
-              <h2>{CURATED_TRIP_PLANS[0].title}</h2>
-              <p>{CURATED_TRIP_PLANS[0].subtitle}</p>
-              <div className="hero-featured-cta">
-                <span>打开空间工作台</span>
-                <IconArrowRight size={15} />
+            <span className="bento-count tabular-nums">
+              共 {filteredTrips.length} 条精选路线
+            </span>
+          </div>
+
+          <div className="home-filter-bar" role="region" aria-label="路线筛选条件">
+            <div className="home-filter-group">
+              <span className="home-filter-label">主题</span>
+              {THEME_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={
+                    themeFilter === opt.key
+                      ? "home-filter-chip active"
+                      : "home-filter-chip"
+                  }
+                  onClick={() => setThemeFilter(opt.key)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="home-filter-group">
+              <span className="home-filter-label">天数</span>
+              {DAYS_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={
+                    daysFilter === opt.key
+                      ? "home-filter-chip active"
+                      : "home-filter-chip"
+                  }
+                  onClick={() => setDaysFilter(opt.key)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="home-filter-group">
+              <span className="home-filter-label">人均</span>
+              {BUDGET_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={
+                    budgetFilter === opt.key
+                      ? "home-filter-chip active"
+                      : "home-filter-chip"
+                  }
+                  onClick={() => setBudgetFilter(opt.key)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="home-filter-group">
+              <label className="home-filter-label" htmlFor="home-origin-select">
+                出发城市
+              </label>
+              <select
+                id="home-origin-select"
+                className="home-filter-select"
+                value={originFilter}
+                onChange={(e) => setOriginFilter(e.target.value)}
+              >
+                <option value="all">不限出发地</option>
+                {ORIGIN_OPTIONS.filter((c) => c !== "all").map((city) => (
+                  <option key={city} value={city}>
+                    {city}出发
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="home-filter-reset"
+                onClick={resetFilters}
+              >
+                清空筛选
+              </button>
+            )}
+          </div>
+
+          {filteredTrips.length === 0 ? (
+            <div className="home-empty-search">
+              <p>
+                {query.trim()
+                  ? `暂无完全匹配的精选路线，可以直接为「${query.trim()}」新建一份周末路线草稿。`
+                  : "当前筛选条件下没有完全匹配的路线，可以放宽天数或预算试试。"}
+              </p>
+              <div className="actions" style={{ marginTop: 0 }}>
+                {query.trim() && (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => {
+                      const form = { preventDefault() {} } as FormEvent;
+                      handleQuickCreate(form);
+                    }}
+                  >
+                    立即创建「{query.trim()}」路线
+                  </button>
+                )}
+                <button type="button" onClick={resetFilters}>
+                  重置筛选条件
+                </button>
               </div>
             </div>
-          </Link>
-        </div>
-      </section>
-
-      {/* 杂志风 Bento Grid 目的地画廊 */}
-      <section id="inspiration-bento" className="home-bento-section">
-        <div className="section-head-row">
-          <div>
-            <h2>精选周末灵感路线</h2>
-            <p>
-              点击卡片即刻载入双栏空间规划画布；支持卡片悬停地图联动、跨天拖拽重排与流式 AI 微调。
-            </p>
-          </div>
-          <span className="bento-count tabular-nums">
-            共 {filteredTrips.length} 条策展路线
-          </span>
-        </div>
-
-        {filteredTrips.length === 0 ? (
-          <div className="home-empty-search">
-            <p>未找到直接匹配的策展模板，你可以直接为「{query}」生成专属空间工作台。</p>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                const form = { preventDefault() {} } as FormEvent;
-                handleQuickCreate(form);
-              }}
+          ) : (
+            <div
+              className={`editorial-bento-grid ${hasActiveFilters ? "is-filtered" : ""}`}
             >
-              立即创建「{query}」工作台
-            </button>
-          </div>
-        ) : (
-          <div className="editorial-bento-grid">
-            {filteredTrips.map((trip, index) => {
-              const isLead = index === 0;
-              const isTall = index === 3 || index === 6;
-              const stopCount = trip.days.reduce(
-                (acc, d) => acc + d.items.length,
-                0,
-              );
-              const isHover = hoveredId === trip.id;
+              {filteredTrips.map((trip, index) => {
+                const useBentoSpan = !hasActiveFilters;
+                const isLead = useBentoSpan && index === 0;
+                const isTall = useBentoSpan && (index === 3 || index === 6);
+                const isWide =
+                  useBentoSpan && index === filteredTrips.length - 1 && filteredTrips.length === 10;
+                const stopCount = trip.days.reduce(
+                  (acc, d) => acc + d.items.length,
+                  0,
+                );
+                const originHint =
+                  originFilter !== "all"
+                    ? trip.recommendedOrigins?.find((o) => o.city === originFilter)
+                        ?.travelHint
+                    : null;
 
-              return (
-                <article
-                  key={trip.id}
-                  className={`bento-dest-card ${isLead ? "is-lead" : ""} ${isTall ? "is-tall" : ""} ${isHover ? "is-hovered" : ""}`}
-                  onMouseEnter={() => {
-                    setHoveredId(trip.id);
-                    if (trip.accentKey) setAccent(trip.accentKey, false);
-                  }}
-                  onMouseLeave={() => setHoveredId(null)}
-                >
-                  <Link
-                    href={`/trip/${encodeURIComponent(trip.id)}`}
-                    className="bento-dest-media-link"
-                    aria-label={`进入 ${trip.destination.name} 行程工作台：${trip.title}`}
+                return (
+                  <article
+                    key={trip.id}
+                    className={`bento-dest-card ${isLead ? "is-lead" : ""} ${isTall ? "is-tall" : ""} ${isWide ? "is-wide" : ""}`}
                   >
-                    <Image
-                      src={trip.coverUrl ?? "/images/china/qingdao-zhanqiao.jpg"}
-                      alt={trip.title}
-                      fill
-                      sizes={
-                        isLead
-                          ? "(max-width: 768px) 100vw, 50vw"
-                          : "(max-width: 768px) 100vw, 25vw"
-                      }
-                      className="object-cover bento-dest-img"
-                    />
-                    <div className="bento-dest-scrim" />
-
-                    <div className="bento-dest-top">
-                      <span className="glass-badge">
-                        <span
-                          className="accent-dot"
-                          style={{ backgroundColor: trip.destination.themeAccent }}
-                          aria-hidden="true"
-                        />
-                        {trip.destination.name}
-                      </span>
-                      <span className="glass-badge tabular-nums">
-                        ¥{trip.estimatedBudgetYuan ?? 680} 起
-                      </span>
-                    </div>
-
-                    <div className="bento-dest-content">
-                      <h3>{trip.title}</h3>
-                      <p>{trip.subtitle}</p>
-                      <div className="bento-dest-meta tabular-nums">
-                        <span>
-                          <IconClock size={12} />
-                          {trip.days.length} 天 · {stopCount} 站
-                        </span>
-                        <span>
-                          {trip.pace === "relaxed"
-                            ? "松弛慢游"
-                            : trip.pace === "balanced"
-                              ? "节奏平衡"
-                              : "高效探索"}
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-
-                  {/* 卡片悬浮微操作：直达杂志分享页或工作台 */}
-                  <div className="bento-dest-actions">
                     <Link
                       href={`/trip/${encodeURIComponent(trip.id)}`}
-                      className="bento-action-pill primary"
+                      className="bento-dest-media-link"
+                      aria-label={`进入 ${trip.destination.name} 行程规划：${trip.title}`}
                     >
-                      <IconMap size={13} />
-                      <span>工作台</span>
+                      <Image
+                        src={trip.coverUrl ?? "/images/china/qingdao-zhanqiao.jpg"}
+                        alt={trip.title}
+                        fill
+                        sizes={
+                          isLead || isWide
+                            ? "(max-width: 768px) 100vw, 50vw"
+                            : "(max-width: 768px) 100vw, 25vw"
+                        }
+                        className="object-cover bento-dest-img"
+                      />
+                      <div className="bento-dest-scrim" />
+
+                      <div className="bento-dest-top">
+                        <span className="glass-badge">
+                          <span
+                            className="accent-dot"
+                            style={{ backgroundColor: trip.destination.themeAccent }}
+                            aria-hidden="true"
+                          />
+                          {trip.destination.name}
+                          {originHint ? ` · ${originHint}` : ""}
+                        </span>
+                        <span className="glass-badge tabular-nums">
+                          ¥{trip.estimatedBudgetYuan ?? 680} 起
+                        </span>
+                      </div>
+
+                      <div className="bento-dest-content">
+                        <h3>{trip.title}</h3>
+                        <p>{trip.subtitle}</p>
+                        <div className="bento-dest-meta tabular-nums">
+                          <span>
+                            <IconClock size={12} />
+                            {trip.days.length} 天 · {stopCount} 站
+                          </span>
+                          <span>
+                            {trip.pace === "relaxed"
+                              ? "松弛慢游"
+                              : trip.pace === "balanced"
+                                ? "节奏平衡"
+                                : "高效打卡"}
+                          </span>
+                        </div>
+                      </div>
                     </Link>
+
+                    <div className="bento-dest-actions">
+                      <Link
+                        href={`/trip/${encodeURIComponent(trip.id)}`}
+                        className="bento-action-pill primary"
+                      >
+                        <IconMap size={13} />
+                        <span>行程地图</span>
+                      </Link>
+                      <Link
+                        href={`/share/${encodeURIComponent(trip.id)}`}
+                        className="bento-action-pill"
+                      >
+                        <IconEye size={13} />
+                        <span>看游记</span>
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* 多人共创介绍 */}
+        <section className="home-collab-showcase">
+          <div className="collab-showcase-card">
+            <div className="collab-showcase-copy">
+              <h2>一个人逛灵感，一群人也能无痛定行程</h2>
+              <p>
+                各自保留返程时间与预算底线，群聊记录直接整理成偏好，对三套方案投票后自动拆分早晚班车次，花销账本透明 AA。
+              </p>
+              <div className="collab-feature-pills">
+                <span>
+                  <IconGitBranch size={14} />
+                  共同主线 + 个人分轨
+                </span>
+                <span>
+                  <IconShield size={14} />
+                  不绑卡不代扣 · 费用透明分摊
+                </span>
+                <span>
+                  <IconSparkles size={14} />
+                  雨天或临时改期局部重排
+                </span>
+              </div>
+              <div className="actions">
+                <Link className="button primary" href="/trips/new">
+                  <IconCompass size={15} />
+                  新建多人旅行
+                </Link>
+                {!databaseMode && (
+                  <>
                     <Link
-                      href={`/share/${encodeURIComponent(trip.id)}`}
-                      className="bento-action-pill"
+                      className="button"
+                      href="/trips/demo-five-person/collaborate"
                     >
-                      <IconEye size={13} />
-                      <span>杂志预览</span>
+                      <IconUsers size={15} />
+                      看看五人青岛协作示例
                     </Link>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* 多人共创与透明分轨协作入口 */}
-      <section className="home-collab-showcase">
-        <div className="collab-showcase-card">
-          <div className="collab-showcase-copy">
-            <h2>一个人逛灵感，一群人也能无痛达成共识</h2>
-            <p>
-              保留每位同伴的返程时间底线与预算隐私，支持群聊截图提取、三套方案表态、早晚分轨独立成线以及真实消费 AA 结算。
-            </p>
-            <div className="collab-feature-pills">
-              <span>
-                <IconGitBranch size={14} />
-                共同主干 + 个人分轨
-              </span>
-              <span>
-                <IconShield size={14} />
-                零自动扣款 · 显式确认
-              </span>
-              <span>
-                <IconSparkles size={14} />
-                行中突发变更局部重排
-              </span>
+                    <Link className="button" href="/share/demo-five-person">
+                      <IconShare size={15} />
+                      看五人游记
+                    </Link>
+                  </>
+                )}
+              </div>
             </div>
-            <div className="actions">
-              <Link className="button primary" href="/trips/new">
-                <IconCompass size={15} />
-                创建多人协作旅行
-              </Link>
-              {!databaseMode && (
-                <>
-                  <Link
-                    className="button"
-                    href="/trips/demo-five-person/collaborate"
-                  >
-                    <IconUsers size={15} />
-                    体验五人青岛共识板
-                  </Link>
-                  <Link className="button" href="/share/demo-five-person">
-                    <IconShare size={15} />
-                    查看五人杂志游记
-                  </Link>
-                </>
-              )}
-            </div>
-          </div>
 
-          <div className="collab-mini-preview">
-            <div className="mini-rail-card">
-              <div className="mini-rail-head">
-                <strong>五人青岛 · 分轨返程示例</strong>
-                <span>5 位同伴</span>
-              </div>
-              <div className="rail-preview-row">
-                <span>
-                  <i className="dot-accent" aria-hidden="true" />
-                  周六 14:35 共同高铁集结出发
-                </span>
-                <span className="row-meta tabular-nums">5 人</span>
-              </div>
-              <div className="rail-preview-row branch">
-                <span>
-                  <i className="dot-branch" aria-hidden="true" />
-                  周日 18:10 早班提前返程分支
-                </span>
-                <span className="row-meta">小王</span>
-              </div>
-              <div className="rail-preview-row branch">
-                <span>
-                  <i className="dot-branch" aria-hidden="true" />
-                  周日 21:20 晚班自由返程分支
-                </span>
-                <span className="row-meta">小李</span>
+            <div className="collab-mini-preview">
+              <div className="mini-rail-card">
+                <div className="mini-rail-head">
+                  <strong>五人青岛 · 分轨返程示例</strong>
+                  <span>5 位同伴</span>
+                </div>
+                <div className="rail-preview-row">
+                  <span>
+                    <i className="dot-accent" aria-hidden="true" />
+                    周六 14:35 共同高铁集结出发
+                  </span>
+                  <span className="row-meta tabular-nums">5 人</span>
+                </div>
+                <div className="rail-preview-row branch">
+                  <span>
+                    <i className="dot-branch" aria-hidden="true" />
+                    周日 18:10 早班提前返程分支
+                  </span>
+                  <span className="row-meta">小王</span>
+                </div>
+                <div className="rail-preview-row branch">
+                  <span>
+                    <i className="dot-branch" aria-hidden="true" />
+                    周日 21:20 晚班自由返程分支
+                  </span>
+                  <span className="row-meta">小李</span>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {databaseMode && <MyTripsSection />}
+        <MyTripsSection databaseMode={databaseMode} />
+      </main>
 
-      <footer className="landing-footer">
-        <div className="landing-footer-inner">
-          <span>漫游志 · 周末共创</span>
-          <span>杂志级视觉编排 · 空间实时同步 · 多人安心出发</span>
-        </div>
-      </footer>
-    </main>
+      <SiteFooter />
+    </div>
   );
 }

@@ -24,7 +24,7 @@ export const CITY_CENTER_COORDS: Record<string, [number, number]> = {
 
 export const CITY_COVER_MAP: Record<string, string> = {
   青岛: "/images/china/qingdao-zhanqiao.jpg",
-  杭州: "/images/china/hangzhou-west-lake.jpg",
+  杭州: "/images/china/hangzhou-westlake-hd.jpg",
   西安: "/images/china/xian-ancient-city.jpg",
   重庆: "/images/china/chongqing-hongyadong.jpg",
   苏州: "/images/china/suzhou-water-town.jpg",
@@ -60,6 +60,12 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 680,
     likes: 128,
     isCoastal: true,
+    themes: ["coastal", "food", "indoor"],
+    recommendedOrigins: [
+      { city: "北京", travelHint: "高铁约 3h" },
+      { city: "上海", travelHint: "高铁约 4.5h" },
+      { city: "武汉·郑州", travelHint: "高铁约 4.5h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -87,7 +93,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "大学路与龙江路漫画墙",
             category: "cafe",
             coordinates: [120.3302, 36.0642],
-            coverUrl: "/images/coastal-daylight.png",
+            coverUrl: "/images/china/qingdao-daxue-road.jpg",
             blurhash: "linear-gradient(135deg, #8b6f5c 0%, #d9c8bc 100%)",
             startTime: "11:15",
             durationMin: 90,
@@ -103,7 +109,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "小鱼山公园俯瞰红瓦绿树",
             category: "sight",
             coordinates: [120.3358, 36.0631],
-            coverUrl: "/images/twilight-coast.jpg",
+            coverUrl: "/images/china/qingdao-xiaoyushan.jpg",
             blurhash: "linear-gradient(135deg, #2a6f97 0%, #e0b99c 100%)",
             startTime: "15:40",
             durationMin: 80,
@@ -120,7 +126,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "台东海鲜大排档与鲜啤",
             category: "food",
             coordinates: [120.3652, 36.0825],
-            coverUrl: "/images/china/xiamen-gulangyu.jpg",
+            coverUrl: "/images/china/qingdao-seafood-market.jpg",
             blurhash: "linear-gradient(135deg, #b8563c 0%, #f1c69c 100%)",
             startTime: "18:30",
             durationMin: 110,
@@ -143,7 +149,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "八大关落叶大道与花石楼",
             category: "sight",
             coordinates: [120.3526, 36.0548],
-            coverUrl: "/images/coastal-daylight.png",
+            coverUrl: "/images/china/qingdao-badaguan.jpg",
             blurhash: "linear-gradient(135deg, #c47d4e 0%, #e9dac8 100%)",
             startTime: "09:30",
             durationMin: 110,
@@ -159,7 +165,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "青岛啤酒博物馆（室内备选）",
             category: "sight",
             coordinates: [120.3478, 36.0772],
-            coverUrl: "/images/china/qinhuangdao-beidaihe.jpg",
+            coverUrl: "/images/china/qingdao-beer-museum.jpg",
             blurhash: "linear-gradient(135deg, #6d4c3d 0%, #e4c07a 100%)",
             startTime: "13:30",
             durationMin: 95,
@@ -175,7 +181,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "小麦岛公园草坪听海",
             category: "sight",
             coordinates: [120.4275, 36.0558],
-            coverUrl: "/images/twilight-coast.jpg",
+            coverUrl: "/images/china/qingdao-xiaomaidao.jpg",
             blurhash: "linear-gradient(135deg, #2a6f97 0%, #8fc1d4 100%)",
             startTime: "16:00",
             durationMin: 80,
@@ -195,7 +201,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
         name: "琴屿路海边日落咖啡",
         category: "cafe",
         coordinates: [120.3264, 36.0582],
-        coverUrl: "/images/twilight-coast.jpg",
+        coverUrl: "/images/china/qingdao-xiaomaidao.jpg",
         durationMin: 60,
         tags: ["临海窗景", "S弯机位"],
         aiNote: "就在小青岛公园对面，正对白色灯塔与S形海滨步道。",
@@ -209,7 +215,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
         name: "信号山旋转观景台",
         category: "sight",
         coordinates: [120.3282, 36.0662],
-        coverUrl: "/images/coastal-daylight.png",
+        coverUrl: "/images/china/qingdao-xiaoyushan.jpg",
         durationMin: 65,
         tags: ["老城制高点", "省力"],
         aiNote: "三幢红色蘑菇楼俯瞰基督教堂与老城区天际线。",
@@ -223,7 +229,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
         name: "青岛美术馆红墙庭院",
         category: "sight",
         coordinates: [120.3315, 36.0652],
-        coverUrl: "/images/china/xiamen-gulangyu.jpg",
+        coverUrl: "/images/china/qingdao-art-museum.jpg",
         durationMin: 55,
         tags: ["避雨室内", "免费预约", "中西合璧"],
         aiNote: "罗马柱廊与中式歇山顶共处一院，阴雨天静谧好拍。",
@@ -240,7 +246,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     title: "西湖晨雾与茶山慢走",
     subtitle: "杨公堤骑行、龙井问茶与雷峰塔落日余晖",
     region: "浙江省 · 杭州",
-    coverUrl: "/images/china/hangzhou-west-lake.jpg",
+    coverUrl: "/images/china/hangzhou-westlake-hd.jpg",
     accentKey: "aurora",
     destination: {
       name: "杭州",
@@ -252,6 +258,12 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 740,
     likes: 164,
     isCoastal: true,
+    themes: ["coastal", "food", "indoor"],
+    recommendedOrigins: [
+      { city: "上海", travelHint: "高铁约 1h" },
+      { city: "北京", travelHint: "高铁约 4.5h" },
+      { city: "武汉·郑州", travelHint: "高铁约 4h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -263,7 +275,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "曲院风荷晨步至郭庄",
             category: "sight",
             coordinates: [120.1306, 30.2512],
-            coverUrl: "/images/china/hangzhou-west-lake.jpg",
+            coverUrl: "/images/china/hangzhou-westlake-hd.jpg",
             blurhash: "linear-gradient(135deg, #2e8b8b 0%, #c8dedb 100%)",
             startTime: "09:00",
             durationMin: 90,
@@ -279,7 +291,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "茅家埠茶室本帮午茶",
             category: "food",
             coordinates: [120.1235, 30.2368],
-            coverUrl: "/images/china/hangzhou-west-lake.jpg",
+            coverUrl: "/images/china/hangzhou-longjing-tea.jpg",
             blurhash: "linear-gradient(135deg, #5d7a64 0%, #e5dfd1 100%)",
             startTime: "12:00",
             durationMin: 95,
@@ -295,7 +307,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "长桥公园远眺雷峰夕照",
             category: "sight",
             coordinates: [120.1518, 30.2305],
-            coverUrl: "/images/china/hangzhou-west-lake.jpg",
+            coverUrl: "/images/china/hangzhou-westlake-hd.jpg",
             blurhash: "linear-gradient(135deg, #c47d4e 0%, #2e8b8b 100%)",
             startTime: "16:20",
             durationMin: 75,
@@ -318,7 +330,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "九溪烟树至龙井村轻徒步",
             category: "sight",
             coordinates: [120.1142, 30.2055],
-            coverUrl: "/images/china/hangzhou-west-lake.jpg",
+            coverUrl: "/images/china/hangzhou-longjing-tea.jpg",
             blurhash: "linear-gradient(135deg, #3b6e5c 0%, #d8e5df 100%)",
             startTime: "09:30",
             durationMin: 120,
@@ -334,7 +346,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "中国茶叶博物馆双峰馆区",
             category: "cafe",
             coordinates: [120.1232, 30.2271],
-            coverUrl: "/images/china/hangzhou-west-lake.jpg",
+            coverUrl: "/images/china/hangzhou-longjing-tea.jpg",
             blurhash: "linear-gradient(135deg, #2e8b8b 0%, #ebe5d8 100%)",
             startTime: "14:00",
             durationMin: 80,
@@ -355,7 +367,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
         name: "浙江美术馆（避雨推荐）",
         category: "sight",
         coordinates: [120.1492, 30.2268],
-        coverUrl: "/images/china/hangzhou-west-lake.jpg",
+        coverUrl: "/images/china/hangzhou-westlake-hd.jpg",
         durationMin: 85,
         tags: ["避雨室内", "建筑美学", "免费"],
         aiNote: "白色几何中庭与水景露台紧邻万松岭，下雨天首选室内艺廊。",
@@ -397,6 +409,12 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 820,
     likes: 192,
     isCoastal: false,
+    themes: ["ancient", "food", "indoor"],
+    recommendedOrigins: [
+      { city: "北京", travelHint: "高铁约 4.5h" },
+      { city: "成都·重庆", travelHint: "高铁约 3.5h" },
+      { city: "武汉·郑州", travelHint: "高铁约 2h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -440,7 +458,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "永宁门登城墙骑行迎暮色",
             category: "sight",
             coordinates: [108.9467, 34.2504],
-            coverUrl: "/images/china/xian-ancient-city.jpg",
+            coverUrl: "/images/china/xian-city-wall.jpg",
             blurhash: "linear-gradient(135deg, #c47d4e 0%, #3d2c24 100%)",
             startTime: "16:00",
             durationMin: 110,
@@ -509,6 +527,45 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
           },
         ],
       },
+      {
+        dayIndex: 3,
+        date: "12月21日 周一",
+        summary: "小雁塔晨钟与老菜场天台慢游",
+        items: [
+          {
+            id: "xa-7",
+            name: "西安博物院 & 小雁塔",
+            category: "sight",
+            coordinates: [108.9382, 34.2401],
+            coverUrl: "/images/china/xian-ancient-city.jpg",
+            blurhash: "linear-gradient(135deg, #965730 0%, #dfd2c0 100%)",
+            startTime: "09:30",
+            durationMin: 100,
+            tags: ["唐代古塔", "避雨室内", "免费"],
+            aiNote: "院内古树成荫，小雁塔与藏品都清幽好逛。",
+            address: "碑林区友谊西路72号",
+            openHours: "09:00–17:30（周二闭馆）",
+            tips: ["适合作为返程前的轻松上午安排"],
+            estimatedCostYuan: 0,
+          },
+          {
+            id: "xa-8",
+            name: "建国门老菜场街区午餐",
+            category: "food",
+            coordinates: [108.9635, 34.2535],
+            coverUrl: "/images/china/xian-city-wall.jpg",
+            blurhash: "linear-gradient(135deg, #c47d4e 0%, #e5d2c0 100%)",
+            startTime: "12:00",
+            durationMin: 90,
+            tags: ["天台咖啡", "本地市井", "美食"],
+            aiNote: "逛完传统市集去楼上喝一杯茶饮看城墙，再从容赶高铁。",
+            address: "碑林区信义巷5号",
+            openHours: "08:00–22:00",
+            tips: ["离地铁站步行约 8 分钟"],
+            estimatedCostYuan: 52,
+          },
+        ],
+      },
     ]),
     nearbyPois: [
       {
@@ -530,7 +587,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
         name: "建国门老菜场市井文化街区",
         category: "cafe",
         coordinates: [108.9635, 34.2535],
-        coverUrl: "/images/china/xian-ancient-city.jpg",
+        coverUrl: "/images/china/xian-city-wall.jpg",
         durationMin: 75,
         tags: ["天台咖啡", "老城更新"],
         aiNote: "楼下是烟火菜场，楼上是看城墙的网红天台书店与精酿馆。",
@@ -558,6 +615,12 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 760,
     likes: 215,
     isCoastal: false,
+    themes: ["food", "indoor"],
+    recommendedOrigins: [
+      { city: "成都·重庆", travelHint: "高铁约 1h" },
+      { city: "武汉·郑州", travelHint: "高铁约 4.5h" },
+      { city: "广州·深圳", travelHint: "直飞约 2h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -719,6 +782,12 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 710,
     likes: 151,
     isCoastal: true,
+    themes: ["ancient", "food", "indoor"],
+    recommendedOrigins: [
+      { city: "上海", travelHint: "高铁约 0.5h" },
+      { city: "北京", travelHint: "高铁约 4.5h" },
+      { city: "武汉·郑州", travelHint: "高铁约 4h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -730,7 +799,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "艺圃延光阁临水喝早茶",
             category: "sight",
             coordinates: [120.6062, 31.3136],
-            coverUrl: "/images/china/suzhou-water-town.jpg",
+            coverUrl: "/images/china/suzhou-garden.jpg",
             blurhash: "linear-gradient(135deg, #2e8b8b 0%, #dcdad0 100%)",
             startTime: "09:00",
             durationMin: 85,
@@ -785,7 +854,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "苏州博物馆本馆",
             category: "sight",
             coordinates: [120.6291, 31.3236],
-            coverUrl: "/images/china/suzhou-water-town.jpg",
+            coverUrl: "/images/china/suzhou-garden.jpg",
             blurhash: "linear-gradient(135deg, #2e8b8b 0%, #f1f0eb 100%)",
             startTime: "09:30",
             durationMin: 115,
@@ -822,7 +891,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
         name: "耦园东花园游船",
         category: "sight",
         coordinates: [120.6384, 31.3144],
-        coverUrl: "/images/china/suzhou-water-town.jpg",
+        coverUrl: "/images/china/suzhou-garden.jpg",
         durationMin: 80,
         tags: ["三面临水", "爱情名园"],
         aiNote: "坐摇橹船从城河直接摇到耦园水门，仪式感十足。",
@@ -850,6 +919,11 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 890,
     likes: 183,
     isCoastal: true,
+    themes: ["coastal", "food", "indoor"],
+    recommendedOrigins: [
+      { city: "广州·深圳", travelHint: "动车约 3h" },
+      { city: "上海", travelHint: "直飞约 1.5h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -894,7 +968,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "沙坡尾避风坞落日与沙茶面",
             category: "food",
             coordinates: [118.0865, 24.4375],
-            coverUrl: "/images/china/xiamen-gulangyu.jpg",
+            coverUrl: "/images/china/xiamen-shapowei.jpg",
             blurhash: "linear-gradient(135deg, #c47d4e 0%, #2a6f97 100%)",
             startTime: "17:00",
             durationMin: 100,
@@ -917,7 +991,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "黄厝海滩至音乐广场海岸慢骑",
             category: "sight",
             coordinates: [118.1482, 24.4426],
-            coverUrl: "/images/china/xiamen-gulangyu.jpg",
+            coverUrl: "/images/china/xiamen-shapowei.jpg",
             blurhash: "linear-gradient(135deg, #2a6f97 0%, #c6e0eb 100%)",
             startTime: "09:30",
             durationMin: 100,
@@ -943,6 +1017,45 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             openHours: "全天开放",
             tips: ["返程前往厦门北站非常近，适合作为周日尾声"],
             estimatedCostYuan: 0,
+          },
+        ],
+      },
+      {
+        dayIndex: 3,
+        date: "12月21日 周一",
+        summary: "山海健康步道与八市早茶收尾",
+        items: [
+          {
+            id: "xm-6",
+            name: "八市海鲜早市与古早味花生汤",
+            category: "food",
+            coordinates: [118.0748, 24.4558],
+            coverUrl: "/images/china/xiamen-gulangyu.jpg",
+            blurhash: "linear-gradient(135deg, #c47d4e 0%, #2a6f97 100%)",
+            startTime: "09:30",
+            durationMin: 90,
+            tags: ["地道小吃", "海鲜早市", "烟火气"],
+            aiNote: "顺手打包手撕鸡、满煎糕和阿吉仔饼当伴手礼。",
+            address: "思明区开禾路第八市场",
+            openHours: "07:00–19:00",
+            tips: ["早上去品种最全，海鲜新鲜且人还不算挤"],
+            estimatedCostYuan: 58,
+          },
+          {
+            id: "xm-7",
+            name: "厦门园林植物园雨林区",
+            category: "sight",
+            coordinates: [118.1008, 24.4502],
+            coverUrl: "/images/china/xiamen-gulangyu.jpg",
+            blurhash: "linear-gradient(135deg, #2e8b8b 0%, #d5e4df 100%)",
+            startTime: "12:00",
+            durationMin: 110,
+            tags: ["热带雨林", "多肉植物", "看海俯瞰"],
+            aiNote: "西门进南门出下坡最省力，雨林雾森上午阳光照下来非常好看。",
+            address: "思明区虎园路25号",
+            openHours: "06:30–18:00",
+            tips: ["雨林雾森定时开启，进园先看当天时间表"],
+            estimatedCostYuan: 30,
           },
         ],
       },
@@ -981,6 +1094,11 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 850,
     likes: 174,
     isCoastal: true,
+    themes: ["coastal", "indoor"],
+    recommendedOrigins: [
+      { city: "广州·深圳", travelHint: "高铁约 2.5h" },
+      { city: "成都·重庆", travelHint: "高铁约 4.5h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -1032,7 +1150,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "遇龙河水厄底—万景段双人竹筏",
             category: "sight",
             coordinates: [110.4538, 24.7875],
-            coverUrl: "/images/china/guilin-li-river.jpg",
+            coverUrl: "/images/china/guilin-yulong-bamboo.jpg",
             blurhash: "linear-gradient(135deg, #2e8b8b 0%, #a5cfc9 100%)",
             startTime: "09:30",
             durationMin: 80,
@@ -1048,7 +1166,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             name: "十里画廊稻田咖啡歇脚",
             category: "cafe",
             coordinates: [110.4712, 24.7568],
-            coverUrl: "/images/china/guilin-li-river.jpg",
+            coverUrl: "/images/china/guilin-yulong-bamboo.jpg",
             blurhash: "linear-gradient(135deg, #5e7f63 0%, #eae5d8 100%)",
             startTime: "13:00",
             durationMin: 85,
@@ -1058,6 +1176,45 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
             openHours: "09:30–20:00",
             tips: ["骑电动小车比步行更从容，注意电量"],
             estimatedCostYuan: 48,
+          },
+        ],
+      },
+      {
+        dayIndex: 3,
+        date: "12月14日 周一",
+        summary: "象鼻山与东西巷米粉收尾",
+        items: [
+          {
+            id: "gl-5",
+            name: "相公山看漓江晨雾弯道",
+            category: "sight",
+            coordinates: [110.4892, 24.9438],
+            coverUrl: "/images/china/guilin-li-river.jpg",
+            blurhash: "linear-gradient(135deg, #2e8b8b 0%, #c6dad6 100%)",
+            startTime: "08:30",
+            durationMin: 90,
+            tags: ["山水全景", "轻松登顶"],
+            aiNote: "阶梯规整只需 15 分钟登顶，俯瞰漓江经典弯道。",
+            address: "阳朔县兴坪镇荷苞山",
+            openHours: "05:30–18:30",
+            tips: ["比老寨山更好走，带件薄外套"],
+            estimatedCostYuan: 60,
+          },
+          {
+            id: "gl-6",
+            name: "桂林市区老东江米粉与东西巷",
+            category: "food",
+            coordinates: [110.2952, 25.2768],
+            coverUrl: "/images/china/guilin-li-river.jpg",
+            blurhash: "linear-gradient(135deg, #5e7f63 0%, #eae5d8 100%)",
+            startTime: "12:30",
+            durationMin: 80,
+            tags: ["地道卤粉", "老街漫步"],
+            aiNote: "二两锅烧牛肉卤粉加酸豆角，吃完逛逛东西巷去桂林站刚好顺路。",
+            address: "秀峰区正阳路东西巷",
+            openHours: "全天开放",
+            tips: ["正宗吃法是先干拌再喝骨头汤"],
+            estimatedCostYuan: 28,
           },
         ],
       },
@@ -1096,6 +1253,12 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 690,
     likes: 147,
     isCoastal: true,
+    themes: ["ancient", "food", "indoor"],
+    recommendedOrigins: [
+      { city: "上海", travelHint: "高铁约 1h" },
+      { city: "北京", travelHint: "高铁约 3.5h" },
+      { city: "武汉·郑州", travelHint: "高铁约 3h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -1227,6 +1390,12 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 640,
     likes: 139,
     isCoastal: false,
+    themes: ["ancient", "food", "indoor"],
+    recommendedOrigins: [
+      { city: "北京", travelHint: "高铁约 3.5h" },
+      { city: "武汉·郑州", travelHint: "高铁约 1h" },
+      { city: "西安·成都", travelHint: "高铁约 1.5h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -1342,6 +1511,11 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     estimatedBudgetYuan: 580,
     likes: 158,
     isCoastal: true,
+    themes: ["coastal", "indoor"],
+    recommendedOrigins: [
+      { city: "北京", travelHint: "高铁约 2h" },
+      { city: "天津·石家庄", travelHint: "高铁约 2h" },
+    ],
     days: withTransits([
       {
         dayIndex: 1,
@@ -1687,6 +1861,26 @@ export function loadLocalTripDraft(id: string): TripPlan | null {
   } catch {
     return null;
   }
+}
+
+export function loadAllLocalTripDrafts(): TripPlan[] {
+  if (typeof window === "undefined") return [];
+  const results: TripPlan[] = [];
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith(LOCAL_DRAFTS_PREFIX)) continue;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as TripPlan;
+      if (parsed && parsed.id && Array.isArray(parsed.days)) {
+        results.push(parsed);
+      }
+    }
+  } catch {
+    return results;
+  }
+  return results;
 }
 
 export function cloneTripToLocal(plan: TripPlan): TripPlan {

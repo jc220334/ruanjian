@@ -8,7 +8,7 @@ import {
 } from "@/ai";
 import { consumeMapQuota } from "@/lib/maps/map-access";
 import { geocodeBaiduAddress } from "@/lib/providers";
-import { consumeAiQuota } from "@/lib/security/rate-limit";
+import { consumeAiQuotaPersistent } from "@/lib/security/rate-limit";
 
 const IsoDateTimeWithTimezoneSchema = z.string().datetime({ offset: true });
 
@@ -173,7 +173,7 @@ export async function recommendDestinations(params: {
 }) {
   const input = DestinationRecommendationInputSchema.parse(params.body);
   const actor = requestActor(params.request);
-  consumeAiQuota({
+  await consumeAiQuotaPersistent({
     tripId: "destination-recommendation",
     memberId: actor,
   });

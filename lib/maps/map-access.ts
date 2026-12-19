@@ -105,10 +105,10 @@ export async function consumeMapQuota(params: {
     "MAP_RATE_LIMIT_PER_MINUTE",
     20,
   );
-  const dailyLimit = positiveInteger("MAP_DAILY_QUOTA", 80);
+  const dailyLimit = positiveInteger("MAP_DAILY_QUOTA", 300);
   const providerDailyLimit = positiveInteger(
     "MAP_PROVIDER_DAILY_QUOTA",
-    80,
+    300,
   );
   const actorKey = `${params.tripId}:${params.memberId}`;
   const minuteKey = `${actorKey}:${minuteWindow}`;
@@ -241,8 +241,102 @@ export async function consumeMapQuota(params: {
   }
 }
 
+export async function consumePublicMapQuota(params: {
+  scopeKey: string;
+  now?: Date;
+}): Promise<void> {
+  const state = getState();
+  const now = params.now ?? new Date();
+  const minuteWindow = Math.floor(now.getTime() / 60_000);
+  const minuteLimit = positiveInteger(
+    "MAP_RATE_LIMIT_PER_MINUTE",
+    20,
+  );
+  const providerDailyLimit = positiveInteger(
+    "MAP_PROVIDER_DAILY_QUOTA",
+    300,
+  );
+  const cleanScope = params.scopeKey.trim().slice(0, 80) || "editorial-guest";
+  const minuteKey = `public:${cleanScope}:${minuteWindow}`;
+  const providerDayKey = `baidu-provider:${chinaDayKey(now)}`;
+
+  const currentMinute = state.minuteBuckets.get(minuteKey);
+  if (currentMinute && currentMinute.count >= minuteLimit) {
+    const retryAfterSeconds =
+      60 - Math.floor((now.getTime() / 1000) % 60);
+    throw new MapAccessError(
+      429,
+      "MAP_RATE_LIMITED",
+      "地图请求过于频繁，请稍后再试",
+      retryAfterSeconds,
+    );
+  }
+
+  if (isDatabaseMode()) {
+    const dayKey = chinaDayKey(now);
+    await prisma.$transaction(async (tx) => {
+      const providerRows = await tx.$queryRaw<Array<{ count: number }>>`
+        INSERT INTO "MapQuotaCounter" (
+          "id",
+          "scopeKey",
+          "dayKey",
+          "count",
+          "updatedAt"
+        )
+        VALUES (
+          ${crypto.randomUUID()},
+          ${"provider:baidu"},
+          ${dayKey},
+          1,
+          CURRENT_TIMESTAMP
+        )
+        ON CONFLICT("scopeKey", "dayKey")
+        DO UPDATE SET
+          "count" = "MapQuotaCounter"."count" + 1,
+          "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "MapQuotaCounter"."count" < ${providerDailyLimit}
+        RETURNING "count"
+      `;
+      if (providerRows.length === 0) {
+        throw new MapAccessError(
+          429,
+          "MAP_DAILY_QUOTA_EXHAUSTED",
+          "今日地图服务总额度已达到免费额度保护上限，请明天再试",
+        );
+      }
+    });
+
+    state.minuteBuckets.set(minuteKey, {
+      windowStart: minuteWindow,
+      count: (currentMinute?.count ?? 0) + 1,
+    });
+    return;
+  }
+
+  const currentProviderDay = state.dailyBuckets.get(providerDayKey);
+  if (
+    currentProviderDay &&
+    currentProviderDay.count >= providerDailyLimit
+  ) {
+    throw new MapAccessError(
+      429,
+      "MAP_DAILY_QUOTA_EXHAUSTED",
+      "今日地图服务总额度已达到免费额度保护上限，请明天再试",
+    );
+  }
+
+  state.minuteBuckets.set(minuteKey, {
+    windowStart: minuteWindow,
+    count: (currentMinute?.count ?? 0) + 1,
+  });
+  state.dailyBuckets.set(providerDayKey, {
+    windowStart: now.getTime(),
+    count: (currentProviderDay?.count ?? 0) + 1,
+  });
+}
+
 export function routeCacheKey(params: {
-  tripId: string;
+  tripId?: string;
   mode: string;
   origin: { latitude: number; longitude: number };
   destination: { latitude: number; longitude: number };
@@ -251,13 +345,12 @@ export function routeCacheKey(params: {
   destinationCity?: string;
 }): string {
   return JSON.stringify([
-    "route-v2",
-    params.tripId,
+    "route-v3",
     params.mode,
-    params.origin.latitude,
-    params.origin.longitude,
-    params.destination.latitude,
-    params.destination.longitude,
+    Number(params.origin.latitude.toFixed(4)),
+    Number(params.origin.longitude.toFixed(4)),
+    Number(params.destination.latitude.toFixed(4)),
+    Number(params.destination.longitude.toFixed(4)),
     params.city ?? "",
     params.originCity ?? "",
     params.destinationCity ?? "",

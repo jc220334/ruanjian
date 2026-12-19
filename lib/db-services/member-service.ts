@@ -21,7 +21,8 @@ import {
 import { prisma } from "@/lib/db";
 import { assertInviteTokenActive } from "@/lib/invite-token";
 import { MockServiceError } from "@/lib/mock-services/errors";
-import { consumeRecoveryAttemptQuota } from "@/lib/security/rate-limit";
+import { consumeRecoveryAttemptQuotaPersistent } from "@/lib/security/rate-limit";
+import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import type {
   ConsensusCard,
   MemberSession as MemberSessionView,
@@ -162,6 +163,7 @@ export async function createMemberSession(params: {
 
     return member;
   });
+  notifyTripLiveSync(trip.id);
 
   return {
     member: toMemberView(result),
@@ -313,7 +315,7 @@ export async function recoverMemberSession(params: {
   token: string;
   expiresAt: Date;
 }> {
-  consumeRecoveryAttemptQuota(params.tripId);
+  await consumeRecoveryAttemptQuotaPersistent(params.tripId);
   const normalized = normalizeRecoveryCode(params.recoveryCode);
   if (normalized.length < 8) {
     throw new MockServiceError(
@@ -526,6 +528,7 @@ export async function removeOrLeaveDatabaseMember(params: {
       },
     });
   });
+  notifyTripLiveSync(params.tripId);
 
   return { removedMemberId: target.id, selfLeft };
 }
@@ -575,6 +578,7 @@ export async function transferDatabaseOrganizer(params: {
       data: { role: "organizer" },
     }),
   ]);
+  notifyTripLiveSync(params.tripId);
 
   return {
     previousOrganizerId: context.member.id,

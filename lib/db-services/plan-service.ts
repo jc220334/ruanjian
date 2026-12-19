@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { getDatabaseWorkspace } from "@/lib/db-services/trip-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
+import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import type { DraftPlan } from "@/ai";
 import {
   planVoteStances,
@@ -148,6 +149,10 @@ function toCandidatePlanSummary(
     risks: plan.risks,
     unknowns: plan.unknowns,
     ...(plan.visitOrder?.length ? { visitOrder: plan.visitOrder } : {}),
+    ...(plan.score ? { score: plan.score } : {}),
+    ...(plan.recommendationRank
+      ? { recommendationRank: plan.recommendationRank }
+      : {}),
   };
 }
 
@@ -217,6 +222,7 @@ export async function saveGeneratedCandidatePlans(params: {
       });
     }
   });
+  notifyTripLiveSync(params.context.tripId);
 
   return summaries;
 }
@@ -283,6 +289,7 @@ export async function voteOnDatabasePlan(params: {
     where: { tripId: params.tripId, planId: params.planId },
     orderBy: { updatedAt: "desc" },
   });
+  notifyTripLiveSync(params.tripId);
   const summary = buildPlanVoteSummaries(
     [params.planId],
     rows,
@@ -562,6 +569,7 @@ export async function publishDatabasePlan(params: {
 
     return version;
   });
+  notifyTripLiveSync(params.tripId);
 
   return {
     tripId: params.tripId,
@@ -626,7 +634,7 @@ export async function getDatabaseVersions(params: {
 }) {
   await getActiveMemberContext(params.request, params.tripId);
 
-  return prisma.planVersion.findMany({
+  const rows = await prisma.planVersion.findMany({
     where: { tripId: params.tripId },
     orderBy: { version: "desc" },
     select: {
@@ -636,6 +644,25 @@ export async function getDatabaseVersions(params: {
       status: true,
       publishedByMemberId: true,
       publishedAt: true,
+      snapshotJson: true,
     },
+  });
+
+  return rows.map((row) => {
+    let snapshot: FinalTripPlan | undefined;
+    try {
+      snapshot = JSON.parse(row.snapshotJson) as FinalTripPlan;
+    } catch {
+      snapshot = undefined;
+    }
+    return {
+      id: row.id,
+      planId: row.planId,
+      version: row.version,
+      status: row.status,
+      publishedByMemberId: row.publishedByMemberId,
+      publishedAt: row.publishedAt,
+      ...(snapshot ? { snapshot } : {}),
+    };
   });
 }

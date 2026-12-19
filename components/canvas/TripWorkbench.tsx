@@ -1,31 +1,28 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { AiCanvasDock } from "@/components/ai-dock/AiCanvasDock";
 import { UndoChangeBanner } from "@/components/ai-dock/UndoChangeBanner";
-import { BrandMark } from "@/components/brand-mark";
+import { CollabInviteModal } from "@/components/canvas/CollabInviteModal";
 import { DaySection } from "@/components/canvas/DaySection";
-import { IntentCapsules } from "@/components/canvas/IntentCapsules";
 import { SpotDetailDrawer } from "@/components/detail/SpotDetailDrawer";
 import { EditorialMap } from "@/components/map/EditorialMap";
-import { useTheme } from "@/components/theme-provider";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import { BottomSheet } from "@/components/ui/BottomSheet";
-import { ThemeToggle } from "@/components/ui/ThemeControls";
 import {
-  IconArrowRight,
-  IconChevronLeft,
-  IconCloudSun,
   IconMap,
   IconPlus,
   IconRoute,
   IconSearch,
-  IconShare,
   IconSparkles,
   IconUsers,
   IconX,
 } from "@/components/ui-icons";
+import type { WeatherResult } from "@/lib/providers";
+import { analyzeWeatherRisks } from "@/lib/weather-risk";
 import {
   loadLocalTripDraft,
   saveLocalTripDraft,
@@ -34,7 +31,7 @@ import {
   detectDayDetour,
   recalculateDayTransits,
 } from "@/lib/geo-utils";
-import { resolveDestinationAccent } from "@/lib/theme-accents";
+import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
 import {
   tripCanvasActions,
   useTripCanvasStore,
@@ -61,10 +58,7 @@ export function TripWorkbench({
 }: {
   initialTrip: TripPlan;
 }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { setAccent } = useTheme();
-
   const [trip, setTrip] = useState<TripPlan>(initialTrip);
 
   useEffect(() => {
@@ -89,33 +83,65 @@ export function TripWorkbench({
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchMessage, setSearchMessage] = useState("");
   const [weatherHint, setWeatherHint] = useState<string | null>(null);
+  const [weatherData, setWeatherData] = useState<WeatherResult | null>(null);
+  const [collabModalOpen, setCollabModalOpen] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{
+    message: string;
+    href?: string;
+    linkLabel?: string;
+  } | null>(null);
 
   const dragItemRef = useRef<{ dayIndex: number; itemId: string } | null>(null);
   const daySectionRefs = useRef<Record<number, HTMLElement | null>>({});
 
-  // 初始化目的地动态主题色 & URL 查询参数（?day=2&mode=map|editorial）
-  useEffect(() => {
-    const accentKey =
-      trip.accentKey ?? resolveDestinationAccent(trip.destination.name);
-    setAccent(accentKey, false);
-  }, [trip.accentKey, trip.destination.name, setAccent]);
-
   useEffect(() => {
     const urlDay = Number(searchParams.get("day"));
     const urlMode = searchParams.get("mode");
+    const focus = searchParams.get("focus");
     tripCanvasActions.reset(
       Number.isFinite(urlDay) && urlDay >= 1 ? urlDay : 1,
     );
     if (urlMode === "editorial") {
       tripCanvasActions.setMapDegraded(true);
-    } else if (urlMode === "map") {
+    } else if (urlMode === "map" || focus === "map") {
       tripCanvasActions.setDrawerSnapPoint(15);
     }
-    // 仅在路由 ID 或初始参数进入时运行
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTrip.id]);
 
-  // 同步 URL 状态（不刷新页面，保证分享直链和刷新保留视图）
+  // 静默加载目的地当日天气参考用于 Day 吸顶概览条与户外风险提示
+  useEffect(() => {
+    let active = true;
+    const isLinkedCollab =
+      Boolean(trip.sourceTripId) && !trip.isDemo && !trip.id.startsWith("local-");
+    const targetTripId = isLinkedCollab
+      ? trip.sourceTripId!
+      : "public-editorial";
+    const startDate = trip.dateRange.start;
+    const endDate = trip.dateRange.end;
+    fetch(
+      `/api/weather?tripId=${encodeURIComponent(targetTripId)}&location=${encodeURIComponent(trip.destination.name)}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload) => {
+        if (!active || !payload?.data) return;
+        const w = payload.data as WeatherResult;
+        setWeatherData(w);
+        if (w.now) {
+          setWeatherHint(
+            `${w.now.text ?? ""} ${w.now.temperatureC ?? ""}℃`.trim(),
+          );
+        }
+      })
+      .catch(() => {
+        // silent fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, [trip.destination.name, trip.sourceTripId, trip.isDemo, trip.id, trip.dateRange.start, trip.dateRange.end]);
+
   const syncUrlParams = useCallback(
     (nextDay: number, degraded: boolean) => {
       if (typeof window === "undefined") return;
@@ -131,7 +157,6 @@ export function TripWorkbench({
     [],
   );
 
-  // 保存本地离线草稿并检测当前天绕路情况
   const commitTripUpdate = useCallback(
     (
       nextTrip: TripPlan,
@@ -176,7 +201,6 @@ export function TripWorkbench({
     [mapDegraded, syncUrlParams, trip.days],
   );
 
-  // 拖拽开始
   const handleDragStart = useCallback(
     (e: React.DragEvent, dayIndex: number, itemId: string) => {
       dragItemRef.current = { dayIndex, itemId };
@@ -186,7 +210,6 @@ export function TripWorkbench({
     [],
   );
 
-  // 拖拽放下（支持同日重排与跨天移动）
   const handleDropOnItem = useCallback(
     (targetDayIndex: number, targetIndex: number) => {
       const dragged = dragItemRef.current;
@@ -235,7 +258,7 @@ export function TripWorkbench({
       tripCanvasActions.setActiveDay(targetDayIndex);
       tripCanvasActions.setLastChangeSummary(
         dragged.dayIndex === targetDayIndex
-          ? `已调整「${movingItem.name}」游览顺序并刷新地图路线`
+          ? `已调整「${movingItem.name}」顺序并更新路线`
           : `已将「${movingItem.name}」移至 Day ${targetDayIndex}`,
       );
     },
@@ -262,12 +285,7 @@ export function TripWorkbench({
             : d,
         ),
       };
-      commitTripUpdate(
-        nextTrip,
-        dayIndex,
-        `重排「${moved.name}」`,
-        trip,
-      );
+      commitTripUpdate(nextTrip, dayIndex, `重排「${moved.name}」`, trip);
     },
     [trip, commitTripUpdate],
   );
@@ -300,7 +318,7 @@ export function TripWorkbench({
       commitTripUpdate(
         nextTrip,
         toDay,
-        `跨天移动「${targetItem.name}」`,
+        `把「${targetItem.name}」移到 Day ${toDay}`,
         trip,
       );
       tripCanvasActions.setActiveDay(toDay);
@@ -336,7 +354,6 @@ export function TripWorkbench({
     [trip, commitTripUpdate],
   );
 
-  // 一键顺路优化
   const handleApplyDetourOptimization = useCallback(() => {
     if (!detourBanner) return;
     const nextTrip: TripPlan = {
@@ -355,14 +372,13 @@ export function TripWorkbench({
     );
     tripCanvasActions.setDetourBanner(null);
     tripCanvasActions.setLastChangeSummary(
-      `已按顺路原则重排 Day ${detourBanner.dayIndex}，节省约 ${detourBanner.savedKm} km 绕行路程`,
+      `已按顺路重排 Day ${detourBanner.dayIndex}，少走约 ${detourBanner.savedKm} km`,
     );
     tripCanvasActions.fitBounds(
       detourBanner.optimizedItems.map((i) => i.coordinates),
     );
   }, [detourBanner, trip, commitTripUpdate]);
 
-  // 周边推荐 POI 一键加入 Day X
   const handleAddNearbyPoi = useCallback(
     (poi: NearbyPoi, targetDayIndex: number) => {
       const newItem: ItineraryItem = {
@@ -370,6 +386,7 @@ export function TripWorkbench({
         name: poi.name,
         category: poi.category,
         coordinates: poi.coordinates,
+        coordSystem: poi.coordSystem,
         coverUrl: poi.coverUrl,
         startTime: "16:00",
         durationMin: poi.durationMin,
@@ -396,13 +413,61 @@ export function TripWorkbench({
       tripCanvasActions.setActiveDay(targetDayIndex);
       tripCanvasActions.flyTo(poi.coordinates, 13.8);
       tripCanvasActions.setLastChangeSummary(
-        `已将周边推荐「${poi.name}」加入 Day ${targetDayIndex}`,
+        `已将「${poi.name}」加入 Day ${targetDayIndex}`,
       );
     },
     [trip, commitTripUpdate],
   );
 
-  // 一键撤销
+  const handleDayRoutesResolved = useCallback(
+    (dayIndex: number, legs: ResolvedDayRouteLeg[]) => {
+      if (legs.length === 0) return;
+      setTrip((prevTrip) => {
+        const targetDay = prevTrip.days.find((d) => d.dayIndex === dayIndex);
+        if (!targetDay || targetDay.items.length < 2) return prevTrip;
+        const legById = new Map(legs.map((l) => [l.id, l]));
+        let changed = false;
+        const nextItems = targetDay.items.map((item, idx) => {
+          const next = targetDay.items[idx + 1];
+          if (!next) return item;
+          const leg = legById.get(`${item.id}__${next.id}`) ?? legs[idx];
+          if (!leg || leg.source !== "baidu") return item;
+          const distanceKm = Number((leg.distanceMeters / 1000).toFixed(2));
+          const cur = item.transitToNext;
+          if (
+            cur?.routeSource === "baidu" &&
+            cur.mode === leg.transitMode &&
+            cur.durationMin === leg.durationMinutes &&
+            cur.distanceKm === distanceKm &&
+            cur.summary === leg.summary
+          ) {
+            return item;
+          }
+          changed = true;
+          return {
+            ...item,
+            transitToNext: {
+              mode: leg.transitMode,
+              durationMin: leg.durationMinutes,
+              distanceKm,
+              summary: leg.summary,
+              routeSource: "baidu" as const,
+              baiduMode: leg.baiduMode,
+            },
+          };
+        });
+        if (!changed) return prevTrip;
+        return {
+          ...prevTrip,
+          days: prevTrip.days.map((d) =>
+            d.dayIndex === dayIndex ? { ...d, items: nextItems } : d,
+          ),
+        };
+      });
+    },
+    [],
+  );
+
   const handleUndo = useCallback(() => {
     const snap = tripCanvasActions.popUndo<TripPlan>();
     if (!snap) return;
@@ -416,12 +481,11 @@ export function TripWorkbench({
     }
   }, [activeDayIndex]);
 
-  // 消费 SSE 流式生成式 UI
   const runStreamUpdate = useCallback(
     async (prompt: string, quickIntent?: QuickIntentKey) => {
       const snapshotBefore = trip;
       tripCanvasActions.pushUndo(
-        quickIntent ? `快捷微调：${prompt.slice(0, 12)}` : `AI 编排：${prompt.slice(0, 14)}`,
+        quickIntent ? `快捷调整：${prompt.slice(0, 12)}` : `AI 调整：${prompt.slice(0, 14)}`,
         snapshotBefore,
       );
       setLastFailedPrompt(null);
@@ -443,7 +507,7 @@ export function TripWorkbench({
         });
 
         if (!res.ok || !res.body) {
-          throw new Error(`流式服务暂不可用（HTTP ${res.status}）`);
+          throw new Error(`行程助手暂不可用（HTTP ${res.status}）`);
         }
 
         const reader = res.body.getReader();
@@ -512,8 +576,8 @@ export function TripWorkbench({
         setLastFailedPrompt(prompt);
         tripCanvasActions.setLastChangeSummary(
           err instanceof Error
-            ? `编排中断：${err.message}`
-            : "编排意外中断，已保留当前已生成卡片",
+            ? `调整中断：${err.message}`
+            : "调整意外中断，已保留当前行程卡片",
         );
       } finally {
         tripCanvasActions.setGenerating(false, null, 0);
@@ -523,7 +587,6 @@ export function TripWorkbench({
     [trip, activeDayIndex],
   );
 
-  // 调用现有百度地图与天气接口检索真实地点并加入画布
   const handleBaiduPlaceSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = searchQuery.trim();
@@ -548,14 +611,14 @@ export function TripWorkbench({
         }
       } else {
         setSearchMessage(
-          "当前未配置百度地图服务端密钥或已达限额，可直接使用地图上的「+ 周边推荐」加入景点。",
+          "当前未配置地图查询服务，可直接点击地图上的「+」推荐地点加入行程。",
         );
       }
 
       if (weatherRes.status === "fulfilled" && weatherRes.value?.data?.now) {
         const w = weatherRes.value.data;
         setWeatherHint(
-          `${w.location?.name ?? trip.destination.name}实况：${w.now.text ?? ""} ${w.now.temperatureC ?? ""}℃`,
+          `${w.now.text ?? ""} ${w.now.temperatureC ?? ""}℃`.trim(),
         );
       }
     } catch {
@@ -565,9 +628,104 @@ export function TripWorkbench({
     }
   };
 
+  const collaborativeTripId =
+    trip.sourceTripId ??
+    (trip.collaborativeUrl
+      ? trip.collaborativeUrl.split("/")[2]
+      : undefined);
+
+  const weatherRiskByDay = useMemo(() => {
+    const map: Record<number, string | null> = {};
+    for (const day of trip.days) {
+      const analysis = analyzeWeatherRisks({
+        weather: weatherData,
+        stops: day.items.map((item) => ({
+          id: item.id,
+          title: item.name,
+          location: item.address,
+          tags: item.tags,
+          date: day.date,
+        })),
+      });
+      map[day.dayIndex] = analysis.hasRisk ? analysis.summary : null;
+    }
+    return map;
+  }, [trip.days, weatherData]);
+
+  async function handleCanvasSync(mode: "save_draft" | "propose_change") {
+    if (!collaborativeTripId || syncBusy) return;
+    setSyncBusy(true);
+    setSyncNotice(null);
+    try {
+      const res = await fetch(
+        `/api/trips/${encodeURIComponent(collaborativeTripId)}/canvas-sync`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            mode,
+            title:
+              mode === "propose_change"
+                ? `画布调整：${trip.destination.name}行程微调`
+                : undefined,
+            summary: `工作台同步了 ${trip.days.reduce((s, d) => s + d.items.length, 0)} 个站点安排。`,
+            days: trip.days.map((d) => ({
+              dayIndex: d.dayIndex,
+              date: d.date,
+              summary: d.summary,
+              items: d.items.map((item) => ({
+                id: item.id,
+                name: item.name,
+                category: item.category,
+                startTime: item.startTime,
+                durationMin: item.durationMin,
+                address: item.address,
+                estimatedCostYuan: item.estimatedCostYuan,
+                tags: item.tags,
+              })),
+            })),
+          }),
+        },
+      );
+      const payload = (await res.json()) as {
+        data?: { nextPage?: string };
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        throw new Error(payload.error?.message ?? "同步协作区失败");
+      }
+      setSyncNotice({
+        message:
+          mode === "save_draft"
+            ? "已将画布微调保存至协作方案草稿。"
+            : "已向同行队友发起「画布行程微调」变更提案！",
+        href: payload.data?.nextPage,
+        linkLabel: mode === "save_draft" ? "去方案页查看 →" : "去行中变更确认 →",
+      });
+    } catch (err) {
+      setSyncNotice({
+        message: err instanceof Error ? err.message : "同步失败，请稍后重试。",
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
   const canvasBody = (
     <>
       <UndoChangeBanner onUndo={handleUndo} />
+
+      {syncNotice && (
+        <div className="detour-optimize-bar" role="status">
+          <span>{syncNotice.message}</span>
+          {syncNotice.href && (
+            <Link className="mini-action-btn primary" href={syncNotice.href}>
+              {syncNotice.linkLabel ?? "查看详情 →"}
+            </Link>
+          )}
+        </div>
+      )}
 
       {detourBanner && (
         <div className="detour-optimize-bar" role="status">
@@ -575,7 +733,7 @@ export function TripWorkbench({
             <IconRoute size={16} />
             <span>
               Day {detourBanner.dayIndex} 当前路线共 {detourBanner.currentKm} km，
-              顺路重排可省约 <strong>{detourBanner.savedKm} km</strong>
+              顺路调整可省约 <strong>{detourBanner.savedKm} km</strong>
             </span>
           </div>
           <button
@@ -584,15 +742,8 @@ export function TripWorkbench({
             onClick={handleApplyDetourOptimization}
           >
             <IconSparkles size={14} />
-            一键顺路优化
+            一键顺路
           </button>
-        </div>
-      )}
-
-      {weatherHint && (
-        <div className="weather-micro-pill">
-          <IconCloudSun size={14} />
-          <span>{weatherHint}</span>
         </div>
       )}
 
@@ -602,6 +753,15 @@ export function TripWorkbench({
             key={day.dayIndex}
             day={day}
             totalDays={trip.days.length}
+            weatherText={weatherHint}
+            weatherRiskText={weatherRiskByDay[day.dayIndex]}
+            onTriggerRainRescue={(dayIndex) => {
+              tripCanvasActions.setActiveDay(dayIndex);
+              void runStreamUpdate(
+                `Day ${dayIndex} 有降水风险，请保留室内并切换户外站点为美术馆或咖啡歇脚备选`,
+                "indoor_rain",
+              );
+            }}
             sectionRef={(el) => {
               daySectionRefs.current[day.dayIndex] = el;
             }}
@@ -615,10 +775,10 @@ export function TripWorkbench({
       </div>
 
       {trip.nearbyPois && trip.nearbyPois.length > 0 && (
-        <section className="nearby-pois-strip" aria-label="周边推荐灵感点位">
+        <section className="nearby-pois-strip" aria-label="周边顺路推荐">
           <div className="nearby-strip-head">
             <IconSparkles size={14} />
-            <span>周边顺路灵感（点击详情或一键加入）</span>
+            <span>周边顺路推荐（点击看详情或加入行程）</span>
           </div>
           <div className="nearby-strip-pills">
             {trip.nearbyPois.map((poi) => (
@@ -641,76 +801,94 @@ export function TripWorkbench({
     </>
   );
 
+  const focusMapMode = searchParams.get("focus") === "map";
+
   return (
     <div
       className={`workbench-root ${mapDegraded ? "is-degraded-editorial" : ""} snap-${drawerSnapPoint}`}
     >
-      {/* 悬浮毛玻璃顶栏 */}
-      <header className="workbench-floating-header glass-panel">
-        <div className="wb-head-left">
-          <Link href="/" className="wb-back-link" aria-label="返回灵感探索首页">
-            <IconChevronLeft size={17} />
-            <BrandMark />
-          </Link>
-          <div className="wb-title-block">
-            <h1>{trip.title}</h1>
-            <p className="tabular-nums">
-              {trip.destination.name} · {trip.dateRange.start} — {trip.dateRange.end}
-            </p>
-          </div>
-        </div>
+      <SiteHeader
+        tripNav={{
+          tripId: trip.id,
+          tripTitle: trip.title,
+          destinationName: trip.destination.name,
+          collaborativeTripId,
+          activeTab: focusMapMode ? "map" : "itinerary",
+          actions: (
+            <>
+              <nav className="wb-day-tabs" aria-label="切换行程天数">
+                {trip.days.map((d) => (
+                  <button
+                    key={d.dayIndex}
+                    type="button"
+                    className={
+                      activeDayIndex === d.dayIndex
+                        ? "wb-day-tab active"
+                        : "wb-day-tab"
+                    }
+                    onClick={() => handleSelectDay(d.dayIndex)}
+                  >
+                    Day {d.dayIndex}
+                  </button>
+                ))}
+              </nav>
+              <button
+                type="button"
+                className="glass-pill-btn"
+                onClick={() => setSearchOpen((v) => !v)}
+                title="搜索城市景点与餐厅"
+              >
+                <IconSearch size={14} />
+                <span className="hide-sm">搜地点</span>
+              </button>
+              {collaborativeTripId ? (
+                <>
+                  <button
+                    type="button"
+                    className="glass-pill-btn"
+                    disabled={syncBusy}
+                    onClick={() => void handleCanvasSync("save_draft")}
+                    title="将画布最新顺序保存回协作草稿"
+                  >
+                    <span className="hide-sm">保存草稿</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-pill-btn accent"
+                    disabled={syncBusy}
+                    onClick={() => void handleCanvasSync("propose_change")}
+                    title="将画布微调作为变更提案发给队友确认"
+                  >
+                    <IconUsers size={14} />
+                    <span className="hide-sm">提议变更</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="glass-pill-btn accent"
+                  onClick={() => setCollabModalOpen(true)}
+                  title="转为真实协作旅行并生成邀请链接"
+                >
+                  <IconUsers size={14} />
+                  <span className="hide-sm">拉朋友共创</span>
+                </button>
+              )}
+            </>
+          ),
+        }}
+      />
 
-        {/* Day 切换胶囊 */}
-        <nav className="wb-day-tabs" aria-label="切换行程天数">
-          {trip.days.map((d) => (
-            <button
-              key={d.dayIndex}
-              type="button"
-              className={
-                activeDayIndex === d.dayIndex ? "wb-day-tab active" : "wb-day-tab"
-              }
-              onClick={() => handleSelectDay(d.dayIndex)}
-            >
-              Day {d.dayIndex}
-            </button>
-          ))}
-        </nav>
-
-        <div className="wb-head-actions">
-          <button
-            type="button"
-            className="glass-pill-btn"
-            onClick={() => setSearchOpen((v) => !v)}
-            title="搜索城市真实 POI 与天气"
-          >
-            <IconSearch size={15} />
-            <span className="hide-sm">搜地点</span>
-          </button>
-
-          {trip.collaborativeUrl && (
-            <Link href={trip.collaborativeUrl} className="glass-pill-btn">
-              <IconUsers size={15} />
-              <span className="hide-sm">多人协作板</span>
-            </Link>
-          )}
-
-          <Link
-            href={`/share/${encodeURIComponent(trip.id)}`}
-            className="glass-pill-btn accent"
-          >
-            <IconShare size={15} />
-            <span>杂志分享</span>
-          </Link>
-
-          <ThemeToggle compact />
-        </div>
-      </header>
-
-      {/* 百度地点快捷检索弹层 */}
       {searchOpen && (
-        <div className="wb-search-popover glass-panel" role="dialog" aria-label="搜索城市地点">
+        <div
+          className="wb-search-popover glass-panel"
+          role="dialog"
+          aria-label="搜索城市地点"
+        >
           <div className="wb-search-head">
-            <strong>在「{trip.destination.name}」搜索真实地点并加入 Day {activeDayIndex}</strong>
+            <strong>
+              在「{trip.destination.name}」搜地点并加入 Day {activeDayIndex}
+            </strong>
             <button
               type="button"
               className="glass-icon-btn"
@@ -728,7 +906,7 @@ export function TripWorkbench({
               placeholder="输入景点、餐厅或咖啡馆，如：博物馆 / 海边"
             />
             <button type="submit" className="primary" disabled={searchBusy}>
-              {searchBusy ? "检索中…" : "搜索"}
+              {searchBusy ? "搜索中…" : "搜索"}
             </button>
           </form>
           {searchMessage && <p className="wb-search-msg">{searchMessage}</p>}
@@ -746,17 +924,18 @@ export function TripWorkbench({
                     onClick={() => {
                       handleAddNearbyPoi(
                         {
-                          id: p.id ?? `baidu-${idx}`,
+                          id: p.id ?? `place-${idx}`,
                           name: p.name,
                           category: "sight",
                           coordinates: [p.longitude, p.latitude],
+                          coordSystem: "bd09",
                           coverUrl:
                             trip.coverUrl ?? "/images/china/qingdao-zhanqiao.jpg",
                           durationMin: 75,
                           tags: ["地图新增", trip.destination.name],
-                          aiNote: p.address ?? "通过城市空间检索加入行程。",
+                          aiNote: p.address ?? "通过地点搜索加入行程。",
                           openHours: "以现场营业时间为准",
-                          tips: ["可在画布拖拽调整到最顺路位置"],
+                          tips: ["可拖拽调整到最顺路的位置"],
                           address: p.address ?? undefined,
                         },
                         activeDayIndex,
@@ -774,10 +953,9 @@ export function TripWorkbench({
         </div>
       )}
 
-      {/* 降级提示条（当用户切换到单栏杂志视图或地图降级时出现） */}
       {mapDegraded && (
         <div className="degraded-mode-banner glass-panel">
-          <span>当前为单栏居中杂志视图（弱网/纯阅读兼容模式），所有行程编辑与 AI 编排正常可用。</span>
+          <span>当前为纯列表阅读模式，所有行程调整与 AI 助手均正常可用。</span>
           <button
             type="button"
             className="mini-action-btn"
@@ -787,29 +965,19 @@ export function TripWorkbench({
             }}
           >
             <IconMap size={14} />
-            恢复分屏交互地图
+            显示地图
           </button>
         </div>
       )}
 
-      {/* 主体空间画布：桌面端左栏行程 + 右栏地图；移动端全屏地图 + BottomSheet */}
       <div className="workbench-split-stage">
-        {/* 桌面端左栏（降级模式下居中单栏） */}
-        <section
-          className="workbench-canvas-pane"
-          aria-label="行程规划画布"
-        >
-          <div className="canvas-sticky-intent">
-            <IntentCapsules
-              activeIntent={activeIntent}
-              onTrigger={(key, prompt) => void runStreamUpdate(prompt, key)}
-            />
-          </div>
-
+        <section className="workbench-canvas-pane" aria-label="行程规划列表">
           <div className="canvas-scroll-area">{canvasBody}</div>
 
           <AiCanvasDock
             activeDayIndex={activeDayIndex}
+            activeIntent={activeIntent}
+            onTriggerIntent={(key, prompt) => void runStreamUpdate(prompt, key)}
             onSubmitPrompt={(prompt) => void runStreamUpdate(prompt)}
             lastFailedPrompt={lastFailedPrompt}
             onRetryFailed={() => {
@@ -818,32 +986,31 @@ export function TripWorkbench({
           />
         </section>
 
-        {/* 全屏美学地理交互画布（弱网降级时隐藏） */}
         {!mapDegraded && (
-          <section className="workbench-map-pane" aria-label="交互式美学地图">
+          <section className="workbench-map-pane" aria-label="路线地图">
             <EditorialMap
               center={trip.destination.center}
+              centerCoordSystem={trip.destination.coordSystem}
+              destinationName={trip.destination.name}
+              tripId={trip.isDemo ? undefined : collaborativeTripId}
               days={trip.days}
               nearbyPois={trip.nearbyPois}
               isCoastal={trip.isCoastal}
+              onDayRoutesResolved={handleDayRoutesResolved}
             />
           </section>
         )}
 
-        {/* 移动端三档 Bottom Sheet（仅 <1024px 且非单栏降级模式可见） */}
         {!mapDegraded && (
           <div className="workbench-mobile-sheet-host">
-            <BottomSheet
-              header={
-                <IntentCapsules
-                  activeIntent={activeIntent}
-                  onTrigger={(key, prompt) => void runStreamUpdate(prompt, key)}
-                />
-              }
-            >
+            <BottomSheet>
               <div className="mobile-sheet-body">{canvasBody}</div>
               <AiCanvasDock
                 activeDayIndex={activeDayIndex}
+                activeIntent={activeIntent}
+                onTriggerIntent={(key, prompt) =>
+                  void runStreamUpdate(prompt, key)
+                }
                 onSubmitPrompt={(prompt) => void runStreamUpdate(prompt)}
                 lastFailedPrompt={lastFailedPrompt}
                 onRetryFailed={() => {
@@ -855,29 +1022,19 @@ export function TripWorkbench({
         )}
       </div>
 
-      {/* 非侵入式毛玻璃景点详情抽屉 */}
+      {mapDegraded && <SiteFooter />}
+
       <SpotDetailDrawer
         days={trip.days}
         nearbyPois={trip.nearbyPois}
         onAddNearbyPoi={handleAddNearbyPoi}
       />
 
-      {/* 协作与创建捷径底浮标（桌面端右下角与地图分离） */}
-      {!trip.collaborativeUrl && (
-        <button
-          type="button"
-          className="wb-collab-fab glass-pill-btn"
-          onClick={() =>
-            router.push(
-              `/trips/new?template=${encodeURIComponent(trip.id)}&destination=${encodeURIComponent(trip.destination.name)}`,
-            )
-          }
-        >
-          <IconUsers size={14} />
-          <span>发起多人共创</span>
-          <IconArrowRight size={14} />
-        </button>
-      )}
+      <CollabInviteModal
+        trip={trip}
+        open={collabModalOpen}
+        onClose={() => setCollabModalOpen(false)}
+      />
     </div>
   );
 }

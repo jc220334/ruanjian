@@ -314,63 +314,61 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
 
   return (
     <AppShell
-      modeBadge="成员空间 · 外部核价截图"
-      title="把外部查到的车次，放回共同计划。"
-      subtitle="软件不查票、不购票；使用者从官方渠道查询后上传截图，本人确认并由创建人定稿。"
+      title="把查好的车次，放回共同计划"
+      subtitle="在 12306 或地图查好车次后上传截图，大家核对确认后就能统一写入行程。"
       tripId={tripId}
+      activeTripTab="collab"
       navItems={[
         {
           id: "collaborate",
           label: "整理共识",
           href: `${root}/collaborate`,
-          icon: <IconUsers size={16} />,
+          icon: <IconUsers size={15} />,
           stepIndex: 1,
         },
         {
           id: "plans",
           label: "比较方案",
           href: `${root}/plans`,
-          icon: <IconLayers size={16} />,
+          icon: <IconLayers size={15} />,
           stepIndex: 2,
         },
         {
           id: "plan",
           label: "共享行程",
           href: `${root}/plan`,
-          icon: <IconCalendar size={16} />,
+          icon: <IconCalendar size={15} />,
           stepIndex: 3,
         },
       ]}
-      headerActionsPlacement="header"
-      secondaryItemsPlacement="stage"
       secondaryItems={[
         {
           id: "map",
           label: "地点与天气",
           href: `${root}/map`,
-          icon: <IconMapPin size={16} />,
+          icon: <IconMapPin size={15} />,
         },
         {
           id: "transport",
-          label: "交通截图",
+          label: "车次截图",
           href: `${root}/transport`,
-          icon: <IconRoute size={16} />,
+          icon: <IconRoute size={15} />,
           active: true,
         },
         {
           id: "materials",
-          label: "群聊与截图",
+          label: "群聊导入",
           href: `${root}/materials`,
-          icon: <IconFileText size={16} />,
+          icon: <IconFileText size={15} />,
         },
       ]}
       headerActions={
-        <Link className="button" href={`${root}/plans`}>
-          返回候选方案
+        <Link className="glass-pill-btn" href={`${root}/plans`}>
+          返回比较方案
         </Link>
       }
-      footerText="周末共创 · 外部查询与截图回填"
-      footerNote="软件不购票、不付款、不退订；交通价格以官方渠道为准。"
+      footerText="漫游志 · 车次截图核对"
+      footerNote="车次余票与实际价格以官方购票平台为准"
     >
       {error && <p className="feedback error">{error}</p>}
       {notice && <p className="feedback">{notice}</p>}

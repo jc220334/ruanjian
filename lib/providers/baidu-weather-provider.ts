@@ -157,7 +157,7 @@ export type WeatherResult = {
   }>;
   alerts: Array<Record<string, unknown>>;
   metadata: {
-    provider: "baidu";
+    provider: "baidu" | "qweather";
     sourceKind: "weather_forecast";
     confidence: "estimated";
     requiresUserRecheck: true;
@@ -244,11 +244,16 @@ function normalizeLocation(location: string): string {
 }
 
 function resolveApiKey(override: string | undefined): string {
+  const providerName =
+    process.env.WEATHER_PROVIDER_NAME?.trim().toLowerCase() ?? "";
   const key = (
     override !== undefined
       ? override
-      : process.env.WEATHER_API_KEY?.trim() ||
-        process.env.MAP_API_KEY?.trim() ||
+      : process.env.BAIDU_WEATHER_API_KEY?.trim() ||
+        (providerName === "auto"
+          ? process.env.MAP_API_KEY?.trim()
+          : process.env.WEATHER_API_KEY?.trim() ||
+            process.env.MAP_API_KEY?.trim()) ||
         ""
   ).trim();
   if (!key) {

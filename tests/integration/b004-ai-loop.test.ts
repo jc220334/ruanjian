@@ -84,6 +84,14 @@ describe("B-004 DeepSeek tool loop", () => {
       "experience",
       "safe",
     ]);
+    expect(result.aiRun.promptVersion).toMatch(/^a-plan-/);
+    expect(
+      result.plans.every(
+        (plan) =>
+          typeof plan.score?.totalScore === "number" &&
+          typeof plan.recommendationRank === "number",
+      ),
+    ).toBe(true);
     expect(result.toolLoop.observations.map((item) => item.toolName)).toEqual(
       expect.arrayContaining([
         "get_weather",
@@ -93,6 +101,39 @@ describe("B-004 DeepSeek tool loop", () => {
       ]),
     );
     expect(result.aiRun.validation).toBe("passed");
+  });
+
+  it("rejects invalid three-plan lineup costs via validateThreePlanLineup and falls back", async () => {
+    const context = await buildPlanAgentContext(
+      new Request(`http://localhost/api/trips/${DEMO_TRIP_ID}/ai/plans/generate`),
+      DEMO_TRIP_ID,
+    );
+    const invalidLineup = demoPlans.map((plan) =>
+      plan.type === "budget"
+        ? { ...plan, estimatedTotalCostCents: 999999 }
+        : plan,
+    );
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(completion({ content: "工具已执行" }))
+      .mockResolvedValue(
+        completion({ content: JSON.stringify({ plans: invalidLineup }) }),
+      );
+
+    const result = await generatePlansWithTools({
+      context,
+      config: {
+        mode: "live",
+        baseUrl: "https://deepseek.test/v1",
+        apiKey: "test-key",
+        model: "deepseek-chat",
+        maxRetries: 0,
+        fetchFn,
+      },
+    });
+
+    expect(result.execution.usedFallback).toBe(true);
+    expect(result.plans).toHaveLength(3);
   });
 
   it("executes a live tool call and feeds the result back to the model", async () => {

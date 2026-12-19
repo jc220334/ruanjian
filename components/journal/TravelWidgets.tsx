@@ -180,6 +180,7 @@ export function ProgressRingPill({
 
 export interface ScenicCityStamp {
   city: string;
+  chipLabel?: string;
   landmark: string;
   file: string;
   code: string;
@@ -196,29 +197,29 @@ export const SCENIC_CITY_STAMPS: ScenicCityStamp[] = [
   },
   {
     city: "杭州",
-    landmark: "杭州 · 西湖雷峰夕照",
-    file: "/images/china/hangzhou-west-lake.jpg",
+    landmark: "杭州 · 西湖晨雾断桥",
+    file: "/images/china/hangzhou-westlake-hd.jpg",
     code: "HGH",
     en: "HANGZHOU",
   },
   {
     city: "苏州",
-    landmark: "苏州 · 山塘街水乡运河",
-    file: "/images/china/suzhou-water-town.jpg",
+    landmark: "苏州 · 姑苏古典园林",
+    file: "/images/china/suzhou-garden.jpg",
     code: "SZV",
     en: "SUZHOU",
   },
   {
     city: "厦门",
-    landmark: "厦门 · 鼓浪屿海岸实景",
-    file: "/images/china/xiamen-gulangyu.jpg",
+    landmark: "厦门 · 沙坡尾暮色渔港",
+    file: "/images/china/xiamen-shapowei.jpg",
     code: "XMN",
     en: "XIAMEN",
   },
   {
     city: "桂林",
-    landmark: "桂林 · 漓江喀斯特山水",
-    file: "/images/china/guilin-li-river.jpg",
+    landmark: "桂林 · 遇龙河喀斯特山水",
+    file: "/images/china/guilin-yulong-bamboo.jpg",
     code: "KWL",
     en: "GUILIN",
   },
@@ -231,8 +232,8 @@ export const SCENIC_CITY_STAMPS: ScenicCityStamp[] = [
   },
   {
     city: "西安",
-    landmark: "西安 · 古城钟楼实景",
-    file: "/images/china/xian-ancient-city.jpg",
+    landmark: "西安 · 古城墙日落骑行",
+    file: "/images/china/xian-city-wall.jpg",
     code: "XIY",
     en: "XI'AN",
   },
@@ -256,6 +257,22 @@ export const SCENIC_CITY_STAMPS: ScenicCityStamp[] = [
     file: "/images/china/luoyang-longmen.jpg",
     code: "LYA",
     en: "LUOYANG",
+  },
+  {
+    city: "青岛",
+    chipLabel: "青岛 · 八大关",
+    landmark: "青岛 · 八大关秋日梧桐",
+    file: "/images/china/qingdao-badaguan.jpg",
+    code: "TAO",
+    en: "BADAGUAN",
+  },
+  {
+    city: "杭州",
+    chipLabel: "杭州 · 龙井",
+    landmark: "杭州 · 龙井晨雾茶园",
+    file: "/images/china/hangzhou-longjing-tea.jpg",
+    code: "HGH",
+    en: "LONGJING",
   },
 ];
 
@@ -923,30 +940,48 @@ export function PrivacyBudgetSlider({
 }
 
 const STAMP_PAGE_0 = SCENIC_CITY_STAMPS.slice(0, 6);
-const STAMP_PAGE_1 = [
-  ...SCENIC_CITY_STAMPS.slice(6, 10),
-  SCENIC_CITY_STAMPS[0],
-  SCENIC_CITY_STAMPS[1],
-];
+const STAMP_PAGE_1 = SCENIC_CITY_STAMPS.slice(6, 12);
 
 export function JourneyComposerPreview({
   origin,
   destination,
   memberCount,
   onPickDestination,
+  title,
+  organizerName,
+  startAt,
+  endAt,
+  budget,
+  preferences,
 }: {
   origin: string;
   destination: string;
   memberCount: number;
   onPickDestination: (city: string) => void;
+  title?: string;
+  organizerName?: string;
+  startAt?: string;
+  endAt?: string;
+  budget?: string;
+  preferences?: string;
 }) {
   const [stampPage, setStampPage] = useState<0 | 1>(0);
   const displayDest = destination.trim() || "青岛";
   const activeStamp = resolveScenicCityStamp(displayDest);
   const visibleStamps = stampPage === 0 ? STAMP_PAGE_0 : STAMP_PAGE_1;
 
+  const daysCount = (() => {
+    if (!startAt || !endAt) return 2;
+    const s = startAt.slice(0, 10);
+    const e = endAt.slice(0, 10);
+    const diff = Math.round(
+      (new Date(e).getTime() - new Date(s).getTime()) / 86_400_000,
+    );
+    return Number.isFinite(diff) && diff >= 0 ? diff + 1 : 2;
+  })();
+
   return (
-    <aside className="composer-visual-stage" aria-label="目的地实景明信片预览">
+    <aside className="composer-visual-stage" aria-label="目的地实景明信片与行程摘要">
       <RealScenicArchStage
         destinationName={displayDest}
         originName={origin}
@@ -969,10 +1004,10 @@ export function JourneyComposerPreview({
 
         <div className="scenic-postage-grid">
           {visibleStamps.map((item, idx) => {
-            const isSelected = activeStamp.city === item.city && Boolean(destination.trim() || item.city === "青岛");
+            const isSelected = activeStamp.file === item.file && Boolean(destination.trim() || item.city === "青岛");
             return (
               <button
-                key={`${stampPage}-${item.city}-${idx}`}
+                key={`${stampPage}-${item.file}-${idx}`}
                 type="button"
                 className={
                   isSelected
@@ -990,12 +1025,47 @@ export function JourneyComposerPreview({
                     className="object-cover"
                   />
                 </span>
-                <span className="scenic-postage-city">{item.city}</span>
+                <span className="scenic-postage-city">{item.chipLabel ?? item.city}</span>
               </button>
             );
           })}
         </div>
       </div>
+
+      <section className="composer-live-summary" aria-label="实时行程摘要">
+        <div className="composer-live-summary-head">
+          <h3>行程摘要</h3>
+          <span className="pill tabular-nums">{daysCount} 天 · {memberCount} 人</span>
+        </div>
+        <dl className="composer-summary-list tabular-nums">
+          <div>
+            <dt>行程名称</dt>
+            <dd>{title?.trim() || `${origin.trim() || "北京"} → ${displayDest}`}</dd>
+          </div>
+          <div>
+            <dt>发起人与人数</dt>
+            <dd>{organizerName?.trim() || "待填昵称"} 等 {memberCount} 位同伴</dd>
+          </div>
+          <div>
+            <dt>出行档期</dt>
+            <dd>
+              {startAt && endAt
+                ? `${startAt.slice(5, 10)} 至 ${endAt.slice(5, 10)}`
+                : "待选日期"}
+            </dd>
+          </div>
+          <div>
+            <dt>个人预算</dt>
+            <dd>{budget?.trim() ? `约 ¥${budget.trim()}/人（保密）` : "暂未设上限"}</dd>
+          </div>
+          {preferences?.trim() && (
+            <div>
+              <dt>共同偏好</dt>
+              <dd>{preferences.trim()}</dd>
+            </div>
+          )}
+        </dl>
+      </section>
     </aside>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import type {
   AppNotification,
   ChangeRecordView,
@@ -35,13 +36,22 @@ export function LiveChanges({
   workspace,
   plan,
   onPublished,
+  prefill,
 }: {
   tripId: string;
   member: MemberSession;
   workspace: TripWorkspaceV04;
   plan: FinalTripPlan;
   onPublished: () => Promise<void>;
+  prefill?: {
+    type: string;
+    urgency: string;
+    segmentId: string;
+    title: string;
+    description: string;
+  } | null;
 }) {
+  const searchParams = useSearchParams();
   const prefix = `/api/trips/${encodeURIComponent(tripId)}`;
   const [changes, setChanges] = useState<ChangeRecordView[]>([]),
     [notifications, setNotifications] = useState<AppNotification[]>([]),
@@ -51,6 +61,41 @@ export function LiveChanges({
       change: ChangeRecordView;
       optionId: string;
     } | null>(null);
+
+  const initialType = prefill?.type ?? searchParams.get("prefillType");
+  const initialUrgency =
+    prefill?.urgency ?? searchParams.get("prefillUrgency");
+  const initialSeg = prefill?.segmentId ?? searchParams.get("prefillSegment");
+  const initialTitle = prefill?.title ?? searchParams.get("prefillTitle");
+  const initialDesc = prefill?.description ?? searchParams.get("prefillDesc");
+
+  const [formType, setFormType] = useState(initialType || "weather_rain");
+  const [formUrgency, setFormUrgency] = useState(
+    initialUrgency || "hours_away",
+  );
+  const [formSegmentId, setFormSegmentId] = useState(
+    initialSeg || plan.sharedSegments[0]?.id || plan.branches[0]?.id || "",
+  );
+  const [formTitle, setFormTitle] = useState(initialTitle || "");
+  const [formDescription, setFormDescription] = useState(initialDesc || "");
+  const [prefillBanner, setPrefillBanner] = useState(
+    initialType || initialTitle || initialDesc
+      ? "已根据目的地天气风险自动预填避雨提案，请核对受影响行程段后发起。"
+      : "",
+  );
+
+  useEffect(() => {
+    if (!prefill) return;
+    const rafId = requestAnimationFrame(() => {
+      if (prefill.type) setFormType(prefill.type);
+      if (prefill.urgency) setFormUrgency(prefill.urgency);
+      if (prefill.segmentId) setFormSegmentId(prefill.segmentId);
+      if (prefill.title) setFormTitle(prefill.title);
+      if (prefill.description) setFormDescription(prefill.description);
+      setPrefillBanner("已根据目的地天气风险自动预填避雨提案，请核对受影响行程段后发起。");
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [prefill]);
   const refresh = useCallback(async () => {
     try {
       const [c, n] = await Promise.all([
@@ -90,25 +135,31 @@ export function LiveChanges({
   }
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
     await act(async () => {
-      const id = String(f.get("segment"));
-      const s = plan.sharedSegments.find((s) => s.id === id);
-      const b = plan.branches.find((b) => b.id === id);
+      const id =
+        formSegmentId ||
+        plan.sharedSegments[0]?.id ||
+        plan.branches[0]?.id ||
+        "";
+      const s = plan.sharedSegments.find((seg) => seg.id === id);
+      const b = plan.branches.find((br) => br.id === id);
       await request(`${prefix}/changes`, "", {
         method: "POST",
         timeoutMs: LONG_REQUEST_TIMEOUT_MS.changes,
         body: JSON.stringify({
-          type: f.get("type"),
-          urgency: f.get("urgency") || "hours_away",
-          title: f.get("title"),
-          description: f.get("description"),
+          type: formType,
+          urgency: formUrgency || "hours_away",
+          title: formTitle,
+          description: formDescription,
           occurredAt: new Date().toISOString(),
           impactedSegmentIds: s ? [s.id] : [],
           impactedBranchIds: b ? [b.id] : [],
           impactedMemberIds: s?.participantIds ?? b?.participantIds ?? [],
         }),
       });
+      setFormTitle("");
+      setFormDescription("");
+      setPrefillBanner("");
     });
   }
   return (
@@ -127,12 +178,21 @@ export function LiveChanges({
           {error}。表单已保留，请同步最新版本后重试。
         </p>
       )}
+      {prefillBanner && (
+        <p role="status" className="feedback">
+          {prefillBanner}
+        </p>
+      )}
       {member.role === "organizer" && (
         <form onSubmit={create}>
           <div className="form-grid">
             <label>
               事件类型
-              <select name="type">
+              <select
+                name="type"
+                value={formType}
+                onChange={(e) => setFormType(e.target.value)}
+              >
                 <option value="weather_rain">降雨</option>
                 <option value="transport_delay">交通延误</option>
                 <option value="booking_canceled">预约取消</option>
@@ -143,7 +203,11 @@ export function LiveChanges({
             </label>
             <label>
               紧急程度
-              <select name="urgency" defaultValue="hours_away">
+              <select
+                name="urgency"
+                value={formUrgency}
+                onChange={(e) => setFormUrgency(e.target.value)}
+              >
                 <option value="hours_away">数小时后发生</option>
                 <option value="within_2h">2 小时内</option>
                 <option value="within_15m">15 分钟内</option>
@@ -152,7 +216,12 @@ export function LiveChanges({
             </label>
             <label>
               受影响行程或个人分支
-              <select name="segment" required>
+              <select
+                name="segment"
+                required
+                value={formSegmentId}
+                onChange={(e) => setFormSegmentId(e.target.value)}
+              >
                 {plan.sharedSegments.map((s) => (
                   <option value={s.id} key={s.id}>
                     {s.title}
@@ -167,11 +236,23 @@ export function LiveChanges({
             </label>
             <label>
               事件标题
-              <input name="title" required maxLength={80} />
+              <input
+                name="title"
+                required
+                maxLength={80}
+                value={formTitle}
+                onChange={(e) => setFormTitle(e.target.value)}
+              />
             </label>
             <label>
               事件描述
-              <input name="description" required maxLength={500} />
+              <input
+                name="description"
+                required
+                maxLength={500}
+                value={formDescription}
+                onChange={(e) => setFormDescription(e.target.value)}
+              />
             </label>
           </div>
           <div className="actions">

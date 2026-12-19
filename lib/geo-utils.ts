@@ -1,7 +1,48 @@
-import type { ItineraryItem, TransitMode } from "@/types/editorial-trip";
+import type { CoordSystem, ItineraryItem, TransitMode } from "@/types/editorial-trip";
 
 const EARTH_RADIUS_KM = 6371;
 const TILE_SIZE = 256;
+const X_PI = (Math.PI * 3000.0) / 180.0;
+
+/** 将国测局 GCJ-02 坐标转换为百度 BD-09 坐标 [lng, lat]。 */
+export function gcj02ToBd09(lng: number, lat: number): [number, number] {
+  const z = Math.hypot(lng, lat) + 0.00002 * Math.sin(lat * X_PI);
+  const theta = Math.atan2(lat, lng) + 0.000003 * Math.cos(lng * X_PI);
+  return [
+    Number((z * Math.cos(theta) + 0.0065).toFixed(6)),
+    Number((z * Math.sin(theta) + 0.006).toFixed(6)),
+  ];
+}
+
+/** 将百度 BD-09 坐标转换为国测局 GCJ-02 坐标 [lng, lat]。 */
+export function bd09ToGcj02(lng: number, lat: number): [number, number] {
+  const x = lng - 0.0065;
+  const y = lat - 0.006;
+  const z = Math.hypot(x, y) - 0.00002 * Math.sin(y * X_PI);
+  const theta = Math.atan2(y, x) - 0.000003 * Math.cos(x * X_PI);
+  return [
+    Number((z * Math.cos(theta)).toFixed(6)),
+    Number((z * Math.sin(theta)).toFixed(6)),
+  ];
+}
+
+/** 按坐标类型统一规范化为百度 BD-09 坐标（未标记默认为 GCJ-02）。 */
+export function toBd09Coords(
+  coords: [number, number],
+  coordSystem?: CoordSystem,
+): [number, number] {
+  if (coordSystem === "bd09") return coords;
+  return gcj02ToBd09(coords[0], coords[1]);
+}
+
+/** 按坐标类型统一规范化为 GCJ-02 坐标（用于非百度 SVG/瓦片回退层）。 */
+export function toGcj02Coords(
+  coords: [number, number],
+  coordSystem?: CoordSystem,
+): [number, number] {
+  if (coordSystem === "bd09") return bd09ToGcj02(coords[0], coords[1]);
+  return coords;
+}
 
 export function toRadians(deg: number): number {
   return (deg * Math.PI) / 180;
@@ -52,19 +93,28 @@ export function worldToLngLat(
   return [lng, lat];
 }
 
-/** 根据一组坐标计算适配视口的中心点与缩放等级。 */
+export type FitBoundsPadding =
+  | number
+  | { top: number; right: number; bottom: number; left: number };
+
+/** 根据一组坐标计算适配视口的中心点与缩放等级，支持非对称安全边距。 */
 export function computeFitBounds(
   points: [number, number][],
   viewportWidth: number,
   viewportHeight: number,
-  padding = 72,
+  padding: FitBoundsPadding = 72,
 ): { center: [number, number]; zoom: number } {
   if (points.length === 0) {
     return { center: [120.32, 36.06], zoom: 12 };
   }
   if (points.length === 1) {
-    return { center: points[0], zoom: 13.4 };
+    return { center: points[0], zoom: 13.6 };
   }
+
+  const pad =
+    typeof padding === "number"
+      ? { top: padding, right: padding, bottom: padding, left: padding }
+      : padding;
 
   let minLng = Infinity;
   let maxLng = -Infinity;
@@ -77,21 +127,29 @@ export function computeFitBounds(
     if (lat > maxLat) maxLat = lat;
   }
 
-  const center: [number, number] = [
-    (minLng + maxLng) / 2,
-    (minLat + maxLat) / 2,
-  ];
-  const usableW = Math.max(180, viewportWidth - padding * 2);
-  const usableH = Math.max(180, viewportHeight - padding * 2);
+  const usableW = Math.max(120, viewportWidth - pad.left - pad.right);
+  const usableH = Math.max(120, viewportHeight - pad.top - pad.bottom);
 
   const pMin = lngLatToWorld(minLng, maxLat, 0);
   const pMax = lngLatToWorld(maxLng, minLat, 0);
-  const dx = Math.max(0.0005, Math.abs(pMax.x - pMin.x));
-  const dy = Math.max(0.0005, Math.abs(pMax.y - pMin.y));
+  const dx = Math.max(0.0004, Math.abs(pMax.x - pMin.x));
+  const dy = Math.max(0.0004, Math.abs(pMax.y - pMin.y));
 
   const zoomX = Math.log2(usableW / dx);
   const zoomY = Math.log2(usableH / dy);
-  const zoom = Math.max(9.2, Math.min(14.5, Math.min(zoomX, zoomY) - 0.15));
+  const zoom = Math.max(9.2, Math.min(15.2, Math.min(zoomX, zoomY) - 0.12));
+
+  // 将几何中心向安全区中央偏移（避开右侧控件或底边栏）
+  const bboxCenterLng = (minLng + maxLng) / 2;
+  const bboxCenterLat = (minLat + maxLat) / 2;
+  const centerWorld = lngLatToWorld(bboxCenterLng, bboxCenterLat, zoom);
+  const offsetX = (pad.right - pad.left) / 2;
+  const offsetY = (pad.bottom - pad.top) / 2;
+  const center = worldToLngLat(
+    centerWorld.x + offsetX,
+    centerWorld.y + offsetY,
+    zoom,
+  );
 
   return { center, zoom };
 }
@@ -123,7 +181,7 @@ export function estimateTransitBetween(
   };
 }
 
-/** 拖拽或增删节点后，刷新当日所有相邻节点的通勤衔接。 */
+/** 拖拽或增删节点后，刷新当日所有相邻节点的通勤衔接（清除旧路网轨迹以便重新规划）。 */
 export function recalculateDayTransits(items: ItineraryItem[]): ItineraryItem[] {
   return items.map((item, idx) => {
     const next = items[idx + 1];
@@ -132,9 +190,15 @@ export function recalculateDayTransits(items: ItineraryItem[]): ItineraryItem[] 
       delete rest.transitToNext;
       return rest;
     }
+    const est = estimateTransitBetween(item.coordinates, next.coordinates);
     return {
       ...item,
-      transitToNext: estimateTransitBetween(item.coordinates, next.coordinates),
+      transitToNext: {
+        mode: est.mode,
+        durationMin: est.durationMin,
+        distanceKm: est.distanceKm,
+        routeSource: "estimated",
+      },
     };
   });
 }

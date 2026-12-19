@@ -148,30 +148,30 @@ export function MaterialImport({
   }
   return (
     <AppShell
-      modeBadge={formal ? "成员空间 · 来源核对" : "演示空间 · 来源核对"}
-      title="把群聊里的想法，整理清楚。"
-      subtitle="粘贴文字或上传截图，核对来源后再决定如何使用。"
+      title="把群聊里的想法，整理清楚"
+      subtitle="粘贴群聊文字或上传聊天截图，逐条核对后再加入大家的共识板。"
       tripId={tripId}
+      activeTripTab="collab"
       navItems={[
         {
           id: "collaborate",
           label: "整理共识",
           href: `/trips/${tripId}/collaborate`,
-          icon: <IconUsers size={16} />,
+          icon: <IconUsers size={15} />,
           stepIndex: 1,
         },
         {
           id: "plans",
           label: "比较方案",
           href: `/trips/${tripId}/plans`,
-          icon: <IconLayers size={16} />,
+          icon: <IconLayers size={15} />,
           stepIndex: 2,
         },
         {
           id: "plan",
           label: "共享行程",
           href: `/trips/${tripId}/plan`,
-          icon: <IconCalendar size={16} />,
+          icon: <IconCalendar size={15} />,
           stepIndex: 3,
         },
       ]}
@@ -182,38 +182,38 @@ export function MaterialImport({
                 id: "map",
                 label: "地点与天气",
                 href: `/trips/${tripId}/map`,
-                icon: <IconMapPin size={16} />,
+                icon: <IconMapPin size={15} />,
               },
             ]
           : []),
         {
           id: "materials",
-          label: "群聊与截图",
+          label: "群聊导入",
           href: `/trips/${tripId}/materials`,
-          icon: <IconFileText size={16} />,
+          icon: <IconFileText size={15} />,
           active: true,
         },
         {
           id: "transport",
-          label: "交通截图",
+          label: "车次截图",
           href: `/trips/${tripId}/transport`,
-          icon: <IconRoute size={16} />,
+          icon: <IconRoute size={15} />,
         },
       ]}
       sidebarFooter={
         <div className="identity-bar-meta">
           <p className="muted">
-            所有提取出的需求需经人工核对并点击写入，不会擅自覆盖已确认约束。
+            提取出的想法需要你核对并点击确认，才会正式写入共识板。
           </p>
         </div>
       }
       headerActions={
-        <Link className="button" href={`/trips/${tripId}/collaborate`}>
-          返回共识板
+        <Link className="glass-pill-btn" href={`/trips/${tripId}/collaborate`}>
+          返回同伴与共识
         </Link>
       }
-      footerText="周末共创 · 材料导入与来源核对"
-      footerNote="提取结果仅作为草稿候选，不代表实时余票或最终约束"
+      footerText="漫游志 · 群聊想法整理"
+      footerNote="提取结果需人工核对后生效"
     >
       <div className="bento-grid-12">
         <section className="panel span-7">

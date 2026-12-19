@@ -5,9 +5,9 @@ import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "漫游志 · 周末共创 | 高颜值交互式旅行规划助手",
+  title: "漫游志 · 周末和朋友一起出发",
   description:
-    "杂志级视觉美感、空间地理感知与生成式交互编排的现代 Web 旅行规划与多人协作助手。",
+    "看实景、看地图、问 AI 随手调路线，和同伴把周末的吃住行一次定好。",
 };
 
 const THEME_INIT_SCRIPT = `

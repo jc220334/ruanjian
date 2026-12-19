@@ -3,7 +3,7 @@ import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { demoMembers } from "@/lib/mock-data/five-person-trip";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import { getRequestMemberId, isDemoTrip } from "@/lib/mock-services/store";
-import { consumeAiQuota } from "@/lib/security/rate-limit";
+import { consumeAiQuotaPersistent } from "@/lib/security/rate-limit";
 
 export async function authorizeAndConsumeAiAccess(params: {
   request: Request;
@@ -41,7 +41,7 @@ export async function authorizeAndConsumeAiAccess(params: {
     access = { memberId: member.id, role: member.role };
   }
 
-  consumeAiQuota({
+  await consumeAiQuotaPersistent({
     tripId: params.tripId,
     memberId: access.memberId,
   });

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>周末共创 · 青岛五人周末</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&amp;family=Plus+Jakarta+Sans:wght@500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "on-surface-variant": "#3f484c",
+            "background": "#f8f9ff",
+            "on-tertiary": "#ffffff",
+            "on-tertiary-fixed-variant": "#8a1c10",
+            "secondary-fixed-dim": "#bcc9c7",
+            "on-tertiary-container": "#ffe7e3",
+            "inverse-on-surface": "#e9f1ff",
+            "on-surface": "#011d35",
+            "surface-dim": "#c4dcfd",
+            "on-error": "#ffffff",
+            "surface-container-lowest": "#ffffff",
+            "inverse-surface": "#19324b",
+            "on-tertiary-fixed": "#410100",
+            "surface-tint": "#006781",
+            "secondary": "#54615f",
+            "outline": "#6f787d",
+            "on-primary-fixed-variant": "#004d62",
+            "on-primary-container": "#d3f1ff",
+            "on-secondary-fixed-variant": "#3d4947",
+            "error-container": "#ffdad6",
+            "secondary-fixed": "#d7e5e2",
+            "surface-variant": "#d1e4ff",
+            "primary-fixed-dim": "#81d1f0",
+            "outline-variant": "#bec8cd",
+            "tertiary": "#9b281b",
+            "primary-container": "#0e7490",
+            "tertiary-fixed-dim": "#ffb4a8",
+            "on-error-container": "#93000a",
+            "surface-bright": "#f8f9ff",
+            "on-secondary-fixed": "#121e1c",
+            "surface": "#f8f9ff",
+            "on-primary": "#ffffff",
+            "tertiary-container": "#bc4030",
+            "inverse-primary": "#81d1f0",
+            "primary": "#005a71",
+            "on-primary-fixed": "#001f29",
+            "on-secondary": "#ffffff",
+            "surface-container-high": "#dbe9ff",
+            "tertiary-fixed": "#ffdad4",
+            "on-secondary-container": "#5a6765",
+            "surface-container": "#e5efff",
+            "surface-container-low": "#eef4ff",
+            "on-background": "#011d35",
+            "surface-container-highest": "#d1e4ff",
+            "error": "#ba1a1a",
+            "secondary-container": "#d7e5e2",
+            "primary-fixed": "#b9eaff"
+          },
+          "borderRadius": {
+            "DEFAULT": "1rem",
+            "lg": "2rem",
+            "xl": "3rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "space-xs": "0.25rem",
+            "gutter": "1.25rem",
+            "margin": "1.5rem",
+            "space-lg": "1.5rem",
+            "space-sm": "0.5rem",
+            "space-xl": "2.5rem",
+            "space-md": "1rem"
+          },
+          "fontFamily": {
+            "body-md": ["DM Sans"],
+            "headline-sm": ["Plus Jakarta Sans"],
+            "headline-xl-mobile": ["Plus Jakarta Sans"],
+            "body-sm": ["DM Sans"],
+            "label-md": ["DM Sans"],
+            "headline-lg-mobile": ["Plus Jakarta Sans"],
+            "body-lg": ["DM Sans"],
+            "headline-xl": ["Plus Jakarta Sans"],
+            "label-sm": ["DM Sans"],
+            "label-lg": ["DM Sans"],
+            "headline-lg": ["Plus Jakarta Sans"],
+            "headline-md": ["Plus Jakarta Sans"]
+          },
+          "fontSize": {
+            "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "headline-sm": ["18px", { "lineHeight": "26px", "fontWeight": "600" }],
+            "headline-xl-mobile": ["28px", { "lineHeight": "34px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "body-sm": ["12px", { "lineHeight": "18px", "fontWeight": "400" }],
+            "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600" }],
+            "headline-lg-mobile": ["24px", { "lineHeight": "30px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-xl": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+            "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.03em", "fontWeight": "500" }],
+            "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.01em", "fontWeight": "600" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.015em", "fontWeight": "700" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }]
+          }
+        }
+      }
+    }
+  </script>
+<style>
+    /* Tactile paper & stamp silhouettes */
+    .pebble-orb {
+      border-radius: 58% 42% 48% 52% / 46% 54% 46% 54%;
+    }
+    .scallop-stamp {
+      background-image: radial-gradient(circle at 0 50%, transparent 5px, currentColor 5.5px),
+                        radial-gradient(circle at 100% 50%, transparent 5px, currentColor 5.5px);
+      background-size: 100% 14px;
+    }
+    .ticket-notch {
+      -webkit-mask-image: radial-gradient(circle at 0 50%, transparent 8px, black 8.5px),
+                          radial-gradient(circle at 100% 50%, transparent 8px, black 8.5px);
+      -webkit-mask-composite: source-in;
+      mask-composite: intersect;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md antialiased selection:bg-primary-fixed selection:text-on-primary-fixed pb-32">
+<!-- 1. Floating Capsule TopNavBar (Shared Component) -->
+<header class="sticky top-4 z-40 mx-6 mt-4">
+<nav class="floating pill-shaped rounded-full bg-surface-container-lowest/90 backdrop-blur-md shadow-md flex justify-between items-center w-full max-w-7xl mx-auto px-6 py-2.5">
+<!-- Brand Emblem & Name -->
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-full bg-primary-fixed flex items-center justify-center text-primary shadow-sm">
+<span class="material-symbols-outlined text-[20px]">sailing</span>
+</div>
+<span class="text-headline-sm font-headline-sm font-bold text-on-surface tracking-tight">周末共创</span>
+</div>
+<!-- Desktop Navigation Links -->
+<div class="hidden md:flex items-center gap-8">
+<a class="text-label-lg font-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="#">共识板</a>
+<a class="text-label-lg font-label-lg text-on-surface-variant hover:text-on-surface transition-colors" href="#">三方案对比</a>
+<a class="text-label-lg font-label-lg text-primary font-bold border-b-2 border-primary pb-1" href="#">共享行程</a>
+</div>
+<!-- Trailing Actions & Avatar Cluster -->
+<div class="flex items-center gap-3">
+<button class="hidden sm:inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-primary-container text-on-primary text-label-md font-label-md hover:opacity-95 active:scale-95 transition-all duration-200" type="button">
+          + 邀请
+        </button>
+<button aria-label="群聊" class="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low transition-colors active:scale-95" type="button">
+<span class="material-symbols-outlined text-[20px]">forum</span>
+</button>
+<button aria-label="同步" class="w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container-low transition-colors active:scale-95" type="button">
+<span class="material-symbols-outlined text-[20px]">sync_alt</span>
+</button>
+<div class="hidden sm:flex items-center gap-2 pl-2 pr-3 py-1 rounded-full bg-surface-container-low">
+<img class="w-7 h-7 rounded-full object-cover ring-2 ring-surface-container-lowest" data-alt="A cheerful young Chinese traveler smiling in warm coastal sunlight, wearing a casual linen shirt, soft ocean blue and warm cream editorial photography style, natural skin tones, shallow depth of field." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB9cwbNdjLh7IERdWpm07SRFZXOYrllBLeNXveu4P0C2lBZcrlcysq1lBnASdsSR8eTx3ulfGZhPsxUyEU8qbOjcYIqKGt8X2rBPBvEk7zNGftMGmwAsLZY5LvReVhCpJfhxSfwmA176ZmwhSnI8cYXJ2Y1iqDOEYB2Ivgu06xFXVL0w6D1E_QnT32Xkse4uxlOHb7T2heezkg2AzUZrOdBsZj4oXliNzFi8USOHFdPDGEsgvWcH13dJNb3-RU7Gg"/>
+<span class="text-label-md font-label-md text-on-surface">小张 · 5人同行</span>
+</div>
+</div>
+</nav>
+</header>
+<!-- Main Editorial Canvas -->
+<main class="max-w-7xl mx-auto px-6 md:px-10 pt-10">
+<!-- 2. Non-Rectangular Architectural Hero Collage -->
+<section class="relative grid grid-cols-1 lg:grid-cols-12 gap-10 items-center pb-12">
+<!-- Left: Tall Architectural Arch-Framed Photograph + Postage-Stamp Seal -->
+<div class="lg:col-span-5 relative flex justify-center lg:justify-start">
+<div class="relative w-72 sm:w-80 h-[420px] rounded-t-full rounded-b-lg overflow-hidden shadow-lg bg-surface-container-low">
+<img class="w-full h-full object-cover" data-alt="Architectural editorial photograph of Qingdao's Badaguan seaside promenade featuring iconic red-tiled European roofs nestled among lush green trees, sunlit cobblestone path, and sparkling deep teal ocean horizon, warm coastal light-mode aesthetic with soft cream and ocean blue tones." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBM1tigiMzgYkw7yrziHWa52jhk64tT7IHWnd_9fFOfJNT11Fwh_MOY1bWNP_K5Ns5lPf9qdI34RmHIfPtpz37ZMjKC2g1lMGI9xavnW_vh-U0rIBIdv02Jn918LWEVRd5idTEyvYHbni2cGaE1GE6Av14mIxnteBLbnzIG_huNSZk1dQf4as5xxAVgDz1kTwMWwSNenP7ZXmPlciJvnKyDpOyou7yQxjfPDfyhtDeGaW5dSXbrr7qzHTRIvlYHyA"/>
+</div>
+<!-- Circular Vintage Postage-Stamp Destination Seal -->
+<div class="absolute -bottom-5 right-2 sm:right-6 lg:-right-6 w-32 h-32 rounded-full bg-surface-container-lowest/95 backdrop-blur-sm shadow-md border-2 border-dashed border-primary/40 flex flex-col items-center justify-center text-center p-3 rotate-6">
+<span class="text-label-sm font-label-sm text-primary tracking-widest">QINGDAO</span>
+<span class="text-label-md font-label-md text-on-surface font-bold mt-0.5">青岛 · 12月5—6日</span>
+<span class="text-body-sm font-body-sm text-on-surface-variant mt-0.5">5人共创</span>
+</div>
+</div>
+<!-- Right: Expressive Editorial Headline, Friend Stack & Weather Pebble Orb -->
+<div class="lg:col-span-7 flex flex-col items-start space-y-6 lg:pl-6">
+<div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-secondary-container text-on-secondary-container text-label-md font-label-md">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span>v1 稳妥平衡方案 · 共识已达成</span>
+</div>
+<div class="space-y-3">
+<h1 class="text-headline-xl-mobile md:text-headline-xl font-headline-xl text-on-surface">青岛五人周末</h1>
+<p class="text-body-lg font-body-lg text-on-surface-variant max-w-xl">
+            共创主线与个人返程分轨 — 把红瓦绿树、海风日落与老字号海鲜排进同一张轻盈的周末手账。
+          </p>
+</div>
+<!-- Overlapping Circular Portrait Stack + Soft Organic Pebble Weather Orb -->
+<div class="flex flex-wrap items-center gap-6 pt-2">
+<!-- 5 Friends Portrait Stack -->
+<div class="flex items-center">
+<div class="flex -space-x-3">
+<img class="w-11 h-11 rounded-full object-cover ring-2 ring-surface-container-lowest" data-alt="Portrait of a young Chinese woman with a warm smile and sunglasses resting on her head, sunlit coastal background, soft pastel and ocean blue editorial travel photography." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBOo4x_zyo_Dh39K9gvQwPTuco2E_lTsHDRceYOYwVAOnJjQeoXA77aQdTCmdK3CP27ceIwcAbRnXe1JoKQcOb5yFPUQgkwky3toWfvJmtwIkT9-aGl0kXbAI7txWg3avCXhupG4HyeFDGfk9AZduM12hLsZx-DjqdqPWdqWxtHh-DQ1OjpRm_Joo55V7hJm8yMdd5fV1c0DADpBw0J1WLZotbnZNVQq5cQUV2IMZrL5Q_1uDIbwQa3ch3ocjPYBA"/>
+<img class="w-11 h-11 rounded-full object-cover ring-2 ring-surface-container-lowest" data-alt="Portrait of a young Chinese man in a casual knit sweater enjoying sea breeze, bright natural daylight, warm cream and teal coastal palette." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAi2o0OA3Df1HZ1QulaHQS_mxHiPXI_GQVszqwLi55EzbgDYnS8Y8c_t3EJnC9BzWiwC_6F4AouUxip28GBvTPHU9M-1mg1xhRFhE68kfK4KwcDQfCBBFJTQQQx7gQnBv7rqU5iQwV1Y3EAK03sAyiLJhyRRSfSORyzeF6aEwbCurDCcmQw9CICYTq6KO9KvfFfaorj0M7aec1lwFYuDpSv73c4VBI6f32yds4c0Iv3XuVS23JzrybrIHOkljZujw"/>
+<img class="w-11 h-11 rounded-full object-cover ring-2 ring-surface-container-lowest" data-alt="Portrait of a young Chinese woman holding a vintage film camera outdoors, soft sunlit coastal atmosphere, clean editorial photography." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA5UeTKealE7wERHY86v_DHamqk75IrIZn02ngoCCWfQjK-AjJWVBzfGrR6ZUU5yBVTLkBOyFkkOdfkFqKlDlegE5kwlrnnyKDkIyG6A4vsmCQJMmD9jU8KYKsRGnvXwFSh14gTezPVCdj8RtsJ5-F0hN8kcgYo0-U6Upq-kAHmojfhmXWz2UuvHJ_gbumOES_OnI-sxY6fBXjmuuoThk0M5JR3XIzv1fR3UxC7w_DtAAPVERBnRv2u0p4im3tqXw"/>
+<img class="w-11 h-11 rounded-full object-cover ring-2 ring-surface-container-lowest" data-alt="Portrait of a friendly young Chinese man wearing a light denim jacket by the seaside, bright airy light-mode aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDSsJ2v75IsjHFqqhqSi5phjHB2jWy3I25dOAtnPZvwXC1TXuFAo8dq9U3WG4o9wXhJtsdGinHTRsoRADNTf7L_iSe3kY1wfRtm0dxIukcbjU-lQum4Gwj0xj8x5Oldwc37uNJr1cbwV2Ko7hn_MuqI1T-JNiYlvknPfh35D2eJ18A5AC0KQWUD9_36WOGqc5tAkqF4UDIxQXgu4_UZPAjr-FMHW91RlWudVLX_Abg7WRVKprn-_afM8RrmxuAggw"/>
+<img class="w-11 h-11 rounded-full object-cover ring-2 ring-surface-container-lowest" data-alt="Portrait of a cheerful young Chinese woman with a straw hat in warm afternoon sunlight, coastal editorial travelogue style." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAS6EtYS2zZ_rfzPzpLL79_O_r3rk79xi9tShUZsSLEfOTSc4iHWanmbXpjTES_wavAL4MzXTslf7iHpuinOAfhc8109dwI1Kgumb8-ddnZ0WKg2KoIHik3S-0bnNGUuWOBftxaSW1LMnDkrYz5IBG-qh3_09l-Q7E1QbDT1GssrSgmG7plBzVuXmRPa4tYyLazV-FxKW1vWt5ApLSj0sU_3IboCyiS-_4m3f7FbQ43OVJQJ6hnhubrbE1GCHz96w"/>
+</div>
+<span class="ml-3 text-body-sm font-body-sm text-on-surface-variant">小张、小王、林琳等 5 人</span>
+</div>
+<!-- Soft Organic Pebble-Shaped Weather Orb -->
+<div class="pebble-orb bg-primary-fixed/60 px-5 py-3 flex items-center gap-3 shadow-sm">
+<span class="material-symbols-outlined text-primary text-[22px]">wb_sunny</span>
+<div class="flex flex-col">
+<span class="text-label-lg font-label-lg text-on-primary-fixed tabular-nums">19° / 25°</span>
+<span class="text-label-sm font-label-sm text-on-primary-fixed-variant">晴转多云 · 微风</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Subtle Flowing Coastal Wave Divider -->
+<div aria-hidden="true" class="w-full overflow-hidden my-4 text-primary/15">
+<svg class="w-full h-8" fill="none" viewbox="0 0 1200 40" xmlns="http://www.w3.org/2000/svg">
+<path d="M0 20C150 5 300 35 450 20C600 5 750 35 900 20C1050 5 1150 28 1200 20" stroke="currentColor" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+</div>
+<!-- 3. Unboxed Asymmetric Editorial Body (Zero Boxed Card Grids) -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-12 pt-8">
+<!-- Left Wide Column (8 cols): Flowing Dual-Track Branching Timeline -->
+<section class="lg:col-span-8 space-y-12">
+<!-- Day 1 Pill Heading -->
+<div class="flex items-center gap-4">
+<span class="px-5 py-2 rounded-full bg-primary text-on-primary text-label-lg font-label-lg shadow-sm">Day 1 · 12月5日 周六</span>
+<span class="text-body-md font-body-md text-on-surface-variant">红瓦绿树与海风主线</span>
+</div>
+<!-- Branching Timeline Container -->
+<div class="relative pl-6 sm:pl-10 space-y-12">
+<!-- Main Vertical Track Line -->
+<div class="absolute left-3 sm:left-5 top-4 bottom-6 w-0.5 bg-primary/25 rounded-full"></div>
+<!-- Shared Stop 1 -->
+<div class="relative flex flex-col sm:flex-row sm:items-center gap-5">
+<span class="absolute -left-[22px] sm:-left-[26px] top-6 w-3.5 h-3.5 rounded-full bg-primary ring-4 ring-surface"></span>
+<img class="w-20 h-20 rounded-full object-cover shadow-md shrink-0" data-alt="Sunlit tree-lined avenue in Qingdao Badaguan with historic red-brick villas and autumn-winter foliage, warm editorial travel photography, soft ocean blue and cream tones." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCzoGWkH1GTI7xEa0NIDTHzAuxO0Qb_1UeoNxrJwg5q1CQ5EGsvJr9tlsQne3Tbr3eLVEFud4_FuTuGSAw9nS304XNMDCw-DomQz_D5HwgMA3oBuUMk0mKFWvBQxi6_iJrYiLLhaqxHVqXuJktWrsWETKW856w3vL3K96OtOCjXEXmHmOekGgwrzothOBNmf0FsHERb0vzFqbwhCYK9ITQYWVmw06TJbG02iLr-ILOsLUUi7RPUpH1ZXJV9BqTqdw"/>
+<div class="space-y-1">
+<div class="flex items-center gap-2.5">
+<span class="text-label-lg font-label-lg text-primary tabular-nums">09:30</span>
+<span class="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-label-sm font-label-sm">全员主线</span>
+</div>
+<h3 class="text-headline-sm font-headline-sm text-on-surface">八大关红瓦林荫漫步</h3>
+<p class="text-body-md font-body-md text-on-surface-variant">从花石楼沿木栈道慢行，避开人流拍一组冬日暖阳胶片。</p>
+</div>
+</div>
+<!-- Shared Stop 2 -->
+<div class="relative flex flex-col sm:flex-row sm:items-center gap-5">
+<span class="absolute -left-[22px] sm:-left-[26px] top-6 w-3.5 h-3.5 rounded-full bg-primary ring-4 ring-surface"></span>
+<img class="w-20 h-20 rounded-full object-cover shadow-md shrink-0" data-alt="Overhead editorial food photography of fresh Qingdao seafood feast with steamed clams, seaurchin, and local craft beer on a sunlit wooden coastal table, bright airy light-mode aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBZcBLxCEZDvl8wLNiaKOpKYyLXroygalU_LBb9tFwq4PvJ1xp5CXo6ULeMvEaNNGUOkhZXHXdQ0KOaHpEHK3iBCixYkbwdrmE-pj3Ul9fKJkDS9D7qUC5WTLla5gxi-NK0tbbfzbYYckgEq316VjZVC-z_FWK5ApGxWLwgoiTsMIOf426ze5xK9Adoz6Ff1WJjj1kRe2JWCQIyaITLXeLMb_qsJ95GCPJkvBpo5nscroW4H3G3UFJc95vL9MO12w"/>
+<div class="space-y-1">
+<div class="flex items-center gap-2.5">
+<span class="text-label-lg font-label-lg text-primary tabular-nums">12:30</span>
+<span class="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-label-sm font-label-sm">全员主线</span>
+</div>
+<h3 class="text-headline-sm font-headline-sm text-on-surface">海边老字号海鲜午餐</h3>
+<p class="text-body-md font-body-md text-on-surface-variant">提前订好靠窗位，点一份辣炒蛤蜊与海肠捞饭。</p>
+</div>
+</div>
+<!-- Personal Branch Outward (Curved Bezier Git-like Branch) -->
+<div class="relative pl-6 sm:pl-12 pt-2">
+<!-- Curved Bezier SVG Branch -->
+<svg class="absolute -left-[18px] sm:-left-[20px] -top-6 w-12 h-20 text-tertiary/50" fill="none" viewbox="0 0 48 80">
+<path d="M2 0 C 2 40, 44 36, 44 76" stroke="currentColor" stroke-dasharray="4 4" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+<!-- Scalloped Postage-Stamp Tag -->
+<div class="inline-flex items-center gap-3 px-5 py-3 rounded-lg bg-tertiary-fixed/70 text-on-tertiary-fixed-variant border border-dashed border-tertiary/30 shadow-sm">
+<span class="material-symbols-outlined text-[20px]">photo_camera</span>
+<div>
+<div class="text-label-md font-label-md tabular-nums">14:30 · 个人分轨</div>
+<div class="text-body-md font-body-md font-semibold">第二海水浴场胶片摄影 · 2人</div>
+</div>
+</div>
+</div>
+<!-- Shared Stop 3 -->
+<div class="relative flex flex-col sm:flex-row sm:items-center gap-5">
+<span class="absolute -left-[22px] sm:-left-[26px] top-6 w-3.5 h-3.5 rounded-full bg-primary ring-4 ring-surface"></span>
+<img class="w-20 h-20 rounded-full object-cover shadow-md shrink-0" data-alt="Golden hour sunset view from Xiaoyushan Park overlooking Qingdao's red-roofed bay and Zhanqiao Pier, warm amber and deep teal ocean horizon, serene editorial travel photography." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB8ZA3ZezT0fDDCl12oU5yU_sNMYq305pKnOKziL_M5fMCStt29ms-GzasNewMG-Tx7JBIVqT0kQU8y8iEEVGXzRXSVjAAtXVxtwhGyKLfHgizy4CbBKSizKbBf8Kfmy_HVT7ZA8-f8Cr6gE5IivIFiQqZJ-qlcSDPH6SyqWjtwVCu4ZPbDt7lBkHWgVUHOYF0XU0kqZTSHv5vLZvlClLEMryEm8nozL26jYOI9Mj3iiA5ZBvRIrDrlT7yWfT-prA"/>
+<div class="space-y-1">
+<div class="flex items-center gap-2.5">
+<span class="text-label-lg font-label-lg text-primary tabular-nums">16:45</span>
+<span class="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-label-sm font-label-sm">全员汇合</span>
+</div>
+<h3 class="text-headline-sm font-headline-sm text-on-surface">小鱼山夕阳与栈桥晚风</h3>
+<p class="text-body-md font-body-md text-on-surface-variant">登顶览潮阁看橘子海日落，随后步行去栈桥吹晚风。</p>
+</div>
+</div>
+<!-- Day 2 Pill Heading -->
+<div class="pt-4 flex items-center gap-4">
+<span class="px-5 py-2 rounded-full bg-surface-container-high text-primary text-label-lg font-label-lg">Day 2 · 12月6日 周日</span>
+<span class="text-body-md font-body-md text-on-surface-variant">晨光咖啡与分轨返程</span>
+</div>
+<!-- Return Branch: Notched Ticket-Stub Tag -->
+<div class="relative pl-6 sm:pl-12">
+<svg class="absolute -left-[18px] sm:-left-[20px] -top-6 w-12 h-20 text-primary/40" fill="none" viewbox="0 0 48 80">
+<path d="M2 0 C 2 40, 44 36, 44 76" stroke="currentColor" stroke-linecap="round" stroke-width="2"></path>
+</svg>
+<div class="ticket-notch inline-flex items-center gap-4 px-7 py-3.5 bg-surface-container-lowest shadow-md border border-outline-variant/40">
+<span class="material-symbols-outlined text-primary text-[22px]">train</span>
+<div class="pr-4 border-r border-dashed border-outline-variant">
+<div class="text-label-sm font-label-sm text-on-surface-variant tabular-nums">17:30 · G208</div>
+<div class="text-label-lg font-label-lg text-on-surface">早班返京 · 小王</div>
+</div>
+<span class="text-body-sm font-body-sm text-primary font-semibold">青岛北 → 北京南</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Right Narrow Editorial Margin (4 cols): Open Checklist & Circular Donut Budget -->
+<aside class="lg:col-span-4 space-y-12">
+<!-- Open Checklist: 此刻待办 -->
+<div class="space-y-4">
+<div class="flex items-center justify-between">
+<h2 class="text-headline-sm font-headline-sm text-on-surface">此刻待办</h2>
+<span class="text-label-sm font-label-sm text-on-surface-variant">3 项进行中</span>
+</div>
+<ul class="space-y-3.5" id="todo-list">
+<li class="flex items-start gap-3 cursor-pointer group" onclick="toggleTodo(this)">
+<span class="todo-circle mt-0.5 w-5 h-5 rounded-full border-2 border-primary flex items-center justify-center shrink-0 transition-colors">
+<span class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 transition-opacity"></span>
+</span>
+<span class="text-body-md font-body-md text-on-surface group-hover:text-primary transition-colors">确认老字号海鲜馆周六 12:30 靠窗订座</span>
+</li>
+<li class="flex items-start gap-3 cursor-pointer group" onclick="toggleTodo(this)">
+<span class="todo-circle mt-0.5 w-5 h-5 rounded-full border-2 border-primary bg-primary flex items-center justify-center shrink-0 transition-colors">
+<span class="w-2.5 h-2.5 rounded-full bg-on-primary opacity-100 transition-opacity"></span>
+</span>
+<span class="text-body-md font-body-md text-on-surface-variant line-through">小王周日 17:30 返京高铁票已出票</span>
+</li>
+<li class="flex items-start gap-3 cursor-pointer group" onclick="toggleTodo(this)">
+<span class="todo-circle mt-0.5 w-5 h-5 rounded-full border-2 border-primary flex items-center justify-center shrink-0 transition-colors">
+<span class="w-2.5 h-2.5 rounded-full bg-primary opacity-0 transition-opacity"></span>
+</span>
+<span class="text-body-md font-body-md text-on-surface group-hover:text-primary transition-colors">共享相册建好，提醒大家带胶片机</span>
+</li>
+</ul>
+</div>
+<!-- Circular Donut Budget Breakdown -->
+<div class="space-y-6 pt-4">
+<h2 class="text-headline-sm font-headline-sm text-on-surface">分摊账单</h2>
+<div class="flex flex-col items-center">
+<!-- SVG Donut Chart -->
+<div class="relative w-48 h-48 flex items-center justify-center">
+<svg class="w-full h-full -rotate-90" viewbox="0 0 120 120">
+<!-- Background ring -->
+<circle class="text-surface-container-high" cx="60" cy="60" fill="none" r="46" stroke="currentColor" stroke-width="14"></circle>
+<!-- 住宿 50% (1280/2560) -->
+<circle class="text-primary" cx="60" cy="60" fill="none" r="46" stroke="currentColor" stroke-dasharray="144.5 289" stroke-dashoffset="0" stroke-linecap="round" stroke-width="14"></circle>
+<!-- 餐饮 30% (760/2560) -->
+<circle class="text-primary-container" cx="60" cy="60" fill="none" r="46" stroke="currentColor" stroke-dasharray="85.8 289" stroke-dashoffset="-148" stroke-linecap="round" stroke-width="14"></circle>
+<!-- 交通门票 20% (520/2560) -->
+<circle class="text-tertiary-container" cx="60" cy="60" fill="none" r="46" stroke="currentColor" stroke-dasharray="58.7 289" stroke-dashoffset="-237" stroke-linecap="round" stroke-width="14"></circle>
+</svg>
+<div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+<span class="text-label-sm font-label-sm text-on-surface-variant">总计</span>
+<span class="text-headline-md font-headline-md text-on-surface tabular-nums">¥2,560</span>
+<span class="text-label-md font-label-md text-primary tabular-nums mt-0.5">人均 ¥512</span>
+</div>
+</div>
+<!-- Pill-shaped Category Tags -->
+<div class="flex flex-wrap justify-center gap-2.5 mt-6">
+<span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-container-lowest shadow-sm text-label-md font-label-md text-on-surface tabular-nums">
+<span class="w-2.5 h-2.5 rounded-full bg-primary"></span>
+                住宿 ¥1,280
+              </span>
+<span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-container-lowest shadow-sm text-label-md font-label-md text-on-surface tabular-nums">
+<span class="w-2.5 h-2.5 rounded-full bg-primary-container"></span>
+                餐饮 ¥760
+              </span>
+<span class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-container-lowest shadow-sm text-label-md font-label-md text-on-surface tabular-nums">
+<span class="w-2.5 h-2.5 rounded-full bg-tertiary-container"></span>
+                交通门票 ¥520
+              </span>
+</div>
+</div>
+</div>
+</aside>
+</div>
+</main>
+<!-- 4. Sculpted Floating Bottom Dock + Detached Circular Action Orb -->
+<div class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 w-max max-w-[95vw]">
+<div class="flex items-center gap-1 sm:gap-2 px-3 py-2 rounded-full bg-surface-container-lowest/85 backdrop-blur-md shadow-lg overflow-x-auto">
+<button class="px-3.5 py-1.5 rounded-full text-label-md font-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors whitespace-nowrap" type="button">整理共识</button>
+<button class="px-3.5 py-1.5 rounded-full text-label-md font-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors whitespace-nowrap" type="button">比较方案</button>
+<button class="px-4 py-1.5 rounded-full text-label-md font-label-md bg-primary-container text-on-primary shadow-sm whitespace-nowrap" type="button">共享行程</button>
+<button class="px-3.5 py-1.5 rounded-full text-label-md font-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors whitespace-nowrap" type="button">地图天气</button>
+<button class="px-3.5 py-1.5 rounded-full text-label-md font-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors whitespace-nowrap" type="button">群聊导入</button>
+<button class="px-3.5 py-1.5 rounded-full text-label-md font-label-md text-on-surface-variant hover:bg-surface-container-low transition-colors whitespace-nowrap" type="button">行中变化</button>
+</div>
+<!-- Detached Circular Floating Action Orb (+) -->
+<button aria-label="添加灵感或账单" class="w-12 h-12 rounded-full bg-primary text-on-primary shadow-lg flex items-center justify-center hover:scale-105 active:scale-95 transition-all shrink-0" type="button">
+<span class="material-symbols-outlined text-[24px]">add</span>
+</button>
+</div>
+<script>
+    function toggleTodo(item) {
+      const circle = item.querySelector('.todo-circle');
+      const dot = circle.querySelector('span');
+      const text = item.querySelector('span:last-child');
+      const isChecked = circle.classList.contains('bg-primary');
+
+      if (isChecked) {
+        circle.classList.remove('bg-primary');
+        dot.classList.remove('opacity-100', 'bg-on-primary');
+        dot.classList.add('opacity-0', 'bg-primary');
+        text.classList.remove('line-through', 'text-on-surface-variant');
+        text.classList.add('text-on-surface');
+      } else {
+        circle.classList.add('bg-primary');
+        dot.classList.remove('opacity-0', 'bg-primary');
+        dot.classList.add('opacity-100', 'bg-on-primary');
+        text.classList.add('line-through', 'text-on-surface-variant');
+        text.classList.remove('text-on-surface');
+      }
+    }
+  </script>
+</body></html>

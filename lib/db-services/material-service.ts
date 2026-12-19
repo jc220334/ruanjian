@@ -22,12 +22,14 @@ type StoredWorkspace = {
     idempotencyKeys: string[];
     lastUpdatedAt: string | null;
   };
+  [key: string]: unknown;
 };
 
 function parseWorkspaceJson(raw: string): StoredWorkspace {
   try {
     const parsed = JSON.parse(raw) as Partial<StoredWorkspace>;
     return {
+      ...parsed,
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       consensus: parsed.consensus ?? {
         agreed: [],

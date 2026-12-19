@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { BudgetDonutChart } from "@/components/journal/TravelWidgets";
-import { copyText, money, request } from "@/lib/web-client";
+import { copyText, LONG_REQUEST_TIMEOUT_MS, money, request } from "@/lib/web-client";
 import type {
   BudgetStatus,
   CostItem,
@@ -37,11 +37,13 @@ export function CostLedger({
   member,
   workspace,
   mine,
+  onLedgerChange,
 }: {
   tripId: string;
   member: MemberSession;
   workspace: TripWorkspaceV04;
   mine: boolean;
+  onLedgerChange?: (ledger: CostLedgerResponse) => void;
 }) {
   const prefix = `/api/trips/${encodeURIComponent(tripId)}`;
   const allMemberIds = workspace.members.map((m) => m.id);
@@ -50,8 +52,18 @@ export function CostLedger({
   const [ledger, setLedger] = useState<CostLedgerResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [receiptHint, setReceiptHint] = useState("");
+
+  const applyLedger = useCallback(
+    (next: CostLedgerResponse) => {
+      setLedger(next);
+      onLedgerChange?.(next);
+    },
+    [onLedgerChange],
+  );
 
   // 新增消费表单状态
   const [title, setTitle] = useState("");
@@ -73,15 +85,15 @@ export function CostLedger({
 
   const fetchLedger = useCallback(async () => {
     const data = await request<CostLedgerResponse>(`${prefix}/costs`, "");
-    setLedger(data);
-  }, [prefix]);
+    applyLedger(data);
+  }, [prefix, applyLedger]);
 
   useEffect(() => {
     let active = true;
     request<CostLedgerResponse>(`${prefix}/costs`, "")
       .then((data) => {
         if (active) {
-          setLedger(data);
+          applyLedger(data);
           setError("");
         }
       })
@@ -94,7 +106,7 @@ export function CostLedger({
     return () => {
       active = false;
     };
-  }, [prefix]);
+  }, [prefix, applyLedger]);
 
   function handleScopeChange(nextScope: CostScope) {
     setScope(nextScope);
@@ -225,9 +237,73 @@ export function CostLedger({
     });
   }
 
+  async function handleToggleSettlement(transferKey: string, settled: boolean) {
+    await runAction(async () => {
+      const updated = await request<CostLedgerResponse>(
+        `${prefix}/costs/settlements`,
+        "",
+        {
+          method: "POST",
+          body: JSON.stringify({ transferKey, settled }),
+        },
+      );
+      applyLedger(updated);
+      setNotice(settled ? "已标记该笔 AA 转账为结清。" : "已取消结清标记。");
+    });
+  }
+
+  async function handleReceiptFileChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("请选择 PNG / JPEG / WebP 格式的小票或账单截图。");
+      return;
+    }
+    setOcrBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("读取图片失败"));
+        reader.readAsDataURL(file);
+      });
+      const result = await request<{
+        title: string;
+        amountCents: number;
+        category: string;
+        confidence: number;
+        summary: string;
+        providerMode: "live" | "mock";
+      }>(`${prefix}/costs/extract-receipt`, "", {
+        method: "POST",
+        timeoutMs: LONG_REQUEST_TIMEOUT_MS.extract,
+        body: JSON.stringify({
+          mimeType: file.type,
+          dataUrl,
+          fileName: file.name,
+          ...(receiptHint.trim() ? { hintText: receiptHint.trim() } : {}),
+        }),
+      });
+      setTitle(result.title);
+      setAmountYuan((result.amountCents / 100).toFixed(2));
+      setCategory(result.category);
+      setNotice(
+        `[${result.providerMode === "live" ? "视觉OCR" : "模拟识别"}] ${result.summary}（置信度 ${Math.round(result.confidence * 100)}%）`,
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setOcrBusy(false);
+    }
+  }
+
   async function copySettlementText() {
     const settlement = ledger?.settlement;
     if (!settlement) return;
+    const settledSet = new Set(ledger?.settledTransferKeys ?? []);
     const lines = [
       `【${workspace.trip.title} AA 结算单】`,
       `已结算共同/拼单消费：${settlement.settledItemCount} 笔，合计 ${money(settlement.settledTotalCents)}`,
@@ -235,10 +311,10 @@ export function CostLedger({
       ...(settlement.transfers.length
         ? [
             "建议转账：",
-            ...settlement.transfers.map(
-              (t) =>
-                `- ${name(t.fromMemberId)} → ${name(t.toMemberId)}：${money(t.amountCents)}`,
-            ),
+            ...settlement.transfers.map((t) => {
+              const key = `${t.fromMemberId}->${t.toMemberId}:${t.amountCents}`;
+              return `- ${name(t.fromMemberId)} → ${name(t.toMemberId)}：${money(t.amountCents)}${settledSet.has(key) ? "（已结清）" : ""}`;
+            }),
           ]
         : ["建议转账：当前已全部结清，无需转账。"]),
       "",
@@ -446,18 +522,43 @@ export function CostLedger({
               )}
               {settlement.transfers.length ? (
                 <div className="transfer-list">
-                  {settlement.transfers.map((t) => (
-                    <div
-                      className="transfer-row"
-                      key={`${t.fromMemberId}-${t.toMemberId}`}
-                    >
-                      <span>
-                        <strong>{name(t.fromMemberId)}</strong> →{" "}
-                        <strong>{name(t.toMemberId)}</strong>
-                      </span>
-                      <strong>{money(t.amountCents)}</strong>
-                    </div>
-                  ))}
+                  {settlement.transfers.map((t) => {
+                    const key = `${t.fromMemberId}->${t.toMemberId}:${t.amountCents}`;
+                    const isSettled = (ledger?.settledTransferKeys ?? []).includes(key);
+                    const canToggle =
+                      isOrganizer ||
+                      member.memberId === t.fromMemberId ||
+                      member.memberId === t.toMemberId;
+                    return (
+                      <div
+                        className={`transfer-row ${isSettled ? "is-settled" : ""}`}
+                        key={key}
+                      >
+                        <span>
+                          <strong>{name(t.fromMemberId)}</strong> →{" "}
+                          <strong>{name(t.toMemberId)}</strong>
+                          {isSettled && (
+                            <span className="pill-badge" style={{ marginLeft: "0.45rem" }}>
+                              已结清
+                            </span>
+                          )}
+                        </span>
+                        <div className="actions">
+                          <strong>{money(t.amountCents)}</strong>
+                          {canToggle && (
+                            <button
+                              type="button"
+                              className="mini-action-btn"
+                              disabled={busy}
+                              onClick={() => void handleToggleSettlement(key, !isSettled)}
+                            >
+                              {isSettled ? "取消结清" : "标记已结清"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="muted">当前已全部结清，无需转账。</p>
@@ -494,7 +595,26 @@ export function CostLedger({
       ) : null}
 
       <details>
-        <summary>新增实际消费</summary>
+        <summary>新增实际消费（支持拍小票自动填）</summary>
+        <div className="receipt-ocr-box">
+          <input
+            type="text"
+            value={receiptHint}
+            disabled={ocrBusy}
+            placeholder="可选备注，如：海鲜大排档晚饭 268元"
+            onChange={(e) => setReceiptHint(e.target.value)}
+          />
+          <label className="button mini-action-btn receipt-upload-label">
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={ocrBusy}
+              hidden
+              onChange={(e) => void handleReceiptFileChange(e)}
+            />
+            {ocrBusy ? "识别小票中…" : "拍小票 / 上传账单自动识别"}
+          </label>
+        </div>
         <form onSubmit={(e) => void handleCreate(e)}>
           <div className="form-grid">
             <label>

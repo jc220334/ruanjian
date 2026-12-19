@@ -1,11 +1,15 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { IntentCapsules } from "@/components/canvas/IntentCapsules";
 import { IconRotateCcw, IconSend, IconSparkles } from "@/components/ui-icons";
 import { useTripCanvasStore } from "@/stores/useTripCanvasStore";
+import type { QuickIntentKey } from "@/types/editorial-trip";
 
 interface AiCanvasDockProps {
   activeDayIndex: number;
+  activeIntent: QuickIntentKey | null;
+  onTriggerIntent: (key: QuickIntentKey, prompt: string) => void;
   onSubmitPrompt: (prompt: string) => void;
   lastFailedPrompt: string | null;
   onRetryFailed: () => void;
@@ -13,6 +17,8 @@ interface AiCanvasDockProps {
 
 export function AiCanvasDock({
   activeDayIndex,
+  activeIntent,
+  onTriggerIntent,
   onSubmitPrompt,
   lastFailedPrompt,
   onRetryFailed,
@@ -32,7 +38,7 @@ export function AiCanvasDock({
     <div className="ai-dock-wrap">
       {lastFailedPrompt && !isGenerating && (
         <div className="ai-dock-recovery glass-panel" role="alert">
-          <span>流式编排未完整结束，已保留当前行程卡片。</span>
+          <span>上次调整中途中断，已保留当前已生成的行程。</span>
           <button
             type="button"
             className="mini-action-btn"
@@ -44,9 +50,18 @@ export function AiCanvasDock({
         </div>
       )}
 
-      <form className="ai-dock-form glass-panel" onSubmit={handleSubmit}>
+      <div className="ai-dock-suggestions">
+        <span className="ai-dock-sugg-label">快捷调整：</span>
+        <IntentCapsules
+          disabled={isGenerating}
+          activeIntent={activeIntent}
+          onTrigger={onTriggerIntent}
+        />
+      </div>
+
+      <form className="ai-dock-form" onSubmit={handleSubmit}>
         <span className="ai-dock-badge">
-          <IconSparkles size={15} />
+          <IconSparkles size={14} />
           <span>Day {activeDayIndex}</span>
         </span>
         <input
@@ -56,20 +71,20 @@ export function AiCanvasDock({
           maxLength={200}
           placeholder={
             isGenerating
-              ? "正在流式编排节点并同步落点到地图…"
-              : "输入想法直接微调行程，例如：加入海边日落咖啡 / 换成室内展馆"
+              ? "正在为你调整当天行程并在地图标出…"
+              : "告诉 AI 你想怎么改，如：加一家海边咖啡或换成室内"
           }
           onChange={(e) => setInput(e.target.value)}
-          aria-label="AI 行程微调输入框"
+          aria-label="告诉 AI 如何调整行程"
         />
         <button
           type="submit"
           className="ai-dock-send"
           disabled={isGenerating || !input.trim()}
-          aria-label="发送编排指令"
+          aria-label="发送调整要求"
         >
-          <IconSend size={15} />
-          <span>{isGenerating ? "编排中…" : "编排"}</span>
+          <IconSend size={14} />
+          <span>{isGenerating ? "调整中…" : "调整"}</span>
         </button>
       </form>
     </div>

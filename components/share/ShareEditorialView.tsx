@@ -3,17 +3,17 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { BrandMark } from "@/components/brand-mark";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CollabInviteModal } from "@/components/canvas/CollabInviteModal";
 import { TransitConnector } from "@/components/canvas/TransitConnector";
 import { BudgetDonutChart } from "@/components/journal/TravelWidgets";
 import { EditorialMap } from "@/components/map/EditorialMap";
-import { useTheme } from "@/components/theme-provider";
-import { ThemeToggle } from "@/components/ui/ThemeControls";
+import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 import {
   IconCalendar,
   IconCheck,
-  IconChevronLeft,
   IconClock,
   IconCopy,
   IconGitBranch,
@@ -24,7 +24,6 @@ import {
   IconUsers,
 } from "@/components/ui-icons";
 import { cloneTripToLocal } from "@/lib/editorial-trips";
-import { resolveDestinationAccent } from "@/lib/theme-accents";
 import { copyText } from "@/lib/web-client";
 import {
   tripCanvasActions,
@@ -34,18 +33,74 @@ import type { TripPlan } from "@/types/editorial-trip";
 
 export function ShareEditorialView({ trip }: { trip: TripPlan }) {
   const router = useRouter();
-  const { setAccent } = useTheme();
   const activeDayIndex = useTripCanvasStore((s) => s.activeDayIndex);
 
+  const [resolvedByDay, setResolvedByDay] = useState<
+    Record<number, ResolvedDayRouteLeg[]>
+  >({});
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(trip.likes ?? 96);
   const [copyNotice, setCopyNotice] = useState("");
+  const [collabModalOpen, setCollabModalOpen] = useState(false);
 
   useEffect(() => {
-    const key = trip.accentKey ?? resolveDestinationAccent(trip.destination.name);
-    setAccent(key, false);
     tripCanvasActions.reset(1);
-  }, [trip.accentKey, trip.destination.name, setAccent]);
+    const rafId = requestAnimationFrame(() => {
+      try {
+        const saved = window.localStorage.getItem(`weekend:share-like:${trip.id}`);
+        if (saved === "1") {
+          setLiked(true);
+          setLikeCount((trip.likes ?? 96) + 1);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [trip.id, trip.likes]);
+
+  const handleDayRoutesResolved = useCallback(
+    (dayIndex: number, legs: ResolvedDayRouteLeg[]) => {
+      if (legs.length === 0) return;
+      setResolvedByDay((prev) => ({
+        ...prev,
+        [dayIndex]: legs,
+      }));
+    },
+    [],
+  );
+
+  const displayTrip = useMemo(() => {
+    if (Object.keys(resolvedByDay).length === 0) return trip;
+    return {
+      ...trip,
+      days: trip.days.map((day) => {
+        const legs = resolvedByDay[day.dayIndex];
+        if (!legs || day.items.length < 2) return day;
+        const legById = new Map(legs.map((l) => [l.id, l]));
+        return {
+          ...day,
+          items: day.items.map((item, idx) => {
+            const next = day.items[idx + 1];
+            if (!next) return item;
+            const leg = legById.get(`${item.id}__${next.id}`) ?? legs[idx];
+            if (!leg || leg.source !== "baidu") return item;
+            return {
+              ...item,
+              transitToNext: {
+                mode: leg.transitMode,
+                durationMin: leg.durationMinutes,
+                distanceKm: Number((leg.distanceMeters / 1000).toFixed(2)),
+                summary: leg.summary,
+                routeSource: "baidu" as const,
+                baiduMode: leg.baiduMode,
+              },
+            };
+          }),
+        };
+      }),
+    };
+  }, [trip, resolvedByDay]);
 
   const totalStops = trip.days.reduce((sum, d) => sum + d.items.length, 0);
   const sightCost = trip.days
@@ -62,12 +117,16 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
   );
 
   const handleLike = () => {
-    if (liked) {
-      setLiked(false);
-      setLikeCount((c) => Math.max(0, c - 1));
-    } else {
-      setLiked(true);
-      setLikeCount((c) => c + 1);
+    const nextLiked = !liked;
+    setLiked(nextLiked);
+    setLikeCount((c) => (nextLiked ? c + 1 : Math.max(0, c - 1)));
+    try {
+      window.localStorage.setItem(
+        `weekend:share-like:${trip.id}`,
+        nextLiked ? "1" : "0",
+      );
+    } catch {
+      // ignore storage errors
     }
   };
 
@@ -87,53 +146,66 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
     );
   };
 
+  const collaborativeTripId =
+    trip.sourceTripId ??
+    (trip.collaborativeUrl
+      ? trip.collaborativeUrl.split("/")[2]
+      : undefined);
+
   return (
     <div className="share-editorial-root">
-      {/* 悬浮毛玻璃顶栏 */}
-      <header className="share-floating-header glass-panel">
-        <div className="share-head-left">
-          <Link href="/" className="wb-back-link" aria-label="返回灵感探索首页">
-            <IconChevronLeft size={16} />
-            <BrandMark />
-          </Link>
-          <span className="share-edition-label">电子行程杂志 · 只读分享</span>
-        </div>
+      <SiteHeader
+        tripNav={{
+          tripId: trip.id,
+          tripTitle: trip.title,
+          destinationName: trip.destination.name,
+          collaborativeTripId,
+          activeTab: "share",
+          actions: (
+            <>
+              <button
+                type="button"
+                className={`glass-pill-btn ${liked ? "is-liked" : ""}`}
+                onClick={handleLike}
+                aria-pressed={liked}
+              >
+                <IconHeart
+                  size={15}
+                  fill={liked ? "currentColor" : "none"}
+                />
+                <span className="tabular-nums">{likeCount}</span>
+              </button>
 
-        <div className="share-head-actions">
-          <button
-            type="button"
-            className={`glass-pill-btn ${liked ? "is-liked" : ""}`}
-            onClick={handleLike}
-            aria-pressed={liked}
-          >
-            <IconHeart
-              size={15}
-              fill={liked ? "currentColor" : "none"}
-            />
-            <span className="tabular-nums">{likeCount}</span>
-          </button>
+              <button
+                type="button"
+                className="glass-pill-btn"
+                onClick={() => void handleCopyShareLink()}
+              >
+                <IconCopy size={15} />
+                <span className="hide-sm">复制链接</span>
+              </button>
 
-          <button
-            type="button"
-            className="glass-pill-btn"
-            onClick={() => void handleCopyShareLink()}
-          >
-            <IconCopy size={15} />
-            <span className="hide-sm">复制链接</span>
-          </button>
+              <button
+                type="button"
+                className="glass-pill-btn"
+                onClick={handleForkToWorkbench}
+              >
+                <IconSparkles size={15} />
+                <span>复刻路线</span>
+              </button>
 
-          <button
-            type="button"
-            className="glass-pill-btn accent"
-            onClick={handleForkToWorkbench}
-          >
-            <IconSparkles size={15} />
-            <span>一键复刻路线</span>
-          </button>
-
-          <ThemeToggle compact />
-        </div>
-      </header>
+              <button
+                type="button"
+                className="glass-pill-btn accent"
+                onClick={() => setCollabModalOpen(true)}
+              >
+                <IconUsers size={15} />
+                <span>拉朋友共创</span>
+              </button>
+            </>
+          ),
+        }}
+      />
 
       {copyNotice && (
         <div className="share-toast glass-panel" role="status">
@@ -232,14 +304,17 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
           <div className="share-map-overview-grid">
             <div className="share-map-viewport">
               <EditorialMap
-                center={trip.destination.center}
-                days={trip.days}
-                isCoastal={trip.isCoastal}
+                center={displayTrip.destination.center}
+                centerCoordSystem={displayTrip.destination.coordSystem}
+                destinationName={displayTrip.destination.name}
+                days={displayTrip.days}
+                isCoastal={displayTrip.isCoastal}
+                onDayRoutesResolved={handleDayRoutesResolved}
                 readOnly
                 showDegradeToggle={false}
               />
             </div>
-            <div className="share-donut-aside">
+            <div id="budget-overview" className="share-donut-aside">
               <BudgetDonutChart
                 title="预估行程预算构成"
                 totalCents={(trip.estimatedBudgetYuan ?? 680) * 100}
@@ -268,7 +343,7 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
 
         {/* 分日杂志排版 */}
         <div className="share-days-editorial">
-          {trip.days.map((day) => (
+          {displayTrip.days.map((day) => (
             <section
               key={day.dayIndex}
               className="share-day-chapter"
@@ -361,6 +436,8 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
                         mode={item.transitToNext.mode}
                         durationMin={item.transitToNext.durationMin}
                         distanceKm={item.transitToNext.distanceKm}
+                        summary={item.transitToNext.summary}
+                        routeSource={item.transitToNext.routeSource}
                       />
                     )}
                   </div>
@@ -385,14 +462,14 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
               onClick={handleForkToWorkbench}
             >
               <IconSparkles size={15} />
-              <span>复刻到我的工作台</span>
+              <span>复制到我的行程</span>
             </button>
             <Link
               href={`/trip/${encodeURIComponent(trip.id)}`}
               className="button"
             >
               <IconMap size={15} />
-              <span>打开交互编辑</span>
+              <span>继续调整路线</span>
             </Link>
             <Link
               href={
@@ -403,12 +480,20 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
             >
               <IconUsers size={15} />
               <span>
-                {trip.collaborativeUrl ? "进入多人协作板" : "发起多人共创"}
+                {trip.collaborativeUrl ? "打开同伴与共识" : "邀请同伴一起改"}
               </span>
             </Link>
           </div>
         </section>
       </main>
+
+      <SiteFooter />
+
+      <CollabInviteModal
+        trip={trip}
+        open={collabModalOpen}
+        onClose={() => setCollabModalOpen(false)}
+      />
     </div>
   );
 }

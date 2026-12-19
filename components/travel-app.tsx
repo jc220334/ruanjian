@@ -12,6 +12,10 @@ import {
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import {
+  DateRangePicker,
+  getDefaultWeekendRange,
+} from "@/components/journal/DateRangePicker";
+import {
   BudgetDonutChart,
   JournalBranchTimeline,
   JourneyComposerPreview,
@@ -39,7 +43,6 @@ import {
   IconFileText,
   IconLayers,
   IconLogOut,
-  IconPlus,
   IconShield,
   IconUsers,
   IconWallet,
@@ -122,6 +125,11 @@ export function TravelApp({
   const [demoCount, setDemoCount] = useState(5);
   const [demoBudget, setDemoBudget] = useState("400");
   const [demoPreferences, setDemoPreferences] = useState("看海、拍照、少爬山");
+  const [demoTitle, setDemoTitle] = useState("五个人周末去青岛");
+  const [demoOrganizer, setDemoOrganizer] = useState("小张");
+  const [demoDateRange, setDemoDateRange] = useState(() =>
+    getDefaultWeekendRange(),
+  );
   const generation = useRef(0);
 
   useEffect(() => {
@@ -329,36 +337,65 @@ export function TravelApp({
     a.click();
     URL.revokeObjectURL(url);
   }
-  const steps = [
-    { name: "填写需求", href: "/trips/new", v: "new", icon: <IconPlus size={16} /> },
-    {
-      name: "整理共识",
-      href: `${root}/collaborate`,
-      v: "collaborate",
-      icon: <IconUsers size={16} />,
-    },
-    { name: "比较方案", href: `${root}/plans`, v: "plans", icon: <IconLayers size={16} /> },
-    { name: "共享行程", href: `${root}/plan`, v: "plan", icon: <IconCalendar size={16} /> },
-  ];
+  const hideTripTabs = view === "new" || view === "join" || !identity;
+  const steps = hideTripTabs
+    ? []
+    : [
+        {
+          name: "整理共识",
+          href: `${root}/collaborate`,
+          v: "collaborate",
+          icon: <IconUsers size={15} />,
+        },
+        {
+          name: "比较方案",
+          href: `${root}/plans`,
+          v: "plans",
+          icon: <IconLayers size={15} />,
+        },
+        {
+          name: "共享行程",
+          href: `${root}/plan`,
+          v: "plan",
+          icon: <IconCalendar size={15} />,
+        },
+      ];
   const viewTitle = {
-    new: "把周末，留给一起出发的人。",
-    collaborate: "先理解彼此，再决定去哪。",
-    plans: "同一个周末，三种好选择。",
-    plan: "各有安排，一起出发。",
-    join: "加入这次周末计划。",
-    live: "计划有变化，我们一起调整。",
+    new: "发起五人青岛周末示例",
+    collaborate: "先对齐彼此底线，再决定怎么玩",
+    plans: "同一个周末，三种好选择",
+    plan: "各有安排，一起出发",
+    join: "加入这次周末计划",
+    live: "行程有变化，一起调整",
   }[view];
   const viewSubtitle =
     view === "new"
-      ? "从几个简单的问题开始，把不同想法整理成共同期待。"
-      : "五人周末旅行 · 12 月 5—6 日 · 北京出发";
+      ? "填好路线与偏好就能体验五人协作流程。"
+      : "五人周末旅行 · 北京出发";
+
+  const errorHeading = error
+    ? error.status === 403
+      ? "当前成员无权执行此操作"
+      : error.status === 401
+        ? "成员身份已失效"
+        : error.status === 404
+          ? "旅行或方案不存在"
+          : error.code === "VERSION_CONFLICT"
+            ? "方案已有新版本"
+            : error.code === "PLAN_NOT_SELECTED"
+              ? "尚未发布最终方案"
+              : "操作未完成"
+    : "";
 
   return (
     <AppShell
-      modeBadge="演示空间 · 非实时数据"
       title={viewTitle}
       subtitle={viewSubtitle}
-      tripId={view !== "new" ? tripId : undefined}
+      tripId={view !== "new" && view !== "join" ? tripId : undefined}
+      tripTitle={workspace?.trip.title ?? "五人周末去青岛"}
+      destinationName={workspace?.trip.destinationPreference ?? "青岛"}
+      activeTripTab="collab"
+      hideTripTabs={hideTripTabs}
       navItems={steps.map((s, i) => ({
         id: s.v,
         label: s.name,
@@ -368,30 +405,30 @@ export function TravelApp({
         stepIndex: i + 1,
       }))}
       secondaryItems={
-        view !== "new"
+        !hideTripTabs
           ? [
               {
                 id: "materials",
-                label: "群聊与截图导入",
+                label: "群聊导入",
                 href: `${root}/materials`,
-                icon: <IconFileText size={16} />,
+                icon: <IconFileText size={15} />,
               },
               {
                 id: "live",
-                label: "雨天现场演练",
+                label: "雨天现场调整",
                 href: `${root}/live`,
-                icon: <IconZap size={16} />,
+                icon: <IconZap size={15} />,
                 active: view === "live",
               },
             ]
           : undefined
       }
       sidebarFooter={
-        view !== "new" ? (
+        !hideTripTabs ? (
           <>
             <div className="identity-bar-meta">
               <label>
-                演示身份{" "}
+                切换体验身份{" "}
                 <select
                   value={identity ?? ""}
                   disabled={busy}
@@ -406,7 +443,7 @@ export function TravelApp({
                 </select>
               </label>
               <p className="muted">
-                仅模拟成员视角，刷新后保留；不是正式登录。
+                可在五位同行成员间切换，对比各自的预算与返程安排。
               </p>
             </div>
             {identity && (
@@ -416,60 +453,43 @@ export function TravelApp({
                   onClick={() => switchIdentity("")}
                 >
                   <IconLogOut size={14} />
-                  退出演示身份
+                  退出当前视角
                 </button>
               </div>
             )}
           </>
-        ) : (
-          <div className="identity-bar-meta">
-            <p className="muted">当前为五人协作演示场景，填写后可直接体验。</p>
-          </div>
-        )
+        ) : undefined
       }
       headerActions={
-        <>
-          <Link href="/trips/new" className="button">
-            <IconPlus size={15} />
-            新建旅行
-          </Link>
-          {workspace && view === "collaborate" && (
-            <Link className="button primary" href={`${root}/plans`}>
-              比较旅行方案
-            </Link>
-          )}
-          {final && (view === "plan" || view === "live") && (
-            <>
-              <button onClick={() => setPersonal(!personal)}>
-                {personal ? "查看共享行程" : "只看我的行程"}
-              </button>
-              <button onClick={exportPlan}>
-                <IconDownload size={15} />
-                导出行程
-              </button>
-            </>
-          )}
-        </>
+        final && (view === "plan" || view === "live") ? (
+          <>
+            <button
+              type="button"
+              className="glass-pill-btn"
+              onClick={() => setPersonal(!personal)}
+            >
+              {personal ? "查看共享行程" : "只看我的行程"}
+            </button>
+            <button
+              type="button"
+              className="glass-pill-btn"
+              onClick={exportPlan}
+            >
+              <IconDownload size={14} />
+              导出行程
+            </button>
+          </>
+        ) : undefined
       }
-      footerText="周末共创 · 让不同期待，走向同一段旅程。"
-      footerNote="比赛演示 · 不产生真实预订或支付"
+      footerText="漫游志 · 五人周末示例"
+      footerNote="示例行程仅供体验多人协作流程"
     >
         {error && (
           <section role="alert" className="feedback error">
-            <strong>
-              {error.status === 403
-                ? "当前成员无权执行此操作"
-                : error.status === 401
-                  ? "成员身份已失效"
-                  : error.status === 404
-                    ? "旅行或方案不存在"
-                    : error.code === "VERSION_CONFLICT"
-                      ? "方案已有新版本"
-                      : error.code === "PLAN_NOT_SELECTED"
-                        ? "尚未发布最终方案"
-                        : "操作未完成"}
-            </strong>
-            <p>{error.message}</p>
+            <strong>{errorHeading}</strong>
+            {error.message && error.message.trim() !== errorHeading.trim() && (
+              <p>{error.message}</p>
+            )}
             <div className="actions">
               <button disabled={busy} onClick={() => void load()}>
                 重新加载
@@ -479,15 +499,15 @@ export function TravelApp({
               )}
               {error.code === "UNRESOLVED_HARD_CONSTRAINT" && (
                 <Link className="button" href={`${root}/collaborate`}>
-                  返回共识板
+                  返回同伴与共识
                 </Link>
               )}
               {error.code === "PLAN_NOT_SELECTED" && (
                 <Link className="button" href={`${root}/plans`}>
-                  选择方案
+                  去选方案
                 </Link>
               )}
-              <button onClick={() => setError(null)}>关闭提示，保留输入</button>
+              <button onClick={() => setError(null)}>关闭提示</button>
             </div>
           </section>
         )}
@@ -542,7 +562,8 @@ export function TravelApp({
                         required
                         maxLength={80}
                         className="composer-underline-input is-title"
-                        defaultValue="五个人周末去青岛"
+                        value={demoTitle}
+                        onChange={(e) => setDemoTitle(e.target.value)}
                       />
                       <IconEdit size={15} className="composer-input-trailing" />
                     </span>
@@ -555,34 +576,11 @@ export function TravelApp({
                     onDestinationChange={setDemoDestination}
                   />
 
-                  <div className="composer-date-duo">
-                    <label className="composer-underline-field">
-                      <span className="composer-field-caption">
-                        <IconCalendar size={12} />
-                        出发时间（北京时间）
-                      </span>
-                      <input
-                        type="datetime-local"
-                        name="start"
-                        required
-                        className="composer-underline-input"
-                        defaultValue="2026-12-05T14:00"
-                      />
-                    </label>
-                    <label className="composer-underline-field">
-                      <span className="composer-field-caption">
-                        <IconCalendar size={12} />
-                        常规返程上限（北京时间）
-                      </span>
-                      <input
-                        type="datetime-local"
-                        name="end"
-                        required
-                        className="composer-underline-input"
-                        defaultValue="2026-12-06T20:00"
-                      />
-                    </label>
-                  </div>
+                  <DateRangePicker
+                    startValue={demoDateRange.start}
+                    endValue={demoDateRange.end}
+                    onChange={setDemoDateRange}
+                  />
                 </div>
 
                 <div className="composer-tear-divider" aria-hidden="true" />
@@ -620,7 +618,8 @@ export function TravelApp({
                         required
                         maxLength={30}
                         className="composer-underline-input"
-                        defaultValue="小张"
+                        value={demoOrganizer}
+                        onChange={(e) => setDemoOrganizer(e.target.value)}
                       />
                     </label>
                   </div>
@@ -689,6 +688,12 @@ export function TravelApp({
                 destination={demoDestination}
                 memberCount={demoCount}
                 onPickDestination={(city) => setDemoDestination(city)}
+                title={demoTitle}
+                organizerName={demoOrganizer}
+                startAt={demoDateRange.start}
+                endAt={demoDateRange.end}
+                budget={demoBudget}
+                preferences={demoPreferences}
               />
             </div>
           </section>
@@ -699,8 +704,7 @@ export function TravelApp({
             {inviteValid && tripId === "demo-five-person" ? (
               <>
                 <p className="hint">
-                  这是演示邀请，只能选择已有模拟成员。正式昵称注册与加入接口尚待
-                  B 提供。
+                  这是五人协作演示邀请，选一位同伴视角即可进入体验。
                 </p>
                 <label>
                   以哪个演示成员进入
@@ -737,15 +741,36 @@ export function TravelApp({
             )}
           </section>
         ) : !identity ? (
-          <section className="panel narrow">
-            <h2>先选择你的演示身份</h2>
-            <p>使用上方选择器切换成员，体验各自的确认权限和行程视图。</p>
-            <button
-              className="primary"
-              onClick={() => switchIdentity("member-a")}
-            >
-              以发起人小张体验
-            </button>
+          <section className="member-empty-state" aria-label="选择同行成员视角">
+            <div className="member-empty-head">
+              <span className="member-empty-icon" aria-hidden="true">
+                <IconUsers size={22} />
+              </span>
+              <div>
+                <h2>先选一位成员视角进入五人青岛示例</h2>
+                <p>
+                  你可以随时在发起人小张和 4 位同伴之间切换，查看各自的预算和早晚班返程安排，或直接新建自己的旅行。
+                </p>
+              </div>
+            </div>
+            <div className="member-empty-actions">
+              <button
+                type="button"
+                className="primary"
+                onClick={() => switchIdentity("member-a")}
+              >
+                以发起人小张查看
+              </button>
+              <button
+                type="button"
+                onClick={() => switchIdentity("member-b")}
+              >
+                以同伴小王查看
+              </button>
+              <Link className="button" href="/trips/new">
+                新建旅行
+              </Link>
+            </div>
           </section>
         ) : loading ? (
           <section className="panel loading" role="status">
@@ -1151,6 +1176,7 @@ export function TravelApp({
                       <div className="journal-arch-map">
                         <EditorialMap
                           center={editorialMapTrip.destination.center}
+                          destinationName={editorialMapTrip.destination.name}
                           days={editorialMapTrip.days}
                           isCoastal={editorialMapTrip.isCoastal}
                           readOnly
@@ -1159,7 +1185,7 @@ export function TravelApp({
                       </div>
                     </div>
 
-                    <div className="panel">
+                    <div id="cost-ledger" className="panel" style={{ scrollMarginTop: "120px" }}>
                       <BudgetDonutChart
                         title="团队预算与分摊结构"
                         totalCents={final.totals.teamTotalCents}

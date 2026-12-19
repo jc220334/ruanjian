@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { inferCityProfile } from "@/lib/editorial-trips";
 import { recalculateDayTransits } from "@/lib/geo-utils";
+import { groundItineraryItemWithBaidu } from "@/lib/maps/baidu-poi-grounding";
+import { consumePublicMapQuota } from "@/lib/maps/map-access";
 import type {
   CanvasStreamEvent,
   ItineraryItem,
@@ -13,6 +15,7 @@ const ItineraryItemSchema = z.object({
   name: z.string().min(1),
   category: z.enum(["sight", "food", "hotel", "cafe", "transit"]),
   coordinates: z.tuple([z.number(), z.number()]),
+  coordSystem: z.enum(["gcj02", "bd09"]).optional(),
   coverUrl: z.string().min(1),
   blurhash: z.string().optional(),
   startTime: z.string().optional(),
@@ -97,7 +100,7 @@ function buildCuratedItemsForIntent(params: {
       name: `${destName}临窗手冲咖啡与阅读歇脚`,
       category: "cafe",
       coordinates: [Number((lng + 0.0085).toFixed(4)), Number((lat - 0.0045).toFixed(4))],
-      coverUrl: "/images/coastal-daylight.png",
+      coverUrl,
       startTime: "14:45",
       durationMin: 85,
       tags: ["慢节奏", "低疲劳", "下午茶"],
@@ -124,7 +127,7 @@ function buildCuratedItemsForIntent(params: {
         name: `${destName}城市美术馆与当代特展`,
         category: "sight",
         coordinates: [Number((lng - 0.009).toFixed(4)), Number((lat + 0.006).toFixed(4))],
-        coverUrl: "/images/china/hangzhou-west-lake.jpg",
+        coverUrl,
         startTime: "10:00",
         durationMin: 110,
         tags: ["避雨室内", "恒温展馆", "建筑美学"],
@@ -138,7 +141,7 @@ function buildCuratedItemsForIntent(params: {
         name: `${destName}独立书店与暖饮茶室`,
         category: "cafe",
         coordinates: [Number((lng + 0.006).toFixed(4)), Number((lat + 0.003).toFixed(4))],
-        coverUrl: "/images/china/xiamen-gulangyu.jpg",
+        coverUrl,
         startTime: "14:30",
         durationMin: 95,
         tags: ["避雨室内", "安静舒适", "热饮"],
@@ -193,7 +196,7 @@ function buildCuratedItemsForIntent(params: {
       name: `${destName}老街口碑风味小馆`,
       category: "food",
       coordinates: [Number((lng + 0.011).toFixed(4)), Number((lat + 0.007).toFixed(4))],
-      coverUrl: "/images/china/chongqing-hongyadong.jpg",
+      coverUrl,
       startTime: "18:30",
       durationMin: 90,
       tags: ["地道风味", "老字号", "不踩雷"],
@@ -215,7 +218,7 @@ function buildCuratedItemsForIntent(params: {
       name: `${destName}黄金蓝调落日天台机位`,
       category: "sight",
       coordinates: [Number((lng - 0.011).toFixed(4)), Number((lat + 0.008).toFixed(4))],
-      coverUrl: "/images/twilight-coast.jpg",
+      coverUrl,
       startTime: "16:30",
       durationMin: 70,
       tags: ["黄金时段", "逆光剪影", "全景封面"],
@@ -260,17 +263,106 @@ function buildCuratedItemsForIntent(params: {
   };
 }
 
-async function tryDeepSeekAugment(params: {
+type StreamedRawItem = {
+  type?: "item";
+  name?: string;
+  searchQuery?: string;
+  category?: string;
+  lng?: number;
+  lat?: number;
+  startTime?: string;
+  durationMin?: number;
+  tags?: string[];
+  aiNote?: string;
+  estimatedCostYuan?: number;
+};
+
+type StreamedRawMeta = {
+  type: "meta";
+  mode?: "append" | "replace";
+  daySummary?: string;
+  summary?: string;
+};
+
+function normalizeStreamedItem(params: {
+  raw: StreamedRawItem;
+  idx: number;
+  uid: string;
+  dest: string;
+  centerLng: number;
+  centerLat: number;
+  coverUrl: string;
+}): { item: ItineraryItem; searchQuery?: string } {
+  const { raw, idx, uid, dest, centerLng, centerLat, coverUrl } = params;
+  const cat =
+    raw.category === "food" ||
+    raw.category === "hotel" ||
+    raw.category === "cafe"
+      ? raw.category
+      : "sight";
+  const safeLng =
+    typeof raw.lng === "number" && Math.abs(raw.lng - centerLng) < 0.4
+      ? raw.lng
+      : Number((centerLng + (idx + 1) * 0.008).toFixed(4));
+  const safeLat =
+    typeof raw.lat === "number" && Math.abs(raw.lat - centerLat) < 0.4
+      ? raw.lat
+      : Number((centerLat - idx * 0.006).toFixed(4));
+  return {
+    searchQuery: raw.searchQuery?.trim() || raw.name?.trim(),
+    item: {
+      id: `ai-live-${uid}-${idx}`,
+      name: String(raw.name || `${dest}精选地点`).slice(0, 36),
+      category: cat,
+      coordinates: [safeLng, safeLat],
+      coverUrl,
+      startTime: raw.startTime || "15:30",
+      durationMin: Math.max(30, Math.min(240, Number(raw.durationMin) || 75)),
+      tags:
+        Array.isArray(raw.tags) && raw.tags.length
+          ? raw.tags.slice(0, 3)
+          : ["AI 编排"],
+      aiNote: raw.aiNote || "基于实时语义理解推荐的高口碑节点。",
+      estimatedCostYuan: Number(raw.estimatedCostYuan) || 0,
+    },
+  };
+}
+
+function intentLabel(intent: QuickIntentKey | "custom"): string {
+  switch (intent) {
+    case "slower":
+      return "放慢节奏，减少赶路并加入午后咖啡歇脚（replace）";
+    case "indoor_rain":
+      return "雨天室内避雨方案，优先美术馆/博物馆/书店/暖饮（replace）";
+    case "budget":
+      return "轻预算省钱优化，优先零门票景点和平价本地小吃（replace）";
+    case "food":
+      return "追加地道口碑美食（append）";
+    case "photo":
+      return "追加日落蓝调黄金拍摄机位（append）";
+    default:
+      return "按用户自然语言需求增补或调整（append）";
+  }
+}
+
+async function streamDeepSeekAugment(params: {
   trip: z.infer<typeof StreamRequestSchema>["trip"];
   targetDayIndex: number;
+  intent: QuickIntentKey | "custom";
   prompt: string;
+  enableInTests: boolean;
+  onItem?: (entry: { item: ItineraryItem; searchQuery?: string }, index: number) => Promise<void>;
 }): Promise<{
+  mode: "append" | "replace";
   summary: string;
-  items: ItineraryItem[];
+  daySummary?: string;
+  items: Array<{ item: ItineraryItem; searchQuery?: string }>;
+  emittedCount: number;
 } | null> {
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
   const mode = process.env.DEEPSEEK_PROVIDER_MODE?.trim().toLowerCase();
   if (mode !== "live" || !apiKey) return null;
+  if (process.env.VITEST === "true" && !params.enableInTests) return null;
 
   const baseUrl =
     process.env.DEEPSEEK_API_BASE_URL?.trim() || "https://api.deepseek.com/v1";
@@ -278,6 +370,16 @@ async function tryDeepSeekAugment(params: {
   const dest = params.trip.destination.name;
   const [centerLng, centerLat] = params.trip.destination.center;
   const coverUrl = inferCityProfile(dest).coverUrl;
+  const defaultMode: "append" | "replace" =
+    params.intent === "slower" ||
+    params.intent === "indoor_rain" ||
+    params.intent === "budget"
+      ? "replace"
+      : "append";
+  const targetDay =
+    params.trip.days.find((d) => d.dayIndex === params.targetDayIndex) ??
+    params.trip.days[0];
+  const existingNames = (targetDay?.items ?? []).map((item) => item.name).join("、");
 
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
@@ -286,83 +388,188 @@ async function tryDeepSeekAugment(params: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(20_000),
       body: JSON.stringify({
         model,
         temperature: 0.4,
-        response_format: { type: "json_object" },
+        stream: true,
         messages: [
           {
             role: "system",
             content:
-              "你是高审美旅行策划助手。根据用户需求输出 JSON：{\"summary\":\"一句话变更摘要\",\"items\":[{\"name\":\"地点名称\",\"category\":\"sight|food|hotel|cafe\",\"lng\":number,\"lat\":number,\"startTime\":\"HH:MM\",\"durationMin\":number,\"tags\":[\"标签1\",\"标签2\"],\"aiNote\":\"一句话推荐理由\",\"estimatedCostYuan\":number}]}，最多2个地点，坐标必须在目的地附近0.15度内。",
+              "你是高审美旅行策划助手。请严格按 NDJSON 格式逐行输出（不要 Markdown 代码块、不要多余说明文字）：\n每行一个地点 JSON：{\"type\":\"item\",\"name\":\"该城市真实具体可检索场所名\",\"searchQuery\":\"百度地图精确检索名\",\"category\":\"sight|food|hotel|cafe\",\"lng\":number,\"lat\":number,\"startTime\":\"HH:MM\",\"durationMin\":number,\"tags\":[\"标签1\",\"标签2\"],\"aiNote\":\"一句话推荐理由\",\"estimatedCostYuan\":number}\n最后一行输出元信息 JSON：{\"type\":\"meta\",\"mode\":\"append|replace\",\"daySummary\":\"当日简短标题\",\"summary\":\"一句话变更摘要\"}\n最多输出 3 个真实存在且口碑好的地点，坐标须在目的地附近 0.15 度内。",
           },
           {
             role: "user",
-            content: `目的地：${dest}（中心坐标 ${centerLng}, ${centerLat}），目标 Day ${params.targetDayIndex}。用户需求：${params.prompt}`,
+            content: `目的地：${dest}（中心坐标 ${centerLng}, ${centerLat}），目标 Day ${params.targetDayIndex}，意图策略：${intentLabel(params.intent)}，现有地点：${existingNames || "无"}。用户需求：${params.prompt}`,
           },
         ],
       }),
     });
-    if (!response.ok) return null;
-    const json = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = json.choices?.[0]?.message?.content;
-    if (!content) return null;
-    const parsed = JSON.parse(content) as {
-      summary?: string;
-      items?: Array<{
-        name?: string;
-        category?: string;
-        lng?: number;
-        lat?: number;
-        startTime?: string;
-        durationMin?: number;
-        tags?: string[];
-        aiNote?: string;
-        estimatedCostYuan?: number;
-      }>;
-    };
-    if (!Array.isArray(parsed.items) || parsed.items.length === 0) return null;
+    if (!response.ok || !response.body) return null;
 
     const uid = Date.now().toString(36).slice(-4);
-    const items: ItineraryItem[] = parsed.items.slice(0, 2).map((raw, idx) => {
-      const cat =
-        raw.category === "food" ||
-        raw.category === "hotel" ||
-        raw.category === "cafe"
-          ? raw.category
-          : "sight";
-      const safeLng =
-        typeof raw.lng === "number" && Math.abs(raw.lng - centerLng) < 0.4
-          ? raw.lng
-          : Number((centerLng + (idx + 1) * 0.008).toFixed(4));
-      const safeLat =
-        typeof raw.lat === "number" && Math.abs(raw.lat - centerLat) < 0.4
-          ? raw.lat
-          : Number((centerLat - idx * 0.006).toFixed(4));
-      return {
-        id: `ai-live-${uid}-${idx}`,
-        name: String(raw.name || `${dest}精选地点`).slice(0, 36),
-        category: cat,
-        coordinates: [safeLng, safeLat],
-        coverUrl,
-        startTime: raw.startTime || "15:30",
-        durationMin: Math.max(30, Math.min(240, Number(raw.durationMin) || 75)),
-        tags: Array.isArray(raw.tags) && raw.tags.length ? raw.tags.slice(0, 3) : ["AI 编排"],
-        aiNote: raw.aiNote || "基于实时语义理解推荐的高口碑节点。",
-        estimatedCostYuan: Number(raw.estimatedCostYuan) || 0,
-      };
-    });
+    const items: Array<{ item: ItineraryItem; searchQuery?: string }> = [];
+    let meta: StreamedRawMeta | null = null;
+    let emittedCount = 0;
+
+    const consumeLine = async (rawLine: string) => {
+      const cleaned = rawLine
+        .trim()
+        .replace(/^```(?:json|ndjson)?/i, "")
+        .replace(/```$/, "")
+        .trim();
+      if (!cleaned.startsWith("{") || !cleaned.endsWith("}")) return;
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(cleaned) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (parsed.type === "meta") {
+        meta = parsed as StreamedRawMeta;
+        return;
+      }
+      if (
+        (parsed.type === "item" || typeof parsed.name === "string") &&
+        items.length < 3
+      ) {
+        const entry = normalizeStreamedItem({
+          raw: parsed as StreamedRawItem,
+          idx: items.length,
+          uid,
+          dest,
+          centerLng,
+          centerLat,
+          coverUrl,
+        });
+        items.push(entry);
+        if (defaultMode === "append" && params.onItem) {
+          await params.onItem(entry, emittedCount);
+          emittedCount += 1;
+        }
+      }
+    };
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let sseBuffer = "";
+    let ndjsonBuffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      sseBuffer += decoder.decode(value, { stream: true });
+      const frames = sseBuffer.split(/\r?\n\r?\n/);
+      sseBuffer = frames.pop() ?? "";
+
+      for (const frame of frames) {
+        for (const line of frame.split(/\r?\n/)) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue;
+          const data = trimmed.slice(5).trim();
+          if (!data || data === "[DONE]") continue;
+          let chunk: {
+            choices?: Array<{ delta?: { content?: string } }>;
+          };
+          try {
+            chunk = JSON.parse(data) as typeof chunk;
+          } catch {
+            continue;
+          }
+          const delta = chunk.choices?.[0]?.delta?.content;
+          if (!delta) continue;
+          ndjsonBuffer += delta;
+          const lines = ndjsonBuffer.split(/\r?\n/);
+          ndjsonBuffer = lines.pop() ?? "";
+          for (const jsonLine of lines) {
+            await consumeLine(jsonLine);
+          }
+        }
+      }
+    }
+
+    if (ndjsonBuffer.trim()) {
+      await consumeLine(ndjsonBuffer);
+    }
+
+    if (items.length === 0) return null;
+
+    const resolvedMeta = meta as StreamedRawMeta | null;
+    const resolvedMode: "append" | "replace" =
+      emittedCount > 0 ? "append" : resolvedMeta?.mode ?? defaultMode;
 
     return {
-      summary: parsed.summary || `已根据「${params.prompt.slice(0, 20)}」生成新节点。`,
+      mode: resolvedMode,
+      daySummary: resolvedMeta?.daySummary,
+      summary:
+        resolvedMeta?.summary ||
+        `已根据「${params.prompt.slice(0, 20)}」实时生成 ${items.length} 个节点。`,
       items,
+      emittedCount,
     };
   } catch {
     return null;
   }
+}
+
+function inferCuratedSearchQuery(
+  item: ItineraryItem,
+  prompt: string,
+): string {
+  if (item.id.startsWith("ai-slower-")) return "咖啡馆";
+  if (item.id.startsWith("ai-rain-1-")) return "美术馆";
+  if (item.id.startsWith("ai-rain-2-")) return "独立书店";
+  if (item.id.startsWith("ai-budget-")) return "小吃街";
+  if (item.id.startsWith("ai-food-")) return "特色餐厅";
+  if (item.id.startsWith("ai-photo-")) return "观景台";
+  const cleaned = prompt
+    .replace(/^请?(帮我|帮忙)?(添加|增加|加入|安排|改成|换个)?/, "")
+    .trim();
+  return cleaned.slice(0, 24) || item.name;
+}
+
+async function groundItemsIfLive(params: {
+  trip: z.infer<typeof StreamRequestSchema>["trip"];
+  targetDayIndex: number;
+  items: ItineraryItem[];
+  prompt: string;
+  searchQueries?: Map<string, string>;
+}): Promise<ItineraryItem[]> {
+  if (!process.env.MAP_API_KEY?.trim() || process.env.VITEST === "true") {
+    return params.items;
+  }
+  const targetDay =
+    params.trip.days.find((d) => d.dayIndex === params.targetDayIndex) ??
+    params.trip.days[0];
+  const excludeNames = (targetDay?.items ?? []).map((item) => item.name);
+  const city = params.trip.destination.name;
+
+  const grounded: ItineraryItem[] = [];
+  for (const item of params.items) {
+    if (!item.id.startsWith("ai-")) {
+      grounded.push(item);
+      continue;
+    }
+    try {
+      await consumePublicMapQuota({ scopeKey: "canvas-stream" });
+    } catch {
+      grounded.push(item);
+      continue;
+    }
+    const query =
+      params.searchQueries?.get(item.id) ||
+      inferCuratedSearchQuery(item, params.prompt);
+    const updated = await groundItineraryItemWithBaidu({
+      item,
+      city,
+      searchQuery: query,
+      excludeNames,
+    });
+    excludeNames.push(updated.name);
+    grounded.push(updated);
+  }
+  return grounded;
 }
 
 function encodeSse(event: CanvasStreamEvent): Uint8Array {
@@ -399,6 +606,8 @@ export async function POST(request: Request) {
 
   const { trip, prompt, quickIntent, targetDayIndex } = parsed.data;
   const intent = inferIntent(prompt, quickIntent);
+  const enableInTests =
+    request.headers.get("x-test-enable-live-stream") === "true";
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -425,47 +634,92 @@ export async function POST(request: Request) {
 
         let providerMode: "live" | "curated" = "curated";
         let finalSummary = curated.summary;
+        let finalDaySummary = curated.daySummary;
         let finalItems = curated.items;
         let finalMode = curated.mode;
+        let alreadyStreamedItems = 0;
+        const searchQueries = new Map<string, string>();
 
-        if (intent === "custom") {
-          const liveResult = await tryDeepSeekAugment({
-            trip,
-            targetDayIndex,
-            prompt,
-          });
-          if (liveResult) {
-            providerMode = "live";
-            finalSummary = liveResult.summary;
-            finalItems = liveResult.items;
-            finalMode = "append";
-          }
-        }
-
-        if (finalMode === "replace") {
-          await waitMs(180);
-          controller.enqueue(
-            encodeSse({
-              type: "replace_day",
+        const liveResult = await streamDeepSeekAugment({
+          trip,
+          targetDayIndex,
+          intent,
+          prompt,
+          enableInTests,
+          onItem: async (entry, index) => {
+            if (entry.searchQuery) {
+              searchQueries.set(entry.item.id, entry.searchQuery);
+            }
+            const [grounded] = await groundItemsIfLive({
+              trip,
               targetDayIndex,
-              summary:
-                curated.daySummary ??
-                (trip.days.find((d) => d.dayIndex === targetDayIndex)?.summary ||
-                  "已更新当日行程"),
-              items: finalItems,
-            }),
-          );
-        } else {
-          for (let i = 0; i < finalItems.length; i++) {
-            await waitMs(220);
+              items: [entry.item],
+              prompt,
+              searchQueries,
+            });
             controller.enqueue(
               encodeSse({
                 type: "item",
                 targetDayIndex,
-                item: finalItems[i],
-                index: i,
+                item: grounded ?? entry.item,
+                index,
               }),
             );
+          },
+        });
+        if (liveResult) {
+          providerMode = "live";
+          finalSummary = liveResult.summary;
+          if (liveResult.daySummary) {
+            finalDaySummary = liveResult.daySummary;
+          }
+          finalItems = liveResult.items.map((entry) => {
+            if (entry.searchQuery) {
+              searchQueries.set(entry.item.id, entry.searchQuery);
+            }
+            return entry.item;
+          });
+          finalMode = liveResult.mode;
+          alreadyStreamedItems = liveResult.emittedCount;
+        }
+
+        if (alreadyStreamedItems === 0) {
+          finalItems = await groundItemsIfLive({
+            trip,
+            targetDayIndex,
+            items: finalItems,
+            prompt,
+            searchQueries,
+          });
+          if (finalMode === "replace") {
+            finalItems = recalculateDayTransits(finalItems);
+          }
+
+          if (finalMode === "replace") {
+            await waitMs(180);
+            controller.enqueue(
+              encodeSse({
+                type: "replace_day",
+                targetDayIndex,
+                summary:
+                  finalDaySummary ??
+                  (trip.days.find((d) => d.dayIndex === targetDayIndex)?.summary ||
+                    "已更新当日行程"),
+                items: finalItems,
+              }),
+            );
+          } else {
+            for (let i = 0; i < finalItems.length; i++) {
+              await waitMs(220);
+              controller.enqueue(
+                encodeSse({
+                  type: "item",
+                  targetDayIndex,
+                  item: finalItems[i],
+                  index: i,
+                }),
+              );
+            }
           }
         }
 

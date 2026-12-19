@@ -8,6 +8,7 @@ import {
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { prisma } from "@/lib/db";
 import { MockServiceError } from "@/lib/mock-services/errors";
+import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import {
   transportEvidenceBookingStatuses,
   transportEvidenceCategories,
@@ -367,6 +368,7 @@ export async function extractTransportEvidence(params: {
       extractionConfidence: fields.extractionConfidence,
     },
   });
+  notifyTripLiveSync(params.tripId);
 
   return {
     evidence: toView(evidence, context.member.id),
@@ -471,6 +473,7 @@ export async function confirmTransportEvidence(params: {
       userConfirmedAt: new Date(),
     },
   });
+  notifyTripLiveSync(params.tripId);
   return toView(updated, context.member.id);
 }
 
@@ -491,6 +494,7 @@ export async function selectTransportEvidence(params: {
     where: { id: evidence.id },
     data: { selectionStatus: "member_selected" },
   });
+  notifyTripLiveSync(params.tripId);
   return toView(updated, context.member.id);
 }
 
@@ -506,6 +510,7 @@ export async function updateTransportBookingStatus(params: {
     where: { id: evidence.id },
     data: { bookingStatus: input.bookingStatus },
   });
+  notifyTripLiveSync(params.tripId);
   return toView(updated, context.member.id);
 }
 
@@ -605,6 +610,7 @@ export async function organizerSelectTransportEvidence(params: {
       orderBy: { direction: "asc" },
     });
   });
+  notifyTripLiveSync(params.tripId);
 
   return {
     planId: plan.id,

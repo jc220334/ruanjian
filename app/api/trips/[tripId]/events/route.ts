@@ -1,10 +1,12 @@
 import { authorizeMapAccess } from "@/lib/maps/map-access";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
-import { getLiveSyncSnapshot } from "@/lib/services/live-sync-service";
+import {
+  getLiveSyncSnapshot,
+  subscribeTripLiveSync,
+} from "@/lib/services/live-sync-service";
 
 export const dynamic = "force-dynamic";
 
-const POLL_INTERVAL_MS = 2_500;
 const HEARTBEAT_INTERVAL_MS = 15_000;
 
 export async function GET(
@@ -42,18 +44,20 @@ export async function GET(
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       let closed = false;
-      let lastRevision = initialSnapshot.revision;
-      let ticking = false;
-      const timers: {
-        poll?: ReturnType<typeof setInterval>;
-        heartbeat?: ReturnType<typeof setInterval>;
-      } = {};
+      let unsubscribe: (() => void) | null = null;
+      let heartbeat: ReturnType<typeof setInterval> | null = null;
 
       const close = () => {
         if (closed) return;
         closed = true;
-        if (timers.poll) clearInterval(timers.poll);
-        if (timers.heartbeat) clearInterval(timers.heartbeat);
+        if (unsubscribe) {
+          unsubscribe();
+          unsubscribe = null;
+        }
+        if (heartbeat) {
+          clearInterval(heartbeat);
+          heartbeat = null;
+        }
         try {
           controller.close();
         } catch {
@@ -74,32 +78,23 @@ export async function GET(
         }
       };
 
-      const tick = async () => {
-        if (closed || ticking) return;
-        ticking = true;
-        try {
-          const snapshot = await getLiveSyncSnapshot(tripId);
-          if (!snapshot) {
-            close();
-            return;
-          }
-          if (snapshot.revision !== lastRevision) {
-            lastRevision = snapshot.revision;
-            send("shared-state", snapshot);
-          }
-        } catch {
-          send("sync-error", {
-            code: "LIVE_SYNC_POLL_FAILED",
-            message: "共享状态刷新失败",
-          });
-        } finally {
-          ticking = false;
-        }
-      };
-
       send("shared-state", initialSnapshot);
-      timers.poll = setInterval(() => void tick(), POLL_INTERVAL_MS);
-      timers.heartbeat = setInterval(() => {
+
+      unsubscribe = subscribeTripLiveSync(
+        tripId,
+        {
+          onSnapshot: (snapshot) => send("shared-state", snapshot),
+          onError: () =>
+            send("sync-error", {
+              code: "LIVE_SYNC_POLL_FAILED",
+              message: "共享状态刷新失败",
+            }),
+          onClose: close,
+        },
+        { initialRevision: initialSnapshot.revision },
+      );
+
+      heartbeat = setInterval(() => {
         if (!closed) {
           try {
             controller.enqueue(encoder.encode(": heartbeat\n\n"));

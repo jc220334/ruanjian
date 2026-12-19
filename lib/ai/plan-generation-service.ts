@@ -1,13 +1,19 @@
 import { z } from "zod";
 
 import {
+  buildGeneratePlansMessages,
   DraftPlanSchema,
   generateStructured,
+  rankDraftPlans,
   readTextProviderConfigFromEnv,
-  renderSchemaForPrompt,
+  validateThreePlanLineup,
   type AiRun,
+  type ConflictItem,
+  type DraftPlan,
+  type Member,
   type PromptMessages,
   type TextProviderConfig,
+  type WorkspaceSignal,
 } from "@/ai";
 import { prisma } from "@/lib/db";
 import { demoPlans } from "@/lib/mock-data/five-person-trip";
@@ -22,13 +28,13 @@ const PlansOutputSchema = z
     plans: z.array(DraftPlanSchema).length(3),
   })
   .superRefine((value, context) => {
-    const types = value.plans.map((plan) => plan.type);
-    for (const expected of ["safe", "experience", "budget"] as const) {
-      if (!types.includes(expected)) {
+    const lineup = validateThreePlanLineup(value.plans);
+    if (!lineup.valid) {
+      for (const message of lineup.errors) {
         context.addIssue({
           code: "custom",
           path: ["plans"],
-          message: `缺少${expected}方案`,
+          message,
         });
       }
     }
@@ -90,41 +96,100 @@ function attachVisitOrders(
   });
 }
 
+function toSignalKind(kind: string): WorkspaceSignal["kind"] {
+  switch (kind) {
+    case "availability":
+    case "hard_constraint":
+    case "preference":
+    case "budget":
+    case "inspiration":
+    case "commitment":
+    case "question":
+      return kind;
+    default:
+      return "preference";
+  }
+}
+
+function toHardness(hardness: string): WorkspaceSignal["hardness"] {
+  return hardness === "hard" || hardness === "soft" ? hardness : "unknown";
+}
+
+function toConflictSeverity(severity: string): ConflictItem["severity"] {
+  return severity === "blocking" ? "blocking" : "warning";
+}
+
+function toResolutionStatus(status: string): ConflictItem["resolutionStatus"] {
+  return status === "resolved" ||
+    status === "partially_resolved" ||
+    status === "declined"
+    ? status
+    : "unresolved";
+}
+
+function scoreAndRankPlans(
+  plans: DraftPlan[],
+  context: PlanAgentContext,
+): DraftPlan[] {
+  const members: Member[] = context.members.map((member) => ({
+    id: member.id,
+    name: member.name,
+    role: member.role === "organizer" ? "organizer" : "member",
+    maxBudgetCents: null,
+  }));
+  const confirmedSignals: WorkspaceSignal[] = context.confirmedSignals.map(
+    (signal) => ({
+      id: signal.id,
+      memberId: signal.memberId,
+      kind: toSignalKind(signal.kind),
+      hardness: toHardness(signal.hardness),
+      status: "confirmed",
+      content: signal.content,
+      source: {
+        type: "form",
+        label: "已确认共识信号",
+      },
+    }),
+  );
+  const conflicts: ConflictItem[] = context.conflicts.map((conflict) => ({
+    id: conflict.id,
+    severity: toConflictSeverity(conflict.severity),
+    title: conflict.title,
+    description: conflict.title,
+    memberIds: members.length > 0 ? [members[0].id] : ["unknown"],
+    resolutionStatus: toResolutionStatus(conflict.resolutionStatus),
+    confirmedByMemberIds: [],
+    declinedByMemberIds: [],
+  }));
+  return rankDraftPlans(plans, { members, confirmedSignals, conflicts });
+}
+
 function buildPlanPrompt(
   context: PlanAgentContext,
   toolLoop: ToolLoopResult,
 ): PromptMessages {
-  const rendered = renderSchemaForPrompt("DraftPlan");
-
-  return {
-    version: `b-plan-tools-v2+${rendered.schemaHash}`,
-    schemaName: "DraftPlan",
-    schemaHash: rendered.schemaHash,
-    system: `你是旅行方案生成代理。仅根据已确认约束和工具观察生成安全、体验、预算三个方案。
-不得编造实时价格；所有工具结果都是Mock时，dataConfidence必须为mock。
-不得违反硬约束，不得选择方案或发布版本，不得调用支付、退订、叫车确认等副作用操作。
-selectedPlaces 是用户“想去”的无序心愿清单，绝不能照抄输入数组的点击顺序。必须为每个方案输出 visitOrder：结合旅行起止时间、景点开放日期与时段、预计游览时长、景点间路程、参考票价和方案取舍重新排序。
-安全型优先减少赶路与闭馆风险；体验型优先保留完整开放时段；预算型优先缩短路程并控制交通和门票支出。若开放时间未知，应主动留出余量并在 unknowns/risks 中提示，不得声称已确认。
-visitOrder 只能包含 selectedPlaces 中的地点名称，不得重复，且应尽量覆盖全部已选地点。
-输出必须是一个JSON对象，格式为{"plans":[safe, experience, budget]}，每个方案严格符合以下DraftPlan Schema：
-${rendered.renderedJsonSchema}`,
-    user: JSON.stringify({
-      trip: {
-        tripId: context.tripId,
-        origin: context.origin,
-        destination: context.destination,
-        startAt: context.startAt,
-        endAt: context.endAt,
-      },
-      selectedPlaces: context.selectedPlaces,
-      members: context.members,
+  return buildGeneratePlansMessages({
+    tripId: context.tripId,
+    origin: context.origin,
+    destination: context.destination,
+    startAt: context.startAt,
+    endAt: context.endAt,
+    memberSummariesJson: JSON.stringify(context.members),
+    confirmedSignalsJson: JSON.stringify({
       confirmedSignals: context.confirmedSignals,
       agreed: context.agreed,
       conflicts: context.conflicts,
-      toolObservations: toolLoop.observations,
+    }),
+    selectedPlacesJson:
+      context.selectedPlaces.length > 0
+        ? JSON.stringify(context.selectedPlaces)
+        : undefined,
+    toolObservationsJson: JSON.stringify({
+      observations: toolLoop.observations,
       warnings: toolLoop.warnings,
     }),
-  };
+    outputEnvelope: "plans_object",
+  });
 }
 
 function mockConfig(
@@ -286,9 +351,13 @@ export async function generatePlansWithTools(params: {
     throw new Error(finalResult.errorMessage);
   }
 
+  const plansWithOrder = attachVisitOrders(
+    finalResult.parsed.plans,
+    params.context,
+  );
   return {
     context: params.context,
-    plans: attachVisitOrders(finalResult.parsed.plans, params.context),
+    plans: scoreAndRankPlans(plansWithOrder, params.context),
     toolLoop,
     aiRun,
     execution: {

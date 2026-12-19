@@ -2,10 +2,15 @@ import {
   CreateRideOrderDraftInputSchema,
   QuoteRideInputSchema,
   SearchTransportInputSchema,
+  type RideOrder,
+  type RideQuote,
 } from "@/ai";
 import { randomUUID } from "node:crypto";
 
 import { getConfirmationTokenService } from "@/lib/confirmations";
+import { prisma } from "@/lib/db";
+import { getActiveMemberContext } from "@/lib/db-services/member-service";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { demoMembers } from "@/lib/mock-data/five-person-trip";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import {
@@ -18,24 +23,229 @@ import {
   RideProviderError,
 } from "@/lib/providers";
 
-function requireMockTrip(tripId: string) {
-  if (!isDemoTrip(tripId)) {
-    throw new MockServiceError(
-      404,
-      "TRIP_NOT_FOUND",
-      "第一版交通与打车接口仅支持演示旅行",
-      "tripId",
-    );
+type TravelMember = {
+  id: string;
+  role: "organizer" | "member";
+};
+
+type TravelContext = {
+  isDemo: boolean;
+  tripId: string;
+  actor: TravelMember;
+  members: TravelMember[];
+};
+
+type TravelOptionsScopeState = {
+  quoteTripMap: Map<string, string>;
+  orderTripMap: Map<string, string>;
+};
+
+const ORDER_CACHE_TTL_MS = 7 * 24 * 60 * 60_000;
+const QUOTE_FALLBACK_TTL_MS = 5 * 60_000;
+
+const globalTravelScope = globalThis as typeof globalThis & {
+  __weekendTravelOptionsScope?: TravelOptionsScopeState;
+};
+
+function getScopeState(): TravelOptionsScopeState {
+  if (!globalTravelScope.__weekendTravelOptionsScope) {
+    globalTravelScope.__weekendTravelOptionsScope = {
+      quoteTripMap: new Map(),
+      orderTripMap: new Map(),
+    };
   }
+  return globalTravelScope.__weekendTravelOptionsScope;
 }
 
-function requireMockMember(request: Request) {
-  const memberId = getRequestMemberId(request);
-  const member = demoMembers.find((item) => item.id === memberId);
-  if (!member) {
-    throw new MockServiceError(403, "FORBIDDEN", "当前成员不在旅行中");
+function rideQuoteCacheKey(tripId: string, quoteId: string): string {
+  return `ride-quote:${tripId}:${quoteId}`;
+}
+
+function rideOrderCacheKey(tripId: string, orderId: string): string {
+  return `ride-order:${tripId}:${orderId}`;
+}
+
+async function resolveTravelContext(
+  request: Request,
+  tripId: string,
+): Promise<TravelContext> {
+  if (isDemoTrip(tripId)) {
+    const memberId = getRequestMemberId(request);
+    const member = demoMembers.find((item) => item.id === memberId);
+    if (!member) {
+      throw new MockServiceError(403, "FORBIDDEN", "当前成员不在旅行中");
+    }
+    return {
+      isDemo: true,
+      tripId,
+      actor: {
+        id: member.id,
+        role: member.role === "organizer" ? "organizer" : "member",
+      },
+      members: demoMembers.map((item) => ({
+        id: item.id,
+        role: item.role === "organizer" ? "organizer" : "member",
+      })),
+    };
   }
-  return member;
+
+  if (isDatabaseMode()) {
+    const context = await getActiveMemberContext(request, tripId);
+    const dbMembers = await prisma.member.findMany({
+      where: { tripId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, role: true },
+    });
+    return {
+      isDemo: false,
+      tripId,
+      actor: {
+        id: context.member.id,
+        role: context.member.role === "organizer" ? "organizer" : "member",
+      },
+      members: dbMembers.map((item) => ({
+        id: item.id,
+        role: item.role === "organizer" ? "organizer" : "member",
+      })),
+    };
+  }
+
+  throw new MockServiceError(
+    404,
+    "TRIP_NOT_FOUND",
+    "第一版交通与打车接口仅支持演示旅行",
+    "tripId",
+  );
+}
+
+async function saveTripQuote(
+  ctx: TravelContext,
+  quote: RideQuote,
+): Promise<void> {
+  if (!quote.quoteId) return;
+  getScopeState().quoteTripMap.set(quote.quoteId, ctx.tripId);
+  if (ctx.isDemo) return;
+
+  const key = rideQuoteCacheKey(ctx.tripId, quote.quoteId);
+  const fetchedAt = new Date();
+  const parsedExpires = quote.quoteExpiresAt
+    ? Date.parse(quote.quoteExpiresAt)
+    : Number.NaN;
+  const expiresAt = new Date(
+    Number.isFinite(parsedExpires)
+      ? parsedExpires
+      : fetchedAt.getTime() + QUOTE_FALLBACK_TTL_MS,
+  );
+  await prisma.mapCacheEntry.upsert({
+    where: { key },
+    create: {
+      key,
+      kind: "ride_quote",
+      valueJson: JSON.stringify(quote),
+      fetchedAt,
+      expiresAt,
+      staleUntil: expiresAt,
+    },
+    update: {
+      kind: "ride_quote",
+      valueJson: JSON.stringify(quote),
+      fetchedAt,
+      expiresAt,
+      staleUntil: expiresAt,
+    },
+  });
+}
+
+async function loadTripQuote(
+  ctx: TravelContext,
+  quoteId: string,
+): Promise<RideQuote | null> {
+  const mappedTripId = getScopeState().quoteTripMap.get(quoteId);
+  if (mappedTripId && mappedTripId !== ctx.tripId) {
+    return null;
+  }
+
+  if (!ctx.isDemo) {
+    const key = rideQuoteCacheKey(ctx.tripId, quoteId);
+    const cached = await prisma.mapCacheEntry.findUnique({
+      where: { key },
+    });
+    if (cached) {
+      try {
+        return JSON.parse(cached.valueJson) as RideQuote;
+      } catch {
+        await prisma.mapCacheEntry.delete({ where: { key } });
+        return null;
+      }
+    }
+    return null;
+  }
+
+  if (!mappedTripId) {
+    return null;
+  }
+  return mockRideProvider.getQuote(quoteId);
+}
+
+async function saveTripOrder(
+  ctx: TravelContext,
+  order: RideOrder,
+): Promise<void> {
+  getScopeState().orderTripMap.set(order.orderId, ctx.tripId);
+  if (ctx.isDemo) return;
+
+  const key = rideOrderCacheKey(ctx.tripId, order.orderId);
+  const fetchedAt = new Date();
+  const expiresAt = new Date(fetchedAt.getTime() + ORDER_CACHE_TTL_MS);
+  await prisma.mapCacheEntry.upsert({
+    where: { key },
+    create: {
+      key,
+      kind: "ride_order",
+      valueJson: JSON.stringify(order),
+      fetchedAt,
+      expiresAt,
+      staleUntil: expiresAt,
+    },
+    update: {
+      kind: "ride_order",
+      valueJson: JSON.stringify(order),
+      fetchedAt,
+      expiresAt,
+      staleUntil: expiresAt,
+    },
+  });
+}
+
+async function loadTripOrder(
+  ctx: TravelContext,
+  orderId: string,
+): Promise<RideOrder | null> {
+  const mappedTripId = getScopeState().orderTripMap.get(orderId);
+  if (mappedTripId && mappedTripId !== ctx.tripId) {
+    return null;
+  }
+
+  if (!ctx.isDemo) {
+    const key = rideOrderCacheKey(ctx.tripId, orderId);
+    const cached = await prisma.mapCacheEntry.findUnique({
+      where: { key },
+    });
+    if (cached && cached.expiresAt.getTime() > Date.now()) {
+      try {
+        return JSON.parse(cached.valueJson) as RideOrder;
+      } catch {
+        await prisma.mapCacheEntry.delete({ where: { key } });
+        return null;
+      }
+    }
+    return null;
+  }
+
+  if (!mappedTripId) {
+    return null;
+  }
+  return mockRideProvider.getOrder(orderId);
 }
 
 function requireMockRideProvider() {
@@ -55,8 +265,7 @@ export async function searchTransportOptions(params: {
   tripId: string;
   body: unknown;
 }) {
-  requireMockTrip(params.tripId);
-  requireMockMember(params.request);
+  const ctx = await resolveTravelContext(params.request, params.tripId);
   const parsed = SearchTransportInputSchema.safeParse(params.body);
   if (!parsed.success) {
     throw new MockServiceError(
@@ -70,7 +279,7 @@ export async function searchTransportOptions(params: {
   const result = await mockTransportProvider.search(input);
   return {
     tripId: params.tripId,
-    isDemo: true,
+    isDemo: ctx.isDemo,
     provider: mockTransportProvider.name,
     sourceKind: result.sourceKind,
     offers: result.offers,
@@ -82,8 +291,7 @@ export async function quoteRideOptions(params: {
   tripId: string;
   body: unknown;
 }) {
-  requireMockTrip(params.tripId);
-  requireMockMember(params.request);
+  const ctx = await resolveTravelContext(params.request, params.tripId);
   const parsed = QuoteRideInputSchema.safeParse(params.body);
   if (!parsed.success) {
     throw new MockServiceError(
@@ -96,10 +304,16 @@ export async function quoteRideOptions(params: {
   const input = parsed.data;
   const provider = requireMockRideProvider();
   const result = await provider.quote(input);
-  const passengerIds = Array.from(
-    { length: input.passengerCount },
-    (_, index) => `passenger-${index + 1}`,
+  await Promise.all(
+    result.quotes.map((quote) => saveTripQuote(ctx, quote)),
   );
+  const passengerIds =
+    !ctx.isDemo && ctx.members.length >= input.passengerCount
+      ? ctx.members.slice(0, input.passengerCount).map((member) => member.id)
+      : Array.from(
+          { length: input.passengerCount },
+          (_, index) => `passenger-${index + 1}`,
+        );
   const optionDetails = result.quotes.map((quote) => {
     const assignments =
       quote.vehicleType === "七座商务车"
@@ -178,7 +392,7 @@ export async function quoteRideOptions(params: {
 
   return {
     tripId: params.tripId,
-    isDemo: true,
+    isDemo: ctx.isDemo,
     provider: provider.name,
     sourceKind: result.sourceKind,
     quotes: result.quotes,
@@ -210,8 +424,7 @@ export async function createRideOrderDraft(params: {
   tripId: string;
   body: unknown;
 }) {
-  requireMockTrip(params.tripId);
-  const member = requireMockMember(params.request);
+  const ctx = await resolveTravelContext(params.request, params.tripId);
   const parsed = CreateRideOrderDraftInputSchema.safeParse(params.body);
   if (!parsed.success) {
     throw new MockServiceError(
@@ -224,9 +437,9 @@ export async function createRideOrderDraft(params: {
   const input = parsed.data;
   const provider = requireMockRideProvider();
   const passengerIds =
-    input.passengerIds ?? demoMembers.map((item) => item.id);
+    input.passengerIds ?? ctx.members.map((item) => item.id);
   const uniquePassengerIds = Array.from(new Set(passengerIds));
-  const knownMemberIds = new Set(demoMembers.map((item) => item.id));
+  const knownMemberIds = new Set(ctx.members.map((item) => item.id));
   if (
     uniquePassengerIds.length !== passengerIds.length ||
     uniquePassengerIds.some((memberId) => !knownMemberIds.has(memberId))
@@ -239,8 +452,8 @@ export async function createRideOrderDraft(params: {
     );
   }
   if (
-    member.role !== "organizer" &&
-    !uniquePassengerIds.includes(member.id)
+    ctx.actor.role !== "organizer" &&
+    !uniquePassengerIds.includes(ctx.actor.id)
   ) {
     throw new MockServiceError(
       403,
@@ -249,45 +462,81 @@ export async function createRideOrderDraft(params: {
       "passengerIds",
     );
   }
-  let order;
-  try {
-    order = await provider.createOrderDraft({
-      tripId: params.tripId,
-      quoteId: input.quoteId,
-      passengerIds: uniquePassengerIds,
-    });
-  } catch (error) {
-    if (
-      error instanceof RideProviderError &&
-      error.code === "QUOTE_NOT_FOUND"
-    ) {
-      throw new MockServiceError(
-        404,
-        "RIDE_QUOTE_NOT_FOUND",
-        error.message,
-        "quoteId",
-      );
-    }
-    if (
-      error instanceof RideProviderError &&
-      error.code === "CAPACITY_EXCEEDED"
-    ) {
-      throw new MockServiceError(
-        400,
-        "RIDE_CAPACITY_EXCEEDED",
-        error.message,
-      );
-    }
+  const tripQuote = await loadTripQuote(ctx, input.quoteId);
+  if (!tripQuote) {
     throw new MockServiceError(
-      400,
-      "RIDE_ORDER_INVALID",
-      error instanceof Error ? error.message : "打车订单参数不合法",
+      404,
+      "RIDE_QUOTE_NOT_FOUND",
+      "打车报价不存在或已过期",
+      "quoteId",
     );
   }
+  if (uniquePassengerIds.length > tripQuote.maxPassengers) {
+    throw new MockServiceError(
+      400,
+      "RIDE_CAPACITY_EXCEEDED",
+      `乘客人数${uniquePassengerIds.length}超过车辆容量${tripQuote.maxPassengers}`,
+    );
+  }
+
+  let order: RideOrder;
+  const providerHasQuote = await provider.getQuote(input.quoteId);
+  if (providerHasQuote) {
+    try {
+      order = await provider.createOrderDraft({
+        tripId: params.tripId,
+        quoteId: input.quoteId,
+        passengerIds: uniquePassengerIds,
+      });
+    } catch (error) {
+      if (
+        error instanceof RideProviderError &&
+        error.code === "QUOTE_NOT_FOUND"
+      ) {
+        throw new MockServiceError(
+          404,
+          "RIDE_QUOTE_NOT_FOUND",
+          error.message,
+          "quoteId",
+        );
+      }
+      if (
+        error instanceof RideProviderError &&
+        error.code === "CAPACITY_EXCEEDED"
+      ) {
+        throw new MockServiceError(
+          400,
+          "RIDE_CAPACITY_EXCEEDED",
+          error.message,
+        );
+      }
+      throw new MockServiceError(
+        400,
+        "RIDE_ORDER_INVALID",
+        error instanceof Error ? error.message : "打车订单参数不合法",
+      );
+    }
+  } else {
+    order = {
+      orderId: `ride-order-${randomUUID()}`,
+      quoteId: input.quoteId,
+      provider: tripQuote.provider,
+      vehicleType: tripQuote.vehicleType,
+      maxPassengers: tripQuote.maxPassengers,
+      passengerIds: uniquePassengerIds,
+      estimatedPriceCents: tripQuote.estimatedPriceCents,
+      userConfirmedPriceCents: null,
+      finalSettledPriceCents: null,
+      status: "draft",
+      confidence: tripQuote.confidence,
+    };
+  }
+  await saveTripOrder(ctx, order);
+
   const confirmationToken =
     getConfirmationTokenService().issueConfirmationToken({
       tripId: params.tripId,
-      actorMemberId: member.id,
+      actorMemberId: ctx.actor.id,
       action: "confirm_ride_order",
       draftId: order.orderId,
       confirmedPriceCents: order.estimatedPriceCents,
@@ -295,7 +544,7 @@ export async function createRideOrderDraft(params: {
 
   return {
     tripId: params.tripId,
-    isDemo: true,
+    isDemo: ctx.isDemo,
     provider: provider.name,
     order,
     confirmationToken,
@@ -308,8 +557,7 @@ export async function confirmRideOrder(params: {
   tripId: string;
   body: unknown;
 }) {
-  requireMockTrip(params.tripId);
-  const member = requireMockMember(params.request);
+  const ctx = await resolveTravelContext(params.request, params.tripId);
   const provider = requireMockRideProvider();
 
   if (
@@ -331,7 +579,7 @@ export async function confirmRideOrder(params: {
     getConfirmationTokenService().verifyConfirmationToken({
       token: body.userConfirmationToken,
       expectedTripId: params.tripId,
-      expectedActorMemberId: member.id,
+      expectedActorMemberId: ctx.actor.id,
       expectedAction: "confirm_ride_order",
       expectedDraftId: body.draftId,
       expectedPriceCents: body.confirmedPriceCents,
@@ -345,11 +593,11 @@ export async function confirmRideOrder(params: {
     );
   }
 
-  const existingOrder = await provider.getOrder(body.draftId);
+  const existingOrder = await loadTripOrder(ctx, body.draftId);
   if (!existingOrder) {
     throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车草稿");
   }
-  const quote = await provider.getQuote(existingOrder.quoteId);
+  const quote = await loadTripQuote(ctx, existingOrder.quoteId);
   if (!quote) {
     throw new MockServiceError(
       409,
@@ -378,22 +626,28 @@ export async function confirmRideOrder(params: {
       "confirmedPriceCents",
     );
   }
-  const order = await provider.confirmOrder(
+  const providerOrder = await provider.confirmOrder(
     body.draftId,
     body.confirmedPriceCents,
   );
-  if (!order) {
-    throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车草稿");
-  }
+  const order: RideOrder = providerOrder ?? {
+    ...existingOrder,
+    userConfirmedPriceCents: body.confirmedPriceCents,
+    status: "matching",
+    confirmedAt: new Date().toISOString(),
+  };
+  await saveTripOrder(ctx, order);
 
   return {
     tripId: params.tripId,
-    isDemo: true,
+    isDemo: ctx.isDemo,
     provider: provider.name,
     order,
     confirmationAccepted: true,
     dispatchPerformed: false,
-    message: "演示模式已校验用户确认，但未向真实打车平台派车。",
+    message: ctx.isDemo
+      ? "演示模式已校验用户确认，但未向真实打车平台派车。"
+      : "已校验用户确认并保存模拟叫车状态，当前未向真实打车平台派车。",
     requestId: `ride-confirm-${randomUUID()}`,
   };
 }
@@ -403,16 +657,15 @@ export async function getRideOrder(params: {
   tripId: string;
   orderId: string;
 }) {
-  requireMockTrip(params.tripId);
-  requireMockMember(params.request);
+  const ctx = await resolveTravelContext(params.request, params.tripId);
   const provider = requireMockRideProvider();
-  const order = await provider.getOrder(params.orderId);
+  const order = await loadTripOrder(ctx, params.orderId);
   if (!order) {
     throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车订单");
   }
   return {
     tripId: params.tripId,
-    isDemo: true,
+    isDemo: ctx.isDemo,
     provider: provider.name,
     order,
   };

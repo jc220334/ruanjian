@@ -4,6 +4,7 @@ import Image from "next/image";
 import { AppShell } from "@/components/app-shell";
 import { EditorialMap } from "@/components/map/EditorialMap";
 import { RouteMapPreview } from "@/components/route-map-preview";
+import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
 import { inferCityProfile } from "@/lib/editorial-trips";
 import { recalculateDayTransits } from "@/lib/geo-utils";
 import {
@@ -944,17 +945,20 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         : inferCityProfile(region || "青岛").center;
 
   const mapCover = inferCityProfile(region || "青岛").coverUrl;
+  const orderedPlacesForMap =
+    routes.length > 0 ? sortPlacesForVisitPreview(selected) : selected;
   const previewDays = [
     {
       dayIndex: 1,
       date: "已选地点路线",
       summary: "来自百度地图真实搜索点位",
       items: recalculateDayTransits(
-        selected.map((p, idx) => ({
+        orderedPlacesForMap.map((p, idx) => ({
           id: p.id ?? `sel-${idx}`,
           name: p.name,
           category: "sight" as const,
           coordinates: [p.longitude, p.latitude] as [number, number],
+          coordSystem: "bd09" as const,
           coverUrl: mapCover,
           durationMin: 60,
           tags: ["已选点位"],
@@ -963,6 +967,39 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       ),
     },
   ];
+  const externalRouteLegs: ResolvedDayRouteLeg[] | undefined =
+    routes.length > 0
+      ? routes.map((route, idx) => {
+          const mode = route.recommendation.mode;
+          const transitMode =
+            mode === "walking"
+              ? "walk"
+              : mode === "transit"
+                ? "metro"
+                : mode === "riding"
+                  ? "ride"
+                  : "drive";
+          const poly: [number, number][] =
+            route.polyline && route.polyline.length >= 2
+              ? route.polyline.map((pt) => [pt.longitude, pt.latitude])
+              : [
+                  [route.from.longitude, route.from.latitude],
+                  [route.to.longitude, route.to.latitude],
+                ];
+          return {
+            id: route.id || `route-leg-${idx}`,
+            ok: true,
+            source: "baidu",
+            baiduMode: mode,
+            transitMode,
+            distanceMeters: route.distanceMeters,
+            durationMinutes: route.durationMinutes,
+            summary: route.summary,
+            polyline: poly,
+            cached: route.cached,
+          };
+        })
+      : undefined;
   const nearbyMapPois = places
     .filter(
       (p) =>
@@ -976,6 +1013,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       name: p.name,
       category: "sight" as const,
       coordinates: [p.longitude, p.latitude] as [number, number],
+      coordSystem: "bd09" as const,
       coverUrl: mapCover,
       durationMin: 60,
       tags: ["百度搜索结果"],
@@ -987,30 +1025,30 @@ export function MapPlaces({ tripId }: { tripId: string }) {
 
   return (
     <AppShell
-      modeBadge="百度地图 & 天气实况"
-      title="把想去的地方，放进计划。"
-      subtitle="你只需挑选想去的地点；AI 会根据开放时间、路程、票价和方案类型重新决定游览顺序。"
+      title="挑好想去的地点，顺手看天气"
+      subtitle="勾选想去的景点或餐厅，系统会按开放时间和顺路原则帮你们排进路线里。"
       tripId={tripId}
+      activeTripTab="map"
       navItems={[
         {
           id: "collaborate",
           label: "整理共识",
           href: `/trips/${tripId}/collaborate`,
-          icon: <IconUsers size={16} />,
+          icon: <IconUsers size={15} />,
           stepIndex: 1,
         },
         {
           id: "plans",
           label: "比较方案",
           href: `/trips/${tripId}/plans`,
-          icon: <IconLayers size={16} />,
+          icon: <IconLayers size={15} />,
           stepIndex: 2,
         },
         {
           id: "plan",
           label: "共享行程",
           href: `/trips/${tripId}/plan`,
-          icon: <IconCalendar size={16} />,
+          icon: <IconCalendar size={15} />,
           stepIndex: 3,
         },
       ]}
@@ -1019,36 +1057,36 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           id: "map",
           label: "地点与天气",
           href: `/trips/${tripId}/map`,
-          icon: <IconMapPin size={16} />,
+          icon: <IconMapPin size={15} />,
           active: true,
         },
         {
           id: "materials",
-          label: "群聊与截图",
+          label: "群聊导入",
           href: `/trips/${tripId}/materials`,
-          icon: <IconFileText size={16} />,
+          icon: <IconFileText size={15} />,
         },
         {
           id: "transport",
-          label: "交通截图",
+          label: "车次截图",
           href: `/trips/${tripId}/transport`,
-          icon: <IconRoute size={16} />,
+          icon: <IconRoute size={15} />,
         },
       ]}
       sidebarFooter={
         <div className="identity-bar-meta">
           <p className="muted">
-            已选地点草稿自动保存在当前标签页，最多支持 12 个地点。
+            已选地点草稿自动保存在当前浏览器标签页，最多支持 12 个地点。
           </p>
         </div>
       }
       headerActions={
-        <Link className="button" href={`/trips/${tripId}/plans`}>
-          返回候选方案
+        <Link className="glass-pill-btn" href={`/trips/${tripId}/plans`}>
+          返回比较方案
         </Link>
       }
-      footerText="周末共创 · 地点与路线参考"
-      footerNote="地点与路线信息不代表门票或交通余票库存"
+      footerText="漫游志 · 地点与天气参考"
+      footerNote="地点开放时间与门票以现场及官方通知为准"
     >
       <form
         ref={recommendationFormRef}
@@ -1227,8 +1265,12 @@ export function MapPlaces({ tripId }: { tripId: string }) {
         <div className="map-places-viewport">
           <EditorialMap
             center={mapCenter}
+            centerCoordSystem={selected[0] || places[0] ? "bd09" : "gcj02"}
+            destinationName={region || "青岛"}
+            tripId={tripId}
             days={previewDays}
             nearbyPois={nearbyMapPois}
+            externalRouteLegs={externalRouteLegs}
             readOnly
             showDegradeToggle={false}
           />

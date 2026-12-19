@@ -7,10 +7,9 @@ import {
   type ToolHandlerMap,
 } from "@/ai";
 import {
-  fetchBaiduWeather,
+  fetchWeatherForQuery,
   mockRideProvider,
   mockTransportProvider,
-  resolveBaiduWeatherDistrictId,
 } from "@/lib/providers";
 
 import type { PlanAgentContext } from "./plan-context";
@@ -54,14 +53,9 @@ export function createMockToolHandlers(
       const args = GetWeatherInputSchema.parse(rawArgs);
       if (options.liveWeather) {
         try {
-          const resolution = await resolveBaiduWeatherDistrictId(
-            args.destination,
-          );
-          const districtId = resolution.districtId;
-          if (!districtId) {
-            throw new Error("目的地没有可用的百度天气行政区编码");
-          }
-          const weather = await fetchBaiduWeather({ districtId });
+          const weather = await fetchWeatherForQuery({
+            location: args.destination,
+          });
           const selected = weather.forecasts.filter(
             (forecast) =>
               forecast.date >= args.startDate &&

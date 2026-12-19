@@ -23,6 +23,7 @@ import {
 } from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
+import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import { toMemberAgeBand } from "@/lib/member-age";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import { createTripSchema } from "@/lib/mock-services/trip-service";
@@ -31,18 +32,22 @@ import type {
   ConsensusConflict,
   MemberSignal,
   OrganizerInviteLink,
+  TripTaskItem,
   TripWorkspaceV04,
 } from "@/types/trip";
 
 type CreateTripInput = z.infer<typeof createTripSchema>;
 
-type StoredWorkspace = {
+export type StoredWorkspace = {
   signals: MemberSignal[];
   consensus: ConsensusCard;
   materialApplication?: {
     idempotencyKeys: string[];
     lastUpdatedAt: string | null;
   };
+  tasks?: TripTaskItem[];
+  settledTransferKeys?: string[];
+  [key: string]: unknown;
 };
 
 function emptyConsensus(): ConsensusCard {
@@ -53,10 +58,11 @@ function emptyConsensus(): ConsensusCard {
   };
 }
 
-function parseWorkspaceJson(raw: string): StoredWorkspace {
+export function parseWorkspaceJson(raw: string): StoredWorkspace {
   try {
     const parsed = JSON.parse(raw) as Partial<StoredWorkspace>;
     return {
+      ...parsed,
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       consensus: parsed.consensus ?? emptyConsensus(),
       materialApplication: parsed.materialApplication,
@@ -324,6 +330,7 @@ export async function rotateOrganizerInviteLink(
       shareTokenRevokedAt: null,
     },
   });
+  notifyTripLiveSync(tripId);
   return {
     tripId,
     shareToken,
@@ -353,6 +360,7 @@ export async function revokeOrganizerInviteLink(
     where: { id: tripId },
     data: { shareTokenRevokedAt: revokedAt },
   });
+  notifyTripLiveSync(tripId);
   return {
     tripId,
     shareToken: context.trip.shareToken,
@@ -572,6 +580,7 @@ export async function updateDatabaseSignal(params: {
       } satisfies StoredWorkspace),
     },
   });
+  notifyTripLiveSync(params.tripId);
 
   return signal;
 }
@@ -644,6 +653,7 @@ export async function confirmDatabaseConflict(params: {
   const confirmations = await prisma.conflictConfirmation.findMany({
     where: { tripId: params.tripId },
   });
+  notifyTripLiveSync(params.tripId);
   const hydrated = resolveConsensus(stored.consensus, confirmations);
 
   return hydrated.conflicts.find(
