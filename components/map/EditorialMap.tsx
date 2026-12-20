@@ -11,11 +11,10 @@ import React, {
 import {
   BaiduMapGLCanvas,
   type BaiduMapGLHandle,
-  type BaiduProjectedPositions,
+  type BaiduViewportMetrics,
 } from "@/components/map/BaiduMapGLCanvas";
 import { useTheme } from "@/components/theme-provider";
 import {
-  IconCompass,
   IconLayers,
   IconList,
   IconMaximize,
@@ -45,8 +44,6 @@ import type {
   NearbyPoi,
   TransitMode,
 } from "@/types/editorial-trip";
-
-const TILE_SIZE = 256;
 
 interface EditorialMapProps {
   center: [number, number];
@@ -205,6 +202,11 @@ function buildMapFeatures(
   };
 }
 
+function truncateLabel(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, maxLen - 1)}…`;
+}
+
 function EditorialMapInner({
   center,
   centerCoordSystem,
@@ -225,18 +227,19 @@ function EditorialMapInner({
   const selectedItemId = useTripCanvasStore((s) => s.selectedItemId);
   const selectedNearbyPoiId = useTripCanvasStore((s) => s.selectedNearbyPoiId);
   const mapLayer = useTripCanvasStore((s) => s.mapLayer);
-  const mapPitch3D = useTripCanvasStore((s) => s.mapPitch3D);
   const flyToRequest = useTripCanvasStore((s) => s.flyToRequest);
   const fitBoundsRequest = useTripCanvasStore((s) => s.fitBoundsRequest);
 
   const baiduAk = (process.env.NEXT_PUBLIC_BAIDU_MAP_AK ?? "").trim();
   const [baiduFailed, setBaiduFailed] = useState(false);
   const isBaiduMode =
-    mapLayer === "baidu" && Boolean(baiduAk) && !baiduFailed;
+    (mapLayer === "baidu" || mapLayer === "satellite") &&
+    Boolean(baiduAk) &&
+    !baiduFailed;
 
   const baiduHandleRef = useRef<BaiduMapGLHandle | null>(null);
-  const [baiduProjected, setBaiduProjected] =
-    useState<BaiduProjectedPositions | null>(null);
+  const [baiduViewport, setBaiduViewport] =
+    useState<BaiduViewportMetrics | null>(null);
 
   const [resolvedDayRoutes, setResolvedDayRoutes] = useState<
     Record<string, ResolvedDayRouteLeg[]>
@@ -265,7 +268,6 @@ function EditorialMapInner({
     startCenter: toGcj02Coords(center, centerCoordSystem),
     moved: false,
   });
-  const [failedTiles, setFailedTiles] = useState<Record<string, true>>({});
 
   useEffect(() => {
     viewportRef.current = viewport;
@@ -699,25 +701,10 @@ function EditorialMapInner({
   );
 
   const getItemScreenPos = useCallback(
-    (itemId: string, coords: [number, number], coordSystem?: CoordSystem) => {
-      if (isBaiduMode && baiduProjected) {
-        const px = baiduProjected.items.get(itemId);
-        if (px) return px;
-      }
+    (_itemId: string, coords: [number, number], coordSystem?: CoordSystem) => {
       return projectPoint(coords, coordSystem);
     },
-    [isBaiduMode, baiduProjected, projectPoint],
-  );
-
-  const getNearbyScreenPos = useCallback(
-    (poiId: string, coords: [number, number], coordSystem?: CoordSystem) => {
-      if (isBaiduMode && baiduProjected) {
-        const px = baiduProjected.nearby.get(poiId);
-        if (px) return px;
-      }
-      return projectPoint(coords, coordSystem);
-    },
-    [isBaiduMode, baiduProjected, projectPoint],
+    [projectPoint],
   );
 
   // 计算当前日点位在屏幕上的位置，并对像素间距 <36px 的点做微调散开以避免数字标重叠
@@ -756,11 +743,11 @@ function EditorialMapInner({
   // 比例尺估算
   const scaleInfo = useMemo(() => {
     const activeLat =
-      isBaiduMode && baiduProjected
-        ? baiduProjected.centerLat
+      isBaiduMode && baiduViewport
+        ? baiduViewport.centerLat
         : viewport.center[1];
     const activeZoom =
-      isBaiduMode && baiduProjected ? baiduProjected.zoom : viewport.zoom;
+      isBaiduMode && baiduViewport ? baiduViewport.zoom : viewport.zoom;
     const metersPerPixel =
       (156543.03392 * Math.cos((activeLat * Math.PI) / 180)) /
       Math.pow(2, activeZoom);
@@ -770,73 +757,19 @@ function EditorialMapInner({
     const barPx = Math.max(40, Math.min(120, Math.round(picked / metersPerPixel)));
     const label = picked >= 1000 ? `${picked / 1000} km` : `${picked} m`;
     return { barPx, label };
-  }, [isBaiduMode, baiduProjected, viewport.center, viewport.zoom]);
-
-  const tiles = useMemo(() => {
-    if (mapLayer !== "tiles") return [];
-    const intZoom = Math.max(8, Math.min(16, Math.round(viewport.zoom)));
-    const scaleFactor = Math.pow(2, viewport.zoom - intZoom);
-    const worldCenter = lngLatToWorld(
-      viewport.center[0],
-      viewport.center[1],
-      intZoom,
-    );
-    const halfW = size.width / 2 / scaleFactor;
-    const halfH = size.height / 2 / scaleFactor;
-    const minTileX = Math.floor((worldCenter.x - halfW) / TILE_SIZE);
-    const maxTileX = Math.floor((worldCenter.x + halfW) / TILE_SIZE);
-    const minTileY = Math.floor((worldCenter.y - halfH) / TILE_SIZE);
-    const maxTileY = Math.floor((worldCenter.y + halfH) / TILE_SIZE);
-    const n = Math.pow(2, intZoom);
-    const subdomain = ["a", "b", "c", "d"];
-    const stylePath =
-      theme === "dark" ? "dark_all" : "rastertiles/voyager";
-
-    const list: Array<{
-      key: string;
-      url: string;
-      left: number;
-      top: number;
-      tilePx: number;
-    }> = [];
-    for (let tx = minTileX; tx <= maxTileX; tx++) {
-      for (let ty = minTileY; ty <= maxTileY; ty++) {
-        if (ty < 0 || ty >= n) continue;
-        const wrappedX = ((tx % n) + n) % n;
-        const key = `${stylePath}-${intZoom}-${wrappedX}-${ty}`;
-        if (failedTiles[key]) continue;
-        const left =
-          size.width / 2 + (tx * TILE_SIZE - worldCenter.x) * scaleFactor;
-        const top =
-          size.height / 2 + (ty * TILE_SIZE - worldCenter.y) * scaleFactor;
-        const s = subdomain[(wrappedX + ty) % subdomain.length];
-        list.push({
-          key,
-          url: `https://${s}.basemaps.cartocdn.com/${stylePath}/${intZoom}/${wrappedX}/${ty}.png`,
-          left,
-          top,
-          tilePx: TILE_SIZE * scaleFactor + 0.5,
-        });
-      }
-    }
-    return list;
-  }, [mapLayer, viewport.center, viewport.zoom, size.width, size.height, theme, failedTiles]);
+  }, [isBaiduMode, baiduViewport, viewport.center, viewport.zoom]);
 
   const cycleLayer = () => {
-    const order: MapLayerMode[] =
-      baiduAk && !baiduFailed
-        ? ["baidu", "editorial", "tiles", "minimal"]
-        : ["editorial", "tiles", "minimal"];
-    const currentIdx = order.indexOf(mapLayer);
-    const next = order[(currentIdx + 1) % order.length];
-    tripCanvasActions.setMapLayer(next);
+    if (!baiduAk || baiduFailed) return;
+    tripCanvasActions.setMapLayer(
+      mapLayer === "satellite" ? "baidu" : "satellite",
+    );
   };
 
   const layerLabel: Record<MapLayerMode, string> = {
-    baidu: "实景手账",
-    editorial: "手绘底图",
-    tiles: "在线瓦片",
-    minimal: "极简底图",
+    baidu: "标准地图",
+    satellite: "卫星地图",
+    editorial: "示意图",
   };
 
   const activeLegModes = useMemo(() => {
@@ -854,11 +787,7 @@ function EditorialMapInner({
       {/* 周边推荐 POI 虚线加号标记 */}
       {!readOnly &&
         nearbyPois.map((poi) => {
-          const pt = getNearbyScreenPos(
-            poi.id,
-            poi.coordinates,
-            poi.coordSystem,
-          );
+          const pt = projectPoint(poi.coordinates, poi.coordSystem);
           const isSelected = selectedNearbyPoiId === poi.id;
           return (
             <button
@@ -934,13 +863,21 @@ function EditorialMapInner({
               emphasized || idx === 0 || idx === day.items.length - 1;
             const placeBubbleAbove = pt.y > size.height - 98;
             const placeBubbleLeft = pt.x > size.width - 175;
+            const hasCover = Boolean(item.coverUrl && item.coverUrl.trim());
+            const subtitle = emphasized
+              ? item.durationMin > 0
+                ? `${item.startTime ?? "全天"} · ${item.durationMin} 分钟`
+                : item.address?.trim()
+                  ? truncateLabel(item.address.trim(), 22)
+                  : ""
+              : "";
 
             return (
               <button
                 key={item.id}
                 type="button"
                 data-map-interactive="true"
-                className={`map-poi-marker ${emphasized ? "is-emphasized" : ""} ${item.isBranch ? "is-branch" : ""}`}
+                className={`map-poi-marker ${emphasized ? "is-emphasized" : ""} ${item.isBranch ? "is-branch" : ""} ${hasCover ? "has-cover" : "no-cover"}`}
                 style={{
                   transform: `translate3d(${pt.x}px, ${pt.y}px, 0)`,
                   zIndex: emphasized ? 25 : 14 + idx,
@@ -956,24 +893,22 @@ function EditorialMapInner({
               >
                 <span className="map-poi-pin">
                   <span className="map-poi-index">{idx + 1}</span>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={item.coverUrl}
-                    alt=""
-                    className="map-poi-thumb"
-                    loading="lazy"
-                  />
+                  {hasCover && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.coverUrl}
+                      alt=""
+                      className="map-poi-thumb"
+                      loading="lazy"
+                    />
+                  )}
                 </span>
                 {showBubble && (
                   <span
                     className={`map-poi-bubble ${placeBubbleAbove ? "is-above" : ""} ${placeBubbleLeft ? "is-left" : ""}`}
                   >
                     <strong>{item.name}</strong>
-                    {emphasized && (
-                      <small>
-                        {item.startTime ?? "全天"} · {item.durationMin} 分钟
-                      </small>
-                    )}
+                    {subtitle && <small>{subtitle}</small>}
                   </span>
                 )}
               </button>
@@ -986,7 +921,7 @@ function EditorialMapInner({
   return (
     <div
       ref={containerRef}
-      className={`editorial-map-stage ${isBaiduMode ? "is-baidu" : ""} ${mapPitch3D ? "is-3d" : ""} ${className}`}
+      className={`editorial-map-stage ${isBaiduMode ? "is-baidu" : ""} ${className}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -1022,47 +957,33 @@ function EditorialMapInner({
             activeDayIndex={activeDayIndex}
             activeDayLegs={activeDayLegs}
             theme={theme}
-            pitch3D={mapPitch3D}
-            onProjectedChange={setBaiduProjected}
+            mapType={mapLayer === "satellite" ? "satellite" : "normal"}
+            readOnly={readOnly}
+            hoveredItemId={hoveredItemId}
+            selectedItemId={selectedItemId}
+            selectedNearbyPoiId={selectedNearbyPoiId}
+            onSelectItem={(itemId, coords) => {
+              tripCanvasActions.selectItem(itemId);
+              tripCanvasActions.flyTo(coords);
+            }}
+            onHoverItem={(itemId) => tripCanvasActions.setHoveredItem(itemId)}
+            onSelectOtherDay={(dayIndex, itemId) => {
+              tripCanvasActions.setActiveDay(dayIndex);
+              tripCanvasActions.selectItem(itemId);
+            }}
+            onSelectNearbyPoi={(poiId, coords) => {
+              tripCanvasActions.selectNearbyPoi(poiId);
+              tripCanvasActions.flyTo(coords);
+            }}
+            onViewportChange={setBaiduViewport}
             onError={() => {
               setBaiduFailed(true);
-              if (mapLayer === "baidu") {
-                tripCanvasActions.setMapLayer("editorial");
-              }
+              tripCanvasActions.setMapLayer("editorial");
             }}
           />
-          <div className="baidu-marker-overlay">{renderMarkers()}</div>
         </div>
       ) : (
         <div className="editorial-map-plane">
-          {mapLayer === "tiles" && (
-            <div className="editorial-tile-layer" aria-hidden="true">
-              {tiles.map((tile) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={tile.key}
-                  src={tile.url}
-                  alt=""
-                  loading="lazy"
-                  draggable={false}
-                  onError={() =>
-                    setFailedTiles((prev) => ({ ...prev, [tile.key]: true }))
-                  }
-                  style={{
-                    position: "absolute",
-                    left: `${tile.left}px`,
-                    top: `${tile.top}px`,
-                    width: `${tile.tilePx}px`,
-                    height: `${tile.tilePx}px`,
-                    pointerEvents: "none",
-                    userSelect: "none",
-                    opacity: 0.9,
-                  }}
-                />
-              ))}
-            </div>
-          )}
-
           <svg
             className="editorial-map-svg"
             width={size.width}
@@ -1096,24 +1017,20 @@ function EditorialMapInner({
               </linearGradient>
             </defs>
 
-            {mapLayer !== "tiles" && (
-              <rect
-                width={size.width}
-                height={size.height}
-                fill="var(--map-land)"
-              />
-            )}
+            <rect
+              width={size.width}
+              height={size.height}
+              fill="var(--map-land)"
+            />
 
-            {mapLayer !== "tiles" && (
-              <rect
-                width={size.width}
-                height={size.height}
-                fill="url(#editorial-grid)"
-              />
-            )}
+            <rect
+              width={size.width}
+              height={size.height}
+              fill="url(#editorial-grid)"
+            />
 
-            {/* 真实地理水系、绿地、主干道及地名路名标注 */}
-            {mapLayer === "editorial" && (
+            {/* 离线回退示意图要素 */}
+            {!isBaiduMode && (
               <g>
                 {mapFeatures.waters.map((w, idx) => (
                   <g key={`water-${idx}`}>
@@ -1323,24 +1240,19 @@ function EditorialMapInner({
 
       {/* 右下角地图控件 */}
       <div className="map-controls-stack" data-map-interactive="true">
-        <button
-          type="button"
-          className="glass-pill-btn"
-          onClick={cycleLayer}
-          title="切换地图图层"
-        >
-          <IconLayers size={15} />
-          <span>{layerLabel[isBaiduMode ? "baidu" : mapLayer]}</span>
-        </button>
-        <button
-          type="button"
-          className={`glass-pill-btn ${mapPitch3D ? "is-active" : ""}`}
-          onClick={() => tripCanvasActions.togglePitch3D()}
-          title="切换 2D / 2.5D 视角"
-        >
-          <IconCompass size={15} />
-          <span>{mapPitch3D ? "2.5D" : "2D"}</span>
-        </button>
+        {baiduAk && !baiduFailed && (
+          <button
+            type="button"
+            className="glass-pill-btn"
+            onClick={cycleLayer}
+            title="切换标准地图 / 卫星地图"
+          >
+            <IconLayers size={15} />
+            <span>
+              {layerLabel[mapLayer === "satellite" ? "satellite" : "baidu"]}
+            </span>
+          </button>
+        )}
         <button
           type="button"
           className="glass-icon-btn"

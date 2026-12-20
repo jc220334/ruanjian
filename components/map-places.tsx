@@ -17,7 +17,7 @@ import {
   IconRoute,
   IconUsers,
 } from "@/components/ui-icons";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   dateTime,
   identityKey,
@@ -937,91 +937,109 @@ export function MapPlaces({ tripId }: { tripId: string }) {
     setSelected(next);
     sessionStorage.setItem(placeDraftKey(tripId), JSON.stringify(next));
   }
-  const mapCenter =
-    selected[0]
-      ? ([selected[0].longitude, selected[0].latitude] as [number, number])
-      : places[0]
-        ? ([places[0].longitude, places[0].latitude] as [number, number])
-        : inferCityProfile(region || "青岛").center;
+  const mapCenter = useMemo<[number, number]>(
+    () =>
+      selected[0]
+        ? [selected[0].longitude, selected[0].latitude]
+        : places[0]
+          ? [places[0].longitude, places[0].latitude]
+          : inferCityProfile(region || "青岛").center,
+    [selected, places, region],
+  );
 
-  const mapCover = inferCityProfile(region || "青岛").coverUrl;
-  const orderedPlacesForMap =
-    routes.length > 0 ? sortPlacesForVisitPreview(selected) : selected;
-  const previewDays = [
-    {
-      dayIndex: 1,
-      date: "已选地点路线",
-      summary: "来自百度地图真实搜索点位",
-      items: recalculateDayTransits(
-        orderedPlacesForMap.map((p, idx) => ({
-          id: p.id ?? `sel-${idx}`,
+  const orderedPlacesForMap = useMemo(
+    () => (routes.length > 0 ? sortPlacesForVisitPreview(selected) : selected),
+    [routes.length, selected],
+  );
+
+  const previewDays = useMemo(
+    () => [
+      {
+        dayIndex: 1,
+        date: "已选地点路线",
+        summary: "来自百度地图真实搜索点位",
+        items: recalculateDayTransits(
+          orderedPlacesForMap.map((p, idx) => ({
+            id: p.id ?? `sel-${idx}`,
+            name: p.name,
+            category: "sight" as const,
+            coordinates: [p.longitude, p.latitude] as [number, number],
+            coordSystem: "bd09" as const,
+            coverUrl: "",
+            durationMin: 0,
+            tags: ["已选点位"],
+            address: p.address || undefined,
+            aiNote: p.address ?? undefined,
+          })),
+        ),
+      },
+    ],
+    [orderedPlacesForMap],
+  );
+
+  const externalRouteLegs = useMemo<ResolvedDayRouteLeg[] | undefined>(
+    () =>
+      routes.length > 0
+        ? routes.map((route, idx) => {
+            const mode = route.recommendation.mode;
+            const transitMode =
+              mode === "walking"
+                ? "walk"
+                : mode === "transit"
+                  ? "metro"
+                  : mode === "riding"
+                    ? "ride"
+                    : "drive";
+            const poly: [number, number][] =
+              route.polyline && route.polyline.length >= 2
+                ? route.polyline.map((pt) => [pt.longitude, pt.latitude])
+                : [
+                    [route.from.longitude, route.from.latitude],
+                    [route.to.longitude, route.to.latitude],
+                  ];
+            return {
+              id: route.id || `route-leg-${idx}`,
+              ok: true,
+              source: "baidu" as const,
+              baiduMode: mode,
+              transitMode,
+              distanceMeters: route.distanceMeters,
+              durationMinutes: route.durationMinutes,
+              summary: route.summary,
+              polyline: poly,
+              cached: route.cached,
+            };
+          })
+        : undefined,
+    [routes],
+  );
+
+  const nearbyMapPois = useMemo(
+    () =>
+      places
+        .filter(
+          (p) =>
+            !selected.some(
+              (s) => s.latitude === p.latitude && s.longitude === p.longitude,
+            ),
+        )
+        .slice(0, 8)
+        .map((p, idx) => ({
+          id: p.id ?? `place-${idx}`,
           name: p.name,
           category: "sight" as const,
           coordinates: [p.longitude, p.latitude] as [number, number],
           coordSystem: "bd09" as const,
-          coverUrl: mapCover,
-          durationMin: 60,
-          tags: ["已选点位"],
-          aiNote: p.address ?? undefined,
+          coverUrl: "",
+          durationMin: 0,
+          tags: ["百度搜索结果"],
+          aiNote: p.address ?? "百度地图搜索结果",
+          openHours: "以现场营业时间为准",
+          tips: ["点击下方卡片「加入行程草稿」即可连线"],
+          address: p.address ?? undefined,
         })),
-      ),
-    },
-  ];
-  const externalRouteLegs: ResolvedDayRouteLeg[] | undefined =
-    routes.length > 0
-      ? routes.map((route, idx) => {
-          const mode = route.recommendation.mode;
-          const transitMode =
-            mode === "walking"
-              ? "walk"
-              : mode === "transit"
-                ? "metro"
-                : mode === "riding"
-                  ? "ride"
-                  : "drive";
-          const poly: [number, number][] =
-            route.polyline && route.polyline.length >= 2
-              ? route.polyline.map((pt) => [pt.longitude, pt.latitude])
-              : [
-                  [route.from.longitude, route.from.latitude],
-                  [route.to.longitude, route.to.latitude],
-                ];
-          return {
-            id: route.id || `route-leg-${idx}`,
-            ok: true,
-            source: "baidu",
-            baiduMode: mode,
-            transitMode,
-            distanceMeters: route.distanceMeters,
-            durationMinutes: route.durationMinutes,
-            summary: route.summary,
-            polyline: poly,
-            cached: route.cached,
-          };
-        })
-      : undefined;
-  const nearbyMapPois = places
-    .filter(
-      (p) =>
-        !selected.some(
-          (s) => s.latitude === p.latitude && s.longitude === p.longitude,
-        ),
-    )
-    .slice(0, 8)
-    .map((p, idx) => ({
-      id: p.id ?? `place-${idx}`,
-      name: p.name,
-      category: "sight" as const,
-      coordinates: [p.longitude, p.latitude] as [number, number],
-      coordSystem: "bd09" as const,
-      coverUrl: mapCover,
-      durationMin: 60,
-      tags: ["百度搜索结果"],
-      aiNote: p.address ?? "百度地图搜索结果",
-      openHours: "以现场营业时间为准",
-      tips: ["点击下方卡片「加入行程草稿」即可连线"],
-      address: p.address ?? undefined,
-    }));
+    [places, selected],
+  );
 
   return (
     <AppShell
@@ -1271,6 +1289,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             days={previewDays}
             nearbyPois={nearbyMapPois}
             externalRouteLegs={externalRouteLegs}
+            isCoastal={false}
             readOnly
             showDegradeToggle={false}
           />

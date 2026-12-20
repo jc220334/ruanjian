@@ -3,6 +3,11 @@ export interface BMapGLPoint {
   lat: number;
 }
 
+export interface BMapGLSize {
+  width: number;
+  height: number;
+}
+
 export interface BMapGLPixel {
   x: number;
   y: number;
@@ -19,10 +24,20 @@ export interface BMapGLOverlay {
   _type?: string;
 }
 
+export interface BMapGLLabel extends BMapGLOverlay {
+  setStyle(styles: Record<string, string | number>): void;
+  setContent(content: string): void;
+  setZIndex(zIndex: number): void;
+  setPosition?(point: BMapGLPoint): void;
+  addEventListener(event: string, handler: () => void): void;
+  removeEventListener?(event: string, handler: () => void): void;
+}
+
 export interface BMapGLMapInstance {
   centerAndZoom(point: BMapGLPoint, zoom: number): void;
   enableScrollWheelZoom(enable?: boolean): void;
   setMapStyleV2(style: { styleJson?: unknown[]; styleId?: string }): void;
+  setMapType?(mapType: unknown): void;
   setViewport(
     points: BMapGLPoint[],
     options?: {
@@ -31,6 +46,8 @@ export interface BMapGLMapInstance {
       zoomFactor?: number;
     },
   ): void;
+  panTo?(point: BMapGLPoint): void;
+  setZoom?(zoom: number): void;
   flyTo?(point: BMapGLPoint, zoom?: number): void;
   setTilt(tilt: number): void;
   zoomIn(): void;
@@ -52,6 +69,11 @@ export interface BMapGLNamespace {
     options?: { enableRotate?: boolean; enableTilt?: boolean },
   ) => BMapGLMapInstance;
   Point: new (lng: number, lat: number) => BMapGLPoint;
+  Size?: new (width: number, height: number) => BMapGLSize;
+  Label?: new (
+    content: string,
+    options?: { position?: BMapGLPoint; offset?: BMapGLSize },
+  ) => BMapGLLabel;
   Polyline: new (
     points: BMapGLPoint[],
     options?: BMapGLPolylineOptions,

@@ -746,6 +746,46 @@
   z-index: 1;
 }
 
+.baidu-map-host.is-dark-map canvas {
+  filter: brightness(0.84) contrast(1.04);
+}
+
+/* Override global base.css `label { display: grid; gap: 0.4rem }` for Baidu native overlays */
+.baidu-map-host label.BMapLabel {
+  display: block !important;
+  gap: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  max-width: none !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.bmap-native-marker {
+  position: relative;
+  top: auto;
+  left: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+}
+
+.bmap-native-marker.map-muted-dot-marker {
+  margin: 0;
+  transform: translate(-50%, -50%);
+}
+
+.bmap-native-marker.map-muted-dot-marker:hover {
+  transform: translate(-50%, -50%) scale(1.35);
+}
+
+.bmap-native-marker.map-nearby-marker {
+  margin: 0;
+  transform: translate(-50%, -50%);
+}
+
 .baidu-marker-overlay {
   position: absolute;
   inset: 0;
@@ -888,6 +928,16 @@
   margin-top: -24px;
 }
 
+.map-poi-marker.no-cover.is-emphasized {
+  margin-left: -21px;
+  margin-top: -21px;
+}
+
+.map-poi-marker.bmap-native-marker.is-emphasized,
+.map-poi-marker.bmap-native-marker.no-cover.is-emphasized {
+  margin: 0;
+}
+
 .map-poi-marker.is-emphasized .map-poi-pin {
   width: 48px;
   height: 48px;
@@ -895,6 +945,17 @@
   border-color: var(--accent-destination);
   transform: scale(1.08) translateY(-3px);
   box-shadow: 0 12px 24px -6px var(--accent-destination);
+}
+
+.map-poi-marker.no-cover.is-emphasized .map-poi-pin {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border-color: var(--bg-surface);
+  transform: scale(1.06);
+  box-shadow:
+    0 0 0 3px var(--accent-destination),
+    0 10px 22px -6px rgba(15, 118, 110, 0.52);
 }
 
 .map-poi-thumb {
@@ -932,6 +993,18 @@
   place-items: center;
 }
 
+.map-poi-marker.no-cover.is-emphasized .map-poi-index {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  display: block;
+  font-size: var(--text-sm);
+}
+
 .map-poi-bubble {
   position: absolute;
   top: calc(100% + 5px);
@@ -940,6 +1013,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  max-width: 210px;
   padding: 0.2rem 0.55rem;
   border-radius: var(--radius-sm);
   background: var(--glass-bg-strong);
@@ -950,6 +1024,14 @@
   white-space: nowrap;
   box-shadow: var(--shadow-pill);
   pointer-events: none;
+}
+
+.map-poi-bubble strong,
+.map-poi-bubble small {
+  max-width: 192px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .map-poi-bubble.is-above {

@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { DetourAnalysis } from "@/lib/geo-utils";
 
-export type MapLayerMode = "baidu" | "editorial" | "tiles" | "minimal";
+export type MapLayerMode = "baidu" | "satellite" | "editorial";
 export type DrawerSnapPoint = 15 | 50 | 90;
 const HAS_BAIDU_MAP_AK = Boolean(process.env.NEXT_PUBLIC_BAIDU_MAP_AK?.trim());
 
