@@ -2,10 +2,20 @@
 setlocal
 cd /d "%~dp0"
 
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+powershell -NoProfile -Command "try { $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:3000/api/health' -TimeoutSec 2; if ($response.StatusCode -eq 200) { exit 0 } } catch {}; exit 1"
 if %errorlevel%==0 (
   if not defined TRIP_PREVIEW_NO_BROWSER start "" "http://localhost:3000"
   exit /b 0
+)
+
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+if %errorlevel%==0 (
+  echo.
+  echo [ERROR] Port 3000 is occupied by a service that is not responding.
+  echo Close the old process and try again.
+  echo.
+  pause
+  exit /b 1
 )
 
 set "NODE_EXE="
@@ -37,7 +47,7 @@ if not exist ".\node_modules\next\dist\bin\next" (
 for %%I in ("%NODE_EXE%") do set "NODE_DIR=%%~dpI"
 if /I not "%NODE_EXE%"=="node" set "PATH=%NODE_DIR%;%PATH%"
 
-if not defined TRIP_PREVIEW_NO_BROWSER start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 4; Start-Process 'http://localhost:3000'"
+if not defined TRIP_PREVIEW_NO_BROWSER start "" /b powershell -NoProfile -WindowStyle Hidden -Command "$deadline=(Get-Date).AddSeconds(90); while((Get-Date) -lt $deadline){ try { $response=Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:3000/api/health' -TimeoutSec 2; if($response.StatusCode -eq 200){ Start-Process 'http://localhost:3000'; break } } catch {}; Start-Sleep -Milliseconds 800 }"
 
 "%NODE_EXE%" ".\node_modules\next\dist\bin\next" dev --webpack
 pause
