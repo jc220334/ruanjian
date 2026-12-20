@@ -1630,19 +1630,20 @@ export function inferCityProfile(destinationName: string): {
     destinationName.includes(city),
   );
   if (matchedCity) {
+    const coastalCities = new Set(["青岛", "厦门", "秦皇岛"]);
     return {
       center: CITY_CENTER_COORDS[matchedCity],
       coverUrl:
         CITY_COVER_MAP[matchedCity] ?? "/images/china/qingdao-zhanqiao.jpg",
-      isCoastal: /青岛|厦门|秦皇岛|杭州|苏州|桂林|南京|海/.test(
-        matchedCity + destinationName,
-      ),
+      isCoastal:
+        coastalCities.has(matchedCity) ||
+        /海边|看海|海岛|海滨/.test(destinationName),
     };
   }
   return {
     center: CITY_CENTER_COORDS["青岛"],
     coverUrl: "/images/china/qingdao-zhanqiao.jpg",
-    isCoastal: /海|湖|江|岛/.test(destinationName),
+    isCoastal: /海边|看海|海岛|海滨/.test(destinationName),
   };
 }
 

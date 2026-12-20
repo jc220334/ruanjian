@@ -212,7 +212,7 @@ function EditorialMapInner({
   tripId,
   days,
   nearbyPois = [],
-  isCoastal = true,
+  isCoastal = false,
   readOnly = false,
   showDegradeToggle = true,
   externalRouteLegs,

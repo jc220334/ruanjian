@@ -617,7 +617,9 @@ export function resolveCityMapContext(
     const byName = CITY_MAP_CONTEXTS.find(
       (ctx) => clean.includes(ctx.city) || ctx.city.includes(clean),
     );
-    if (byName) return byName;
+    // A named inland city must never inherit another city's waters merely
+    // because its fallback center happens to be nearby.
+    return byName ?? null;
   }
 
   if (center) {

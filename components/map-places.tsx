@@ -1266,7 +1266,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           <EditorialMap
             center={mapCenter}
             centerCoordSystem={selected[0] || places[0] ? "bd09" : "gcj02"}
-            destinationName={region || "青岛"}
+            destinationName={region}
             tripId={tripId}
             days={previewDays}
             nearbyPois={nearbyMapPois}
