@@ -2,9 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import type { FinalizePlanResult } from "@/ai";
 import { FinalDraftEditor } from "@/components/final-draft-editor";
 import { inferCityProfile } from "@/lib/editorial-trips";
+import { resolveConcreteDestination } from "@/lib/destination-intent";
 import { dateTime, money } from "@/lib/web-client";
 import type {
   PlanList,
@@ -77,10 +79,40 @@ export function TripPlansView({
   names: (ids: string[]) => string;
   readable: (text: string) => string;
 }) {
+  const [mapDestination, setMapDestination] = useState<string | null>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      try {
+        setMapDestination(
+          resolveConcreteDestination(
+            sessionStorage.getItem(
+              `weekend:places-region:${workspace.trip.id}`,
+            ),
+          ),
+        );
+      } catch {
+        setMapDestination(null);
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [workspace.trip.id]);
+
+  const workspaceDestination = resolveConcreteDestination(
+    workspace.trip.destinationPreference,
+  );
+  const hasConcretePlan = (plans?.plans ?? []).some((plan) =>
+    Boolean(resolveConcreteDestination(plan.destination)),
+  );
+  const destinationReady = Boolean(
+    workspaceDestination || mapDestination || hasConcretePlan,
+  );
+
   return (
     <>
       {plans && (
         <>
+          {destinationReady ? (
+            <>
           {organizer && (
             <section className="panel">
               <h2>AI 生成三套备选方案</h2>
@@ -321,6 +353,29 @@ export function TripPlansView({
             <section className="panel">
               <h2>还没有生成的候选方案</h2>
               <p>点击上方「生成三套方案」，系统会先给出三种路线对比。</p>
+            </section>
+          )}
+            </>
+          ) : (
+            <section className="panel destination-required-card">
+              <h2>尚未建立具体目的地</h2>
+              <p>
+                {workspace.trip.destinationPreference
+                  ? `“${workspace.trip.destinationPreference}”只是旅行偏好，不是明确地点。`
+                  : "当前旅行还没有填写目的地。"}
+                请先确定要去的城市，再生成可比较的路线方案。
+              </p>
+              <div className="actions">
+                <Link
+                  className="button primary"
+                  href={`${root}/collaborate`}
+                >
+                  返回共识板设置目的地
+                </Link>
+                <Link className="button" href={`${root}/map`}>
+                  去地图选择城市和地点
+                </Link>
+              </div>
             </section>
           )}
         </>

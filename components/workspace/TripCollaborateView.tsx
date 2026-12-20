@@ -12,6 +12,7 @@ import {
   IconSparkles,
   IconWallet,
 } from "@/components/ui-icons";
+import { resolveConcreteDestination } from "@/lib/destination-intent";
 import { dateTime, money } from "@/lib/web-client";
 import type {
   ConstraintHardness,
@@ -112,7 +113,11 @@ export function TripCollaborateView({
           }
           title={workspace.trip.title}
           subtitle={`${workspace.trip.origin}出发 · 每位同伴都可以补充自己的时间底线和偏好。`}
-          destinationName={workspace.trip.destinationPreference ?? "青岛"}
+          destinationName={
+            resolveConcreteDestination(
+              workspace.trip.destinationPreference,
+            ) ?? "目的地待确认"
+          }
           stampTitle="TEAM"
           stampSubtitle={`${workspace.members.length}人同行`}
           members={workspace.members}

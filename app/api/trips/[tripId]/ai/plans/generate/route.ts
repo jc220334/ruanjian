@@ -67,6 +67,14 @@ export async function POST(
       planContext.destination =
         parsedBody.data.selectedRegion || latestPlaceCity!;
     }
+    if (!planContext.destination.trim()) {
+      return apiError(
+        409,
+        "DESTINATION_NOT_SET",
+        "尚未建立具体目的地，请返回共识板设置目的地，或先在地图选择城市和地点。",
+        "destination",
+      );
+    }
     planContext.selectedPlaces = parsedBody.data.selectedPlaces;
     const result = await generatePlansWithTools({
       context: planContext,

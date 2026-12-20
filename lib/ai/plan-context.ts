@@ -1,5 +1,6 @@
 import { getDatabaseWorkspace, isDatabaseMode } from "@/lib/db-services/trip-service";
 import { getWorkspace } from "@/lib/mock-services/trip-service";
+import { resolveConcreteDestination } from "@/lib/destination-intent";
 import type { TripWorkspaceV04 } from "@/types/trip";
 
 export type PlanAgentContext = {
@@ -65,7 +66,9 @@ export async function buildPlanAgentContext(
   return {
     tripId,
     isDemo: workspace.trip.isDemo,
-    destination: workspace.trip.destinationPreference ?? "青岛",
+    destination:
+      resolveConcreteDestination(workspace.trip.destinationPreference) ??
+      (workspace.trip.isDemo ? "青岛" : ""),
     selectedPlaces: [],
     origin: workspace.trip.origin,
     startAt: workspace.trip.startAt,
