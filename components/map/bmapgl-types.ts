@@ -29,6 +29,9 @@ export interface BMapGLLabel extends BMapGLOverlay {
   setContent(content: string): void;
   setZIndex(zIndex: number): void;
   setPosition?(point: BMapGLPoint): void;
+  hide?(): void;
+  show?(): void;
+  domElement?: HTMLElement;
   addEventListener(event: string, handler: () => void): void;
   removeEventListener?(event: string, handler: () => void): void;
 }

@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -16,8 +17,18 @@ import type {
   BMapGLPoint,
 } from "@/components/map/bmapgl-types";
 import { haversineKm, toBd09Coords } from "@/lib/geo-utils";
-import { ROUTE_MODE_COLORS } from "@/lib/maps/baidu-journal-style";
+import {
+  ROUTE_MODE_COLORS,
+  ROUTE_MODE_HIGHLIGHT_COLORS,
+  ROUTE_MODE_SHORT_LABELS,
+} from "@/lib/maps/baidu-journal-style";
 import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
+import {
+  formatLegBadgeText,
+  polylineTotalKm,
+  samplePointAlongPolyline,
+  smoothRoadPolyline,
+} from "@/lib/maps/route-geometry";
 import type { DaySchedule, ItineraryItem, NearbyPoi } from "@/types/editorial-trip";
 
 export interface BaiduViewportMetrics {
@@ -78,6 +89,18 @@ const TRANSPARENT_LABEL_STYLE: Record<string, string | number> = {
   maxWidth: "none",
   lineHeight: "normal",
   cursor: "pointer",
+  boxShadow: "none",
+};
+
+const TRANSPARENT_ROUTE_DECOR_STYLE: Record<string, string | number> = {
+  border: "0",
+  backgroundColor: "transparent",
+  padding: "0",
+  margin: "0",
+  maxWidth: "none",
+  lineHeight: "normal",
+  cursor: "default",
+  pointerEvents: "none",
   boxShadow: "none",
 };
 
@@ -142,6 +165,27 @@ function loadBMapGL(ak: string): Promise<BMapGLNamespace> {
   return bmapLoaderPromise;
 }
 
+function removeLabelOverlay(
+  map: BMapGLMapInstance,
+  overlay: BMapGLLabel,
+): void {
+  try {
+    overlay.hide?.();
+  } catch {
+    // ignore
+  }
+  try {
+    map.removeOverlay(overlay);
+  } catch {
+    // ignore
+  }
+  try {
+    overlay.domElement?.remove();
+  } catch {
+    // ignore
+  }
+}
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -198,6 +242,21 @@ function buildNearbyMarkerHtml(poi: NearbyPoi, isSelected: boolean): string {
 function buildMutedDotMarkerHtml(dayIndex: number, item: ItineraryItem): string {
   const safeTitle = escapeHtml(`Day ${dayIndex} · ${item.name}（点击查看）`);
   return `<div class="bmap-native-marker map-muted-dot-marker" role="button" title="${safeTitle}" aria-label="${safeTitle}"></div>`;
+}
+
+function buildRouteArrowHtml(color: string, angleDeg: number): string {
+  const deg = angleDeg.toFixed(1);
+  return `<div class="bmap-native-marker bmap-route-decor map-route-arrow" style="background:${color};" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" style="transform:rotate(${deg}deg);display:block;"><path d="M4.2 2.2L8.4 6L4.2 9.8" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+}
+
+function buildRouteLegPillHtml(
+  color: string,
+  text: string,
+  angleDeg: number,
+): string {
+  const safeText = escapeHtml(text);
+  const deg = angleDeg.toFixed(1);
+  return `<div class="bmap-native-marker bmap-route-decor map-route-leg-pill" aria-hidden="true"><span class="map-route-leg-dot" style="background:${color};"></span><span>${safeText}</span><svg class="map-route-leg-arrow" width="10" height="10" viewBox="0 0 12 12" fill="none" style="transform:rotate(${deg}deg);"><path d="M4.2 2.2L8.4 6L4.2 9.8" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
 }
 
 function collectActiveFitPoints(
@@ -263,6 +322,7 @@ export const BaiduMapGLCanvas = forwardRef<
   const mapRef = useRef<BMapGLMapInstance | null>(null);
   const nsRef = useRef<BMapGLNamespace | null>(null);
   const polylineOverlaysRef = useRef<BMapGLOverlay[]>([]);
+  const routeDecorOverlaysRef = useRef<BMapGLLabel[]>([]);
   const markerOverlaysRef = useRef<BMapGLLabel[]>([]);
   const markerEntriesRef = useRef<Map<string, MarkerEntry>>(new Map());
   const didInitialViewportRef = useRef(false);
@@ -271,7 +331,9 @@ export const BaiduMapGLCanvas = forwardRef<
   const latestPropsRef = useRef({
     days,
     nearbyPois,
+    activeDayIndex,
     activeDayLegs,
+    readOnly,
     hoveredItemId,
     selectedItemId,
     selectedNearbyPoiId,
@@ -287,7 +349,9 @@ export const BaiduMapGLCanvas = forwardRef<
     latestPropsRef.current = {
       days,
       nearbyPois,
+      activeDayIndex,
       activeDayLegs,
+      readOnly,
       hoveredItemId,
       selectedItemId,
       selectedNearbyPoiId,
@@ -300,6 +364,44 @@ export const BaiduMapGLCanvas = forwardRef<
       onError,
     };
   });
+
+  const markerDataSignature = useMemo(() => {
+    const daySig = days
+      .map((d) => {
+        const itemsSig = d.items
+          .map((i) =>
+            [
+              i.id,
+              i.name,
+              i.coordinates[0].toFixed(6),
+              i.coordinates[1].toFixed(6),
+              i.coordSystem ?? "gcj02",
+              i.durationMin,
+              i.startTime ?? "",
+              i.address ?? "",
+              i.coverUrl ?? "",
+              i.isBranch ? "1" : "0",
+            ].join(","),
+          )
+          .join(";");
+        return `${d.dayIndex}:${itemsSig}`;
+      })
+      .join("|");
+    const nearbySig = readOnly
+      ? ""
+      : nearbyPois
+          .map((p) =>
+            [
+              p.id,
+              p.name,
+              p.coordinates[0].toFixed(6),
+              p.coordinates[1].toFixed(6),
+              p.coordSystem ?? "gcj02",
+            ].join(","),
+          )
+          .join(";");
+    return `${activeDayIndex}#${readOnly ? "1" : "0"}#${daySig}#${nearbySig}`;
+  }, [days, nearbyPois, activeDayIndex, readOnly]);
 
   const emitViewport = useCallback(() => {
     const map = mapRef.current;
@@ -449,13 +551,23 @@ export const BaiduMapGLCanvas = forwardRef<
     return () => {
       active = false;
       setMapReady(false);
+      const currentMap = mapRef.current;
+      if (currentMap) {
+        for (const overlay of routeDecorOverlaysRef.current) {
+          removeLabelOverlay(currentMap, overlay);
+        }
+        for (const overlay of markerOverlaysRef.current) {
+          removeLabelOverlay(currentMap, overlay);
+        }
+      }
       polylineOverlaysRef.current = [];
+      routeDecorOverlaysRef.current = [];
       markerOverlaysRef.current = [];
       markerEntries.clear();
-      if (mapRef.current) {
+      if (currentMap) {
         try {
-          mapRef.current.clearOverlays();
-          mapRef.current.destroy?.();
+          currentMap.clearOverlays();
+          currentMap.destroy?.();
         } catch {
           // ignore cleanup issues
         }
@@ -524,7 +636,13 @@ export const BaiduMapGLCanvas = forwardRef<
         // ignore
       }
     }
-    polylineOverlaysRef.current = [];
+    for (const overlay of routeDecorOverlaysRef.current) {
+      removeLabelOverlay(map, overlay);
+    }
+    const createdPolylines: BMapGLOverlay[] = [];
+    const createdDecor: BMapGLLabel[] = [];
+    polylineOverlaysRef.current = createdPolylines;
+    routeDecorOverlaysRef.current = createdDecor;
 
     const addLine = (
       coords: [number, number][],
@@ -539,7 +657,23 @@ export const BaiduMapGLCanvas = forwardRef<
       const pts = coords.map(([lng, lat]) => new BMapGL.Point(lng, lat));
       const polyline = new BMapGL.Polyline(pts, options);
       map.addOverlay(polyline);
-      polylineOverlaysRef.current.push(polyline);
+      createdPolylines.push(polyline);
+    };
+
+    const addDecorLabel = (
+      point: [number, number],
+      html: string,
+      zIndex: number,
+    ) => {
+      if (!BMapGL.Label || !BMapGL.Size) return;
+      const label = new BMapGL.Label(html, {
+        position: new BMapGL.Point(point[0], point[1]),
+        offset: new BMapGL.Size(0, 0),
+      });
+      label.setStyle(TRANSPARENT_ROUTE_DECOR_STYLE);
+      label.setZIndex(zIndex);
+      map.addOverlay(label);
+      createdDecor.push(label);
     };
 
     for (const day of days) {
@@ -568,7 +702,10 @@ export const BaiduMapGLCanvas = forwardRef<
 
         if (resolved && resolved.polyline.length >= 2) {
           const isFallback = resolved.source === "fallback";
-          const color = ROUTE_MODE_COLORS[resolved.transitMode] ?? "#0f766e";
+          const color = ROUTE_MODE_COLORS[resolved.transitMode] ?? "#0d9488";
+          const highlightColor =
+            ROUTE_MODE_HIGHLIGHT_COLORS[resolved.transitMode] ?? "#5eead4";
+          const isDashed = isFallback || resolved.transitMode === "walk";
           const coords: [number, number][] = [...resolved.polyline];
 
           const startGapKm = haversineKm(fromBd, coords[0]);
@@ -580,40 +717,113 @@ export const BaiduMapGLCanvas = forwardRef<
             coords.push(toBd);
           }
 
-          addLine(coords, {
-            strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
-            strokeWeight: isFallback ? 5 : 8,
-            strokeOpacity: 0.92,
+          const smoothed = smoothRoadPolyline(coords, 0.035);
+
+          // 1. 柔和投影层
+          addLine(smoothed, {
+            strokeColor: theme === "dark" ? "#020617" : "#0f172a",
+            strokeWeight: isFallback ? 8 : 13,
+            strokeOpacity: theme === "dark" ? 0.42 : 0.14,
             strokeStyle: "solid",
           });
-          addLine(coords, {
-            strokeColor: color,
-            strokeWeight: isFallback ? 3 : 4.5,
-            strokeOpacity: isFallback ? 0.72 : 0.96,
-            strokeStyle:
-              isFallback || resolved.transitMode === "walk"
-                ? "dashed"
-                : "solid",
+          // 2. 清晰白边/暗边描边层
+          addLine(smoothed, {
+            strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
+            strokeWeight: isFallback ? 5.5 : 9,
+            strokeOpacity: 0.96,
+            strokeStyle: "solid",
           });
+          // 3. 主色彩路径层
+          addLine(smoothed, {
+            strokeColor: color,
+            strokeWeight: isFallback ? 3.2 : 5.2,
+            strokeOpacity: isFallback ? 0.78 : 0.96,
+            strokeStyle: isDashed ? "dashed" : "solid",
+          });
+          // 4. 中心微高光质感层（仅真实非虚线路径）
+          if (!isFallback && !isDashed) {
+            addLine(smoothed, {
+              strokeColor: highlightColor,
+              strokeWeight: 1.5,
+              strokeOpacity: 0.55,
+              strokeStyle: "solid",
+            });
+          }
+
+          // 方向箭头与中段耗时胶囊
+          const legKm = polylineTotalKm(smoothed);
+          if (legKm >= 0.25 && BMapGL.Label && BMapGL.Size) {
+            const mid = samplePointAlongPolyline(smoothed, 0.5);
+            if (mid) {
+              const badgeText = formatLegBadgeText({
+                transitMode: resolved.transitMode,
+                durationMinutes: resolved.durationMinutes,
+                distanceMeters: resolved.distanceMeters,
+                shortLabels: ROUTE_MODE_SHORT_LABELS,
+              });
+              addDecorLabel(
+                mid.point,
+                buildRouteLegPillHtml(color, badgeText, mid.angleDeg),
+                10,
+              );
+            }
+            if (legKm >= 1.4) {
+              for (const fraction of [0.24, 0.76]) {
+                const sample = samplePointAlongPolyline(smoothed, fraction);
+                if (sample) {
+                  addDecorLabel(
+                    sample.point,
+                    buildRouteArrowHtml(color, sample.angleDeg),
+                    8,
+                  );
+                }
+              }
+            }
+          }
         } else {
+          addLine([fromBd, toBd], {
+            strokeColor: theme === "dark" ? "#020617" : "#0f172a",
+            strokeWeight: 8,
+            strokeOpacity: theme === "dark" ? 0.36 : 0.1,
+            strokeStyle: "solid",
+          });
           addLine([fromBd, toBd], {
             strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
             strokeWeight: 5.5,
-            strokeOpacity: 0.88,
+            strokeOpacity: 0.9,
             strokeStyle: "solid",
           });
           addLine([fromBd, toBd], {
-            strokeColor: "#0f766e",
+            strokeColor: "#0d9488",
             strokeWeight: 3,
-            strokeOpacity: 0.6,
+            strokeOpacity: 0.68,
             strokeStyle: "dashed",
           });
         }
       }
     }
+
+    return () => {
+      for (const overlay of createdPolylines) {
+        try {
+          map.removeOverlay(overlay);
+        } catch {
+          // ignore
+        }
+      }
+      for (const overlay of createdDecor) {
+        removeLabelOverlay(map, overlay);
+      }
+      if (polylineOverlaysRef.current === createdPolylines) {
+        polylineOverlaysRef.current = [];
+      }
+      if (routeDecorOverlaysRef.current === createdDecor) {
+        routeDecorOverlaysRef.current = [];
+      }
+    };
   }, [mapReady, days, activeDayIndex, activeDayLegs, theme]);
 
-  // 原生 BMapGL.Label 标记层：与底图投影 100% 同步，零拖拽缩放延迟
+  // 原生 BMapGL.Label 标记层：与底图投影 100% 同步，仅在业务数据变化时重建并彻底移除旧节点
   useEffect(() => {
     const map = mapRef.current;
     const BMapGL = nsRef.current;
@@ -621,20 +831,24 @@ export const BaiduMapGLCanvas = forwardRef<
 
     const LabelCtor = BMapGL.Label;
     const zeroOffset = new BMapGL.Size(0, 0);
+    const markerEntries = markerEntriesRef.current;
 
     for (const overlay of markerOverlaysRef.current) {
-      try {
-        map.removeOverlay(overlay);
-      } catch {
-        // ignore
-      }
+      removeLabelOverlay(map, overlay);
     }
-    markerOverlaysRef.current = [];
-    markerEntriesRef.current.clear();
+    const createdMarkers: BMapGLLabel[] = [];
+    markerOverlaysRef.current = createdMarkers;
+    markerEntries.clear();
 
-    const currentHoveredId = latestPropsRef.current.hoveredItemId;
-    const currentSelectedId = latestPropsRef.current.selectedItemId;
-    const currentSelectedNearbyId = latestPropsRef.current.selectedNearbyPoiId;
+    const {
+      days: currentDays,
+      nearbyPois: currentNearbyPois,
+      activeDayIndex: currentActiveDayIndex,
+      readOnly: currentReadOnly,
+      hoveredItemId: currentHoveredId,
+      selectedItemId: currentSelectedId,
+      selectedNearbyPoiId: currentSelectedNearbyId,
+    } = latestPropsRef.current;
 
     const mountLabel = (
       coords: [number, number],
@@ -650,13 +864,13 @@ export const BaiduMapGLCanvas = forwardRef<
       label.setStyle(TRANSPARENT_LABEL_STYLE);
       label.setZIndex(zIndex);
       map.addOverlay(label);
-      markerOverlaysRef.current.push(label);
+      createdMarkers.push(label);
       return label;
     };
 
     // 1. 周边推荐 POI
-    if (!readOnly) {
-      for (const poi of nearbyPois) {
+    if (!currentReadOnly) {
+      for (const poi of currentNearbyPois) {
         const isSelected = currentSelectedNearbyId === poi.id;
         const baseZIndex = 18;
         const render = (emphasized: boolean) =>
@@ -670,7 +884,7 @@ export const BaiduMapGLCanvas = forwardRef<
         label.addEventListener("click", () => {
           latestPropsRef.current.onSelectNearbyPoi?.(poi.id, poi.coordinates);
         });
-        markerEntriesRef.current.set(`nearby:${poi.id}`, {
+        markerEntries.set(`nearby:${poi.id}`, {
           kind: "nearby",
           id: poi.id,
           label,
@@ -682,8 +896,8 @@ export const BaiduMapGLCanvas = forwardRef<
     }
 
     // 2. 非当前日小灰点
-    for (const day of days) {
-      if (day.dayIndex === activeDayIndex) continue;
+    for (const day of currentDays) {
+      if (day.dayIndex === currentActiveDayIndex) continue;
       for (const item of day.items) {
         const label = mountLabel(
           item.coordinates,
@@ -698,13 +912,15 @@ export const BaiduMapGLCanvas = forwardRef<
     }
 
     // 3. 当前日编号点位
-    const activeDay = days.find((d) => d.dayIndex === activeDayIndex);
+    const activeDay = currentDays.find(
+      (d) => d.dayIndex === currentActiveDayIndex,
+    );
     if (activeDay) {
       const total = activeDay.items.length;
       activeDay.items.forEach((item, idx) => {
         const emphasized =
           currentHoveredId === item.id || currentSelectedId === item.id;
-        const baseZIndex = 14 + idx;
+        const baseZIndex = 18 + idx;
         const render = (isEmph: boolean) =>
           buildActiveItemMarkerHtml(item, idx, total, isEmph);
         const label = mountLabel(
@@ -722,7 +938,7 @@ export const BaiduMapGLCanvas = forwardRef<
         label.addEventListener("mouseout", () => {
           latestPropsRef.current.onHoverItem?.(null);
         });
-        markerEntriesRef.current.set(`item:${item.id}`, {
+        markerEntries.set(`item:${item.id}`, {
           kind: "item",
           id: item.id,
           label,
@@ -732,7 +948,17 @@ export const BaiduMapGLCanvas = forwardRef<
         });
       });
     }
-  }, [mapReady, days, activeDayIndex, nearbyPois, readOnly]);
+
+    return () => {
+      for (const overlay of createdMarkers) {
+        removeLabelOverlay(map, overlay);
+      }
+      if (markerOverlaysRef.current === createdMarkers) {
+        markerOverlaysRef.current = [];
+      }
+      markerEntries.clear();
+    };
+  }, [mapReady, markerDataSignature]);
 
   // 仅增量更新高亮/选中态对应的 Label 内容与层级
   useEffect(() => {

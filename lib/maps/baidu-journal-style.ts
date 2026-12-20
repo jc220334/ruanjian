@@ -272,10 +272,24 @@ export const BAIDU_JOURNAL_DARK_STYLE_JSON: BaiduStyleRule[] = [
 ];
 
 export const ROUTE_MODE_COLORS: Record<TransitMode, string> = {
-  walk: "#2a9d8f",
-  metro: "#3478c6",
-  drive: "#0f766e",
-  ride: "#e07a5f",
+  walk: "#10b981",
+  metro: "#3b6ef5",
+  drive: "#0d9488",
+  ride: "#e06d53",
+};
+
+export const ROUTE_MODE_HIGHLIGHT_COLORS: Record<TransitMode, string> = {
+  walk: "#6ee7b7",
+  metro: "#93c5fd",
+  drive: "#5eead4",
+  ride: "#fdba74",
+};
+
+export const ROUTE_MODE_SHORT_LABELS: Record<TransitMode, string> = {
+  walk: "步行",
+  metro: "公交",
+  drive: "驾车",
+  ride: "骑行",
 };
 
 export const BAIDU_MODE_LABELS: Record<TransitMode, string> = {

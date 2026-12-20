@@ -750,10 +750,11 @@
   filter: brightness(0.84) contrast(1.04);
 }
 
-/* Override global base.css `label { display: grid; gap: 0.4rem }` for Baidu native overlays */
+/* Override global base.css `label { display: grid; gap: 0.4rem }` for Baidu native overlays.
+   Do NOT use `!important` on `display` so BMapGL's inline `display: none` can still hide removed labels. */
 .baidu-map-host label.BMapLabel {
-  display: block !important;
-  gap: 0 !important;
+  display: block;
+  gap: 0;
   border: 0 !important;
   background: transparent !important;
   padding: 0 !important;
@@ -784,6 +785,51 @@
 .bmap-native-marker.map-nearby-marker {
   margin: 0;
   transform: translate(-50%, -50%);
+}
+
+.bmap-route-decor {
+  pointer-events: none !important;
+  cursor: default !important;
+}
+
+.map-route-leg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  padding: 0.18rem 0.52rem;
+  border-radius: 999px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  color: var(--ink-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.18);
+}
+
+.map-route-leg-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.map-route-leg-arrow {
+  display: block;
+  flex-shrink: 0;
+}
+
+.map-route-arrow {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
 }
 
 .baidu-marker-overlay {
@@ -904,10 +950,12 @@
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  border: 2.5px solid var(--bg-surface);
-  background: var(--accent-destination);
+  border: 2.5px solid #ffffff;
+  background: linear-gradient(145deg, #149389 0%, #0f766e 100%);
   color: var(--accent-on);
-  box-shadow: 0 6px 16px -4px rgba(15, 118, 110, 0.48);
+  box-shadow:
+    0 2px 4px rgba(15, 23, 42, 0.14),
+    0 8px 18px -4px rgba(15, 118, 110, 0.48);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -1014,15 +1062,15 @@
   flex-direction: column;
   align-items: center;
   max-width: 210px;
-  padding: 0.2rem 0.55rem;
-  border-radius: var(--radius-sm);
+  padding: 0.22rem 0.62rem;
+  border-radius: 10px;
   background: var(--glass-bg-strong);
   backdrop-filter: blur(8px);
-  border: 1px solid var(--border-strong);
+  border: 1px solid rgba(15, 23, 42, 0.08);
   color: var(--ink-primary);
   font-size: var(--text-xs);
   white-space: nowrap;
-  box-shadow: var(--shadow-pill);
+  box-shadow: 0 4px 14px -2px rgba(15, 23, 42, 0.14);
   pointer-events: none;
 }
 

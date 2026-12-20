@@ -31,8 +31,10 @@ import {
 import {
   BAIDU_MODE_LABELS,
   ROUTE_MODE_COLORS,
+  ROUTE_MODE_HIGHLIGHT_COLORS,
 } from "@/lib/maps/baidu-journal-style";
 import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
+import { smoothRoadPolyline } from "@/lib/maps/route-geometry";
 import {
   tripCanvasActions,
   useTripCanvasStore,
@@ -202,6 +204,8 @@ function buildMapFeatures(
   };
 }
 
+const EMPTY_NEARBY_POIS: NearbyPoi[] = [];
+
 function truncateLabel(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return `${text.slice(0, maxLen - 1)}…`;
@@ -240,6 +244,19 @@ function EditorialMapInner({
   const baiduHandleRef = useRef<BaiduMapGLHandle | null>(null);
   const [baiduViewport, setBaiduViewport] =
     useState<BaiduViewportMetrics | null>(null);
+
+  const handleBaiduViewportChange = useCallback(
+    (next: BaiduViewportMetrics) => {
+      setBaiduViewport((prev) =>
+        prev &&
+        Math.abs(prev.zoom - next.zoom) < 0.05 &&
+        Math.abs(prev.centerLat - next.centerLat) < 0.05
+          ? prev
+          : next,
+      );
+    },
+    [],
+  );
 
   const [resolvedDayRoutes, setResolvedDayRoutes] = useState<
     Record<string, ResolvedDayRouteLeg[]>
@@ -953,7 +970,7 @@ function EditorialMapInner({
             center={center}
             centerCoordSystem={centerCoordSystem}
             days={days}
-            nearbyPois={readOnly ? [] : nearbyPois}
+            nearbyPois={readOnly ? EMPTY_NEARBY_POIS : nearbyPois}
             activeDayIndex={activeDayIndex}
             activeDayLegs={activeDayLegs}
             theme={theme}
@@ -975,7 +992,7 @@ function EditorialMapInner({
               tripCanvasActions.selectNearbyPoi(poiId);
               tripCanvasActions.flyTo(coords);
             }}
-            onViewportChange={setBaiduViewport}
+            onViewportChange={handleBaiduViewportChange}
             onError={() => {
               setBaiduFailed(true);
               tripCanvasActions.setMapLayer("editorial");
@@ -1130,21 +1147,34 @@ function EditorialMapInner({
               ) ? (
                 <g key={`route-baidu-svg-${activeDay.dayIndex}`}>
                   {activeDayLegs.map((leg, legIdx) => {
-                    const screenPts = leg.polyline.map((pt) =>
+                    const smoothedPts = smoothRoadPolyline(leg.polyline, 0.035);
+                    const screenPts = smoothedPts.map((pt) =>
                       projectPoint(pt, "bd09"),
                     );
                     const d = buildPolylinePath(screenPts);
                     const color =
                       ROUTE_MODE_COLORS[leg.transitMode] ??
                       "var(--accent-destination)";
+                    const highlightColor =
+                      ROUTE_MODE_HIGHLIGHT_COLORS[leg.transitMode] ?? "#5eead4";
+                    const isWalk = leg.transitMode === "walk";
                     return (
                       <g key={`${leg.id}-${legIdx}`}>
                         <path
                           d={d}
                           fill="none"
+                          stroke="#0f172a"
+                          strokeOpacity={0.12}
+                          strokeWidth={11}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d={d}
+                          fill="none"
                           stroke="#ffffff"
-                          strokeOpacity={0.85}
-                          strokeWidth={7}
+                          strokeOpacity={0.94}
+                          strokeWidth={8}
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
@@ -1152,13 +1182,22 @@ function EditorialMapInner({
                           d={d}
                           fill="none"
                           stroke={color}
-                          strokeWidth={3.4}
-                          strokeDasharray={
-                            leg.transitMode === "walk" ? "4 6" : undefined
-                          }
+                          strokeWidth={4.4}
+                          strokeDasharray={isWalk ? "4 6" : undefined}
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
+                        {!isWalk && (
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke={highlightColor}
+                            strokeOpacity={0.5}
+                            strokeWidth={1.4}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
                       </g>
                     );
                   })}
