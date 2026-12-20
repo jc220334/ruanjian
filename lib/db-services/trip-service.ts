@@ -371,6 +371,26 @@ export async function revokeOrganizerInviteLink(
   };
 }
 
+export async function deleteTripForOrganizer(params: {
+  request: Request;
+  tripId: string;
+}): Promise<{ deletedTripId: string }> {
+  const context = await getActiveMemberContext(
+    params.request,
+    params.tripId,
+  );
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以移除整趟旅行计划",
+    );
+  }
+  await prisma.trip.delete({ where: { id: params.tripId } });
+  notifyTripLiveSync(params.tripId);
+  return { deletedTripId: params.tripId };
+}
+
 export async function getDatabaseWorkspace(
   request: Request,
   tripId: string,

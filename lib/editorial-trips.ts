@@ -1883,6 +1883,15 @@ export function loadAllLocalTripDrafts(): TripPlan[] {
   return results;
 }
 
+export function deleteLocalTripDraft(id: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(`${LOCAL_DRAFTS_PREFIX}${id}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function cloneTripToLocal(plan: TripPlan): TripPlan {
   const newId = `custom-${plan.id.replace(/^custom-/, "").slice(0, 18)}-${Date.now().toString(36).slice(-4)}`;
   const cloned: TripPlan = {

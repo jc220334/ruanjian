@@ -639,6 +639,14 @@
   border-color: var(--accent-destination);
 }
 
+.trip-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+  color: inherit;
+}
+
 .trip-card-top,
 .trip-card-foot {
   display: flex;
@@ -651,6 +659,32 @@
   margin-top: auto;
   padding-top: 0.55rem;
   border-top: 1px solid var(--border);
+}
+
+.trip-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.trip-card-remove {
+  min-height: 0;
+  padding: 0.22rem 0.4rem;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.trip-card-remove:hover {
+  border-color: rgba(201, 63, 74, 0.28);
+  background: rgba(201, 63, 74, 0.1);
+  box-shadow: none;
+  color: #c93f4a;
 }
 
 .trip-card-role {
