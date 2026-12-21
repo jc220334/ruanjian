@@ -6,6 +6,7 @@ import {
   isDatabaseMode,
 } from "@/lib/db-services/trip-service";
 import { confirmConflict } from "@/lib/mock-services/conflict-service";
+import { DEMO_TRIP_ID } from "@/lib/mock-data/five-person-trip";
 import { handleRouteError } from "@/lib/route-error";
 
 const confirmConflictSchema = z.object({
@@ -35,7 +36,7 @@ export async function POST(
   try {
     const { tripId, conflictId } = await context.params;
     return apiSuccess({
-      conflict: isDatabaseMode()
+      conflict: isDatabaseMode() && tripId !== DEMO_TRIP_ID
         ? await confirmDatabaseConflict({
             request,
             tripId,

@@ -124,17 +124,9 @@ export function TripCollaborateView({
           currentMemberId={member.memberId}
           weatherText={`${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`}
           actions={
-            <>
-              <Link className="button" href={`${root}/map`}>
-                地点与天气
-              </Link>
-              <Link className="button" href={`${root}/materials`}>
-                导入群聊与截图
-              </Link>
-              <Link className="button primary" href={`${root}/plans`}>
-                比较三套方案
-              </Link>
-            </>
+            <Link className="button primary" href={`${root}/plans`}>
+              比较三套方案
+            </Link>
           }
         />
 

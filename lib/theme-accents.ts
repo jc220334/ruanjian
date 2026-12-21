@@ -13,8 +13,8 @@ export const ACCENT_PALETTES: Record<AccentKey, AccentPalette> = {
     key: "sand",
     label: "暖砂金",
     subtitle: "古城 · 丝路 · 山野日落",
-    hex: "#C47D4E",
-    deepHex: "#965730",
+    hex: "#9E5528",
+    deepHex: "#6F3817",
   },
   maple: {
     key: "maple",
@@ -34,8 +34,8 @@ export const ACCENT_PALETTES: Record<AccentKey, AccentPalette> = {
     key: "aurora",
     label: "极光青",
     subtitle: "山水 · 江南 · 湖光竹影",
-    hex: "#2E8B8B",
-    deepHex: "#1B5C5C",
+    hex: "#1F7272",
+    deepHex: "#124A4A",
   },
 };
 

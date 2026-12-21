@@ -170,9 +170,21 @@ export function TravelApp({
 
   useEffect(() => {
     const stored = sessionStorage.getItem(identityKey(tripId));
-    // Synchronize browser-only session storage after hydration; no server identity is inferred.
+    const fallbackIdentity =
+      tripId === "demo-five-person" ? "member-a" : "";
+    const resolvedIdentity = members.some((m) => m.id === stored)
+      ? (stored as string)
+      : fallbackIdentity;
+    if (resolvedIdentity && !stored) {
+      try {
+        sessionStorage.setItem(identityKey(tripId), resolvedIdentity);
+      } catch {
+        // ignore storage errors
+      }
+    }
+    // Synchronize browser-only session storage after hydration; demo trip defaults to member-a for zero-barrier preview.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIdentity(members.some((m) => m.id === stored) ? stored : "");
+    setIdentity(resolvedIdentity);
     setInviteValid(
       new URLSearchParams(window.location.search).get("invite") ===
         "demo-five-person",

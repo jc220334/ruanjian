@@ -40,7 +40,7 @@ export function SiteHeader({
 
   const tabs: Array<{
     key: TripNavTabKey;
-    label: string;
+    label: ReactNode;
     href: string;
     icon: ReactNode;
   }> = tripNav
@@ -70,7 +70,11 @@ export function SiteHeader({
           },
           {
             key: "collab",
-            label: "同伴与共识",
+            label: (
+              <>
+                同伴<span className="hide-sm">与共识</span>
+              </>
+            ),
             href: collabId
               ? `/trips/${collabId}/collaborate`
               : `/trips/new?template=${encodedId}${destParam}`,

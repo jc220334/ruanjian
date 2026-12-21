@@ -1002,7 +1002,7 @@ export function MemberWorkspace({
     : [
         {
           id: "collaborate",
-          label: "整理共识",
+          label: "共识",
           href: `${root}/collaborate`,
           icon: <IconUsers size={15} />,
           active: view === "collaborate",
@@ -1010,7 +1010,7 @@ export function MemberWorkspace({
         },
         {
           id: "plans",
-          label: "比较方案",
+          label: "方案",
           href: `${root}/plans`,
           icon: <IconLayers size={15} />,
           active: view === "plans",
@@ -1018,7 +1018,7 @@ export function MemberWorkspace({
         },
         {
           id: "plan",
-          label: "共享行程",
+          label: "行程",
           href: `${root}/plan`,
           icon: <IconCalendar size={15} />,
           active: view === "plan",
@@ -1093,39 +1093,85 @@ export function MemberWorkspace({
       }
       sidebarFooter={
         member ? (
-          <>
-            <div className="identity-bar-meta">
-              <strong>
+          <details className="collab-member-menu">
+            <summary className="collab-member-trigger">
+              <span
+                className={`collab-member-dot ${syncStatus === "offline" ? "offline" : ""}`}
+                aria-hidden="true"
+              />
+              <span>
                 {member.name} · {organizer ? "发起人" : "同伴"}
-              </strong>
-              <p className="muted">
-                已加入本次旅行
-                <span className={`live-sync-badge ${syncStatus}`}>
-                  {syncStatus === "connected"
-                    ? "实时同步中"
-                    : syncStatus === "connecting"
-                      ? "连接中"
-                      : syncStatus === "offline"
-                        ? "连接恢复中"
-                        : "自动刷新"}
-                </span>
+              </span>
+              {recoveryCode && (
+                <span className="collab-recovery-alert-dot">恢复码</span>
+              )}
+            </summary>
+            <div className="collab-member-panel">
+              <p className="hint" style={{ margin: 0, padding: 0 }}>
+                已加入本次旅行 ·{" "}
+                {syncStatus === "connected"
+                  ? "实时同步中"
+                  : syncStatus === "connecting"
+                    ? "连接中"
+                    : syncStatus === "offline"
+                      ? "连接恢复中"
+                      : "自动刷新"}
               </p>
+              {recoveryCode && (
+                <div className="collab-member-recovery-box" role="status">
+                  <div>
+                    恢复码：<code>{recoveryCode}</code>
+                  </div>
+                  <p style={{ margin: 0, color: "var(--ink-secondary)" }}>
+                    建议保存，换设备或清缓存后可用它找回原成员身份。
+                  </p>
+                  <div className="actions" style={{ marginTop: 0 }}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void copyText(recoveryCode).then((ok) =>
+                          setNotice(
+                            ok ? "恢复码已复制。" : "请手动复制上方恢复码。",
+                          ),
+                        )
+                      }
+                    >
+                      <IconCopy size={14} />
+                      复制
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoveryCode("");
+                        try {
+                          sessionStorage.removeItem(recoveryKey(tripId));
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      已保存
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="collab-member-panel-actions">
+                <button disabled={busy} onClick={() => void load()}>
+                  <IconRefresh size={14} />
+                  刷新状态
+                </button>
+                <button disabled={busy} onClick={() => void rotateRecoveryCode()}>
+                  <IconShield size={14} />
+                  重新生成恢复码
+                </button>
+                <button disabled={busy} onClick={() => void logout()}>
+                  <IconLogOut size={14} />
+                  退出身份
+                </button>
+              </div>
             </div>
-            <div className="identity-bar-actions">
-              <button disabled={busy} onClick={() => void load()}>
-                <IconRefresh size={14} />
-                刷新状态
-              </button>
-              <button disabled={busy} onClick={() => void rotateRecoveryCode()}>
-                <IconShield size={14} />
-                恢复码
-              </button>
-              <button disabled={busy} onClick={() => void logout()}>
-                <IconLogOut size={14} />
-                退出身份
-              </button>
-            </div>
-          </>
+          </details>
         ) : undefined
       }
       headerActions={
@@ -1247,48 +1293,6 @@ export function MemberWorkspace({
         />
       ) : (
         <>
-          {recoveryCode && (
-            <section className="recovery-banner" role="status">
-              <div>
-                <strong>
-                  你的恢复码：<code>{recoveryCode}</code>
-                </strong>
-                <p className="hint" style={{ padding: 0, margin: "0.2rem 0 0" }}>
-                  建议发给自己保存，换设备或清缓存后可用它找回原成员身份。
-                </p>
-              </div>
-              <div className="actions" style={{ marginTop: 0 }}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void copyText(recoveryCode).then((ok) =>
-                      setNotice(
-                        ok ? "恢复码已复制。" : "请手动复制上方恢复码。",
-                      ),
-                    )
-                  }
-                >
-                  <IconCopy size={14} />
-                  复制恢复码
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRecoveryCode("");
-                    try {
-                      sessionStorage.removeItem(recoveryKey(tripId));
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                >
-                  已保存，收起
-                </button>
-              </div>
-            </section>
-          )}
-
           {workspace && view !== "collaborate" && (
             <section className="bento-summary-bar">
               <div>

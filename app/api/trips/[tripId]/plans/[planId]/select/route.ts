@@ -4,6 +4,7 @@ import { apiError, apiSuccess } from "@/lib/api-response";
 import { publishDatabasePlan } from "@/lib/db-services/plan-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { selectPlan } from "@/lib/mock-services/plan-service";
+import { DEMO_TRIP_ID } from "@/lib/mock-data/five-person-trip";
 import { handleRouteError } from "@/lib/route-error";
 
 const selectPlanSchema = z.object({
@@ -42,7 +43,7 @@ export async function POST(
 
   try {
     const { tripId, planId } = await context.params;
-    if (isDatabaseMode()) {
+    if (isDatabaseMode() && tripId !== DEMO_TRIP_ID) {
       if (parsed.data.baseVersion == null) {
         return apiError(
           400,

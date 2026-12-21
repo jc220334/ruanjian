@@ -626,8 +626,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
-  min-height: 26px;
-  padding: 0.14rem 0.52rem;
+  min-height: 40px;
+  padding: 0.25rem 0.72rem;
   border-radius: var(--radius-pill);
   background: var(--bg-subtle-soft);
   border: 1px solid var(--border);

@@ -18,8 +18,8 @@
   --ink-primary: #17272e;
   --ink: var(--ink-primary);
   --foreground: var(--ink-primary);
-  --ink-secondary: #516670;
-  --ink-muted: #7f949e;
+  --ink-secondary: #3d525c;
+  --ink-muted: #526873;
 
   /* 描边与高通透毛玻璃材质 */
   --border-subtle: rgba(19, 64, 82, 0.06);
@@ -85,7 +85,7 @@
   --ink: var(--ink-primary);
   --foreground: var(--ink-primary);
   --ink-secondary: #b6b0a6;
-  --ink-muted: #847f77;
+  --ink-muted: #9e988f;
 
   /* 夜间描边与暗色毛玻璃 */
   --border-subtle: rgba(250, 248, 245, 0.07);
@@ -150,11 +150,11 @@
 }
 
 [data-accent="sand"] {
-  --accent-destination: #c47d4e;
-  --accent-hover: #ad683c;
-  --accent-deep: #965730;
-  --accent-soft: rgba(196, 125, 78, 0.12);
-  --accent-border: rgba(196, 125, 78, 0.34);
+  --accent-destination: #9e5528;
+  --accent-hover: #87461f;
+  --accent-deep: #6f3817;
+  --accent-soft: rgba(158, 85, 40, 0.12);
+  --accent-border: rgba(158, 85, 40, 0.34);
   --accent-on: #ffffff;
 }
 
@@ -168,11 +168,11 @@
 }
 
 [data-accent="aurora"] {
-  --accent-destination: #2e8b8b;
-  --accent-hover: #247373;
-  --accent-deep: #1b5c5c;
-  --accent-soft: rgba(46, 139, 139, 0.12);
-  --accent-border: rgba(46, 139, 139, 0.34);
+  --accent-destination: #1f7272;
+  --accent-hover: #185e5e;
+  --accent-deep: #124a4a;
+  --accent-soft: rgba(31, 114, 114, 0.12);
+  --accent-border: rgba(31, 114, 114, 0.34);
   --accent-on: #ffffff;
 }
 
@@ -181,12 +181,12 @@
    -------------------------------------------------------------------------- */
 :root {
   --font-editorial:
-    "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong",
-    "PingFang SC", Georgia, "Times New Roman", serif;
+    var(--font-noto-serif-sc), "Noto Serif SC", "Source Han Serif SC",
+    "Songti SC", "STSong", Georgia, serif;
   --font-sans:
-    "Plus Jakarta Sans", "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Noto Sans SC", -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+    var(--font-plus-jakarta-sans), "Plus Jakarta Sans", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-display: var(--font-editorial);
   --font-body: var(--font-sans);
 

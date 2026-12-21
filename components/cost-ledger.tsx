@@ -304,6 +304,14 @@ export function CostLedger({
     const settlement = ledger?.settlement;
     if (!settlement) return;
     const settledSet = new Set(ledger?.settledTransferKeys ?? []);
+    const emptyTransferMessage =
+      settlement.settledItemCount === 0 && settlement.unsettledItemCount > 0
+        ? "暂无已付款的多人消费可结算，请先将实际垫付的记录标为「已支付」并指定付款人。"
+        : settlement.settledItemCount > 0 && settlement.unsettledItemCount > 0
+          ? `已付款的 ${settlement.settledItemCount} 笔费用已结平，暂无待转账；其余 ${settlement.unsettledItemCount} 笔未标为「已支付」，待实际付款后再参与结算。`
+          : settlement.settledItemCount === 0
+            ? "暂无多人共同消费记录，无需转账。"
+            : "所有已付款多人消费已全部结清，无需转账。";
     const lines = [
       `【${workspace.trip.title} AA 结算单】`,
       `已结算共同/拼单消费：${settlement.settledItemCount} 笔，合计 ${money(settlement.settledTotalCents)}`,
@@ -316,7 +324,7 @@ export function CostLedger({
               return `- ${name(t.fromMemberId)} → ${name(t.toMemberId)}：${money(t.amountCents)}${settledSet.has(key) ? "（已结清）" : ""}`;
             }),
           ]
-        : ["建议转账：当前已全部结清，无需转账。"]),
+        : [`建议转账：${emptyTransferMessage}`]),
       "",
       "成员垫付与应付：",
       ...settlement.memberBalances.map((b) => {
@@ -447,12 +455,14 @@ export function CostLedger({
             </div>
 
             {ledger.teamTotalCents > 0 && (
-              <BudgetDonutChart
-                title="分摊账单结构"
-                totalCents={ledger.teamTotalCents}
-                memberCount={workspace.members.length}
-                segments={donutSegments}
-              />
+              <div className="ledger-donut-card">
+                <BudgetDonutChart
+                  title="分摊账单结构"
+                  totalCents={ledger.teamTotalCents}
+                  memberCount={workspace.members.length}
+                  segments={donutSegments}
+                />
+              </div>
             )}
           </div>
 
@@ -561,7 +571,17 @@ export function CostLedger({
                   })}
                 </div>
               ) : (
-                <p className="muted">当前已全部结清，无需转账。</p>
+                <p className="muted">
+                  {settlement.settledItemCount === 0 &&
+                  settlement.unsettledItemCount > 0
+                    ? "暂无已付款的多人消费可结算，请先将实际垫付的记录标为「已支付」并指定付款人。"
+                    : settlement.settledItemCount > 0 &&
+                        settlement.unsettledItemCount > 0
+                      ? `已付款的 ${settlement.settledItemCount} 笔费用已结平，暂无待转账；其余 ${settlement.unsettledItemCount} 笔未标为「已支付」，待实际付款后再参与结算。`
+                      : settlement.settledItemCount === 0
+                        ? "暂无多人共同消费记录，无需转账。"
+                        : "所有已付款多人消费已全部结清，无需转账。"}
+                </p>
               )}
               <details style={{ marginTop: "0.65rem" }}>
                 <summary>查看各成员垫付 / 应付明细</summary>

@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
+import { resolveScenicCityStamp } from "@/components/journal/TravelWidgets";
 import { MyTripsSection } from "@/components/my-trips-section";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -21,16 +22,20 @@ import {
   IconSparkles,
   IconUsers,
 } from "@/components/ui-icons";
-import {
-  CURATED_TRIP_PLANS,
-  inferCityProfile,
-  saveLocalTripDraft,
-} from "@/lib/editorial-trips";
-import { ACCENT_PALETTES, resolveDestinationAccent } from "@/lib/theme-accents";
+import { CURATED_TRIP_PLANS } from "@/lib/editorial-trips";
 import type { TripPlan, TripThemeKey } from "@/types/editorial-trip";
 
 type DaysFilter = "all" | "2" | "3";
 type BudgetFilter = "all" | "low" | "mid" | "high";
+type CardVariant = "photo" | "poster" | "route-map" | "ticket";
+
+const HERO_FEATURED_TRIP = CURATED_TRIP_PLANS[1] ?? CURATED_TRIP_PLANS[0];
+
+const CARD_VARIANTS: Record<string, CardVariant> = {
+  "suzhou-canal": "poster",
+  "guilin-karst": "route-map",
+  "nanjing-qinhuai": "ticket",
+};
 
 const THEME_OPTIONS: Array<{ key: TripThemeKey | "all"; label: string }> = [
   { key: "all", label: "全部" },
@@ -61,6 +66,32 @@ const ORIGIN_OPTIONS = [
   "成都·重庆",
   "武汉·郑州",
 ];
+
+function shortStopName(name: string): string {
+  const cleaned = name.replace(/（.*?）|\(.*?\)/g, "").trim();
+  return cleaned.length > 7 ? `${cleaned.slice(0, 6)}…` : cleaned;
+}
+
+function renderCardActions(trip: TripPlan) {
+  return (
+    <div className="bento-dest-actions">
+      <Link
+        href={`/trip/${encodeURIComponent(trip.id)}`}
+        className="bento-action-pill primary"
+      >
+        <IconMap size={13} />
+        <span>行程地图</span>
+      </Link>
+      <Link
+        href={`/share/${encodeURIComponent(trip.id)}`}
+        className="bento-action-pill"
+      >
+        <IconEye size={13} />
+        <span>看游记</span>
+      </Link>
+    </div>
+  );
+}
 
 export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
   const router = useRouter();
@@ -118,6 +149,12 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
     });
   }, [query, themeFilter, daysFilter, budgetFilter, originFilter]);
 
+  // 默认画廊剔除首屏主推路线，剩余 9 条恰成 4×3（首卡 2×2 + 8 张常规卡）无重复无空洞
+  const displayTrips = useMemo(() => {
+    if (hasActiveFilters) return filteredTrips;
+    return CURATED_TRIP_PLANS.filter((t) => t.id !== HERO_FEATURED_TRIP.id);
+  }, [filteredTrips, hasActiveFilters]);
+
   const resetFilters = () => {
     setQuery("");
     setThemeFilter("all");
@@ -130,53 +167,24 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
     e.preventDefault();
     const raw = query.trim();
     if (!raw) {
-      router.push(`/trip/${CURATED_TRIP_PLANS[0].id}`);
+      document
+        .getElementById("inspiration-bento")
+        ?.scrollIntoView({ behavior: "smooth" });
       return;
     }
-    const existing = CURATED_TRIP_PLANS.find(
-      (t) =>
-        t.destination.name.includes(raw) || raw.includes(t.destination.name),
-    );
-    if (existing) {
-      router.push(`/trip/${existing.id}`);
+    if (filteredTrips.length > 0) {
+      router.push(`/trip/${encodeURIComponent(filteredTrips[0].id)}`);
       return;
     }
-
-    const accentKey = resolveDestinationAccent(raw);
-    const profile = inferCityProfile(raw);
-    const customId = `custom-${Date.now().toString(36).slice(-6)}`;
-    const base = CURATED_TRIP_PLANS[0];
-    const draft: TripPlan = {
-      ...base,
-      id: customId,
-      title: `${raw}周末慢游计划`,
-      subtitle: `为你初拟的 ${raw} 两日出发草稿，可随时增删改`,
-      region: raw,
-      coverUrl: profile.coverUrl,
-      accentKey,
-      destination: {
-        name: raw,
-        themeAccent: ACCENT_PALETTES[accentKey].hex,
-        center: profile.center,
-      },
-      isCoastal: profile.isCoastal,
-      days: base.days.map((d, idx) => ({
-        ...d,
-        summary: idx === 0 ? `${raw}城市初探与主线漫步` : `${raw}地道风味与轻松收尾`,
-        items: d.items.map((spot, sIdx) => ({
-          ...spot,
-          id: `${customId}-${idx}-${sIdx}`,
-          coverUrl: profile.coverUrl,
-          coordinates: [
-            Number((profile.center[0] + (sIdx - 1) * 0.012).toFixed(4)),
-            Number((profile.center[1] + (idx === 0 ? 0.006 : -0.006)).toFixed(4)),
-          ],
-        })),
-      })),
-    };
-    saveLocalTripDraft(draft);
-    router.push(`/trip/${customId}`);
+    router.push(`/trips/new?destination=${encodeURIComponent(raw)}`);
   };
+
+  const heroStopCount = HERO_FEATURED_TRIP.days.reduce(
+    (s, d) => s + d.items.length,
+    0,
+  );
+  const submitLabel =
+    query.trim() && filteredTrips.length === 0 ? "去新建行程" : "查看灵感";
 
   return (
     <div className="editorial-home-root">
@@ -186,88 +194,91 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
         {/* 旅行明信片首屏与快速规划入口 */}
         <div className="home-hero-surface">
           <section className="home-hero-band">
-          <div className="home-hero-copy">
-            <h1>
-              挑个好地方，
-              <br />
-              和朋友轻松出发。
-            </h1>
-            <p className="home-hero-lead">
-              看实景、看地图、问 AI 随手调路线，和同伴把周末的吃住行一次定好。
-            </p>
+            <div className="home-hero-copy">
+              <h1>
+                挑个好地方，
+                <br />
+                和朋友轻松出发。
+              </h1>
+              <p className="home-hero-lead">
+                看实景、看地图、问 AI 随手调路线，和同伴把周末的吃住行一次定好。
+              </p>
 
-            <form className="home-search-dock" onSubmit={handleQuickCreate}>
-              <IconSearch size={18} className="search-icon" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜城市或玩法，如青岛、西湖、看海…"
-                aria-label="搜索目的地或输入想去的城市"
-              />
-              <button type="submit" className="primary">
-                <span>开始规划</span>
-                <IconArrowRight size={15} />
-              </button>
-            </form>
+              <form className="home-search-dock" onSubmit={handleQuickCreate}>
+                <IconSearch size={18} className="search-icon" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜精选城市或玩法（如杭州、西湖、西安、看海…）"
+                  aria-label="搜索精选目的地或玩法"
+                />
+                <button type="submit" className="primary">
+                  <span>{submitLabel}</span>
+                  <IconArrowRight size={15} />
+                </button>
+              </form>
 
-            <div className="home-quick-links">
-              <span className="home-quick-links-label">常逛：</span>
-              <button
-                type="button"
-                className="home-quick-chip"
-                onClick={() => setThemeFilter("coastal")}
+              <div className="home-quick-links">
+                <span className="home-quick-links-label">常逛：</span>
+                <button
+                  type="button"
+                  className="home-quick-chip"
+                  onClick={() => setThemeFilter("coastal")}
+                >
+                  去海边吹风
+                </button>
+                <button
+                  type="button"
+                  className="home-quick-chip"
+                  onClick={() => setThemeFilter("indoor")}
+                >
+                  下雨不愁室内游
+                </button>
+                <Link
+                  href="/trips/demo-five-person/collaborate"
+                  className="home-quick-chip"
+                >
+                  <IconUsers size={12} />
+                  <span>五人青岛示例</span>
+                </Link>
+              </div>
+            </div>
+
+            <div className="home-hero-preview">
+              <Link
+                href={`/trip/${HERO_FEATURED_TRIP.id}`}
+                className="hero-featured-card"
               >
-                去海边吹风
-              </button>
-              <button
-                type="button"
-                className="home-quick-chip"
-                onClick={() => setThemeFilter("indoor")}
-              >
-                下雨不愁室内游
-              </button>
-              <Link href="/trips/demo-five-person/collaborate" className="home-quick-chip">
-                <IconUsers size={12} />
-                <span>五人青岛示例</span>
+                <Image
+                  src={HERO_FEATURED_TRIP.coverUrl!}
+                  alt={HERO_FEATURED_TRIP.title}
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 520px"
+                  className="object-cover"
+                />
+                <div className="hero-featured-scrim" />
+                <div className="hero-featured-top">
+                  <span className="glass-badge">
+                    <IconMapPin size={13} />
+                    {HERO_FEATURED_TRIP.region}
+                  </span>
+                  <span className="glass-badge tabular-nums">
+                    {HERO_FEATURED_TRIP.days.length} 天 · {heroStopCount} 站
+                  </span>
+                </div>
+                <div className="hero-featured-bottom">
+                  <span className="hero-featured-kicker">本周主推</span>
+                  <h2>{HERO_FEATURED_TRIP.title}</h2>
+                  <p>{HERO_FEATURED_TRIP.subtitle}</p>
+                  <span className="hero-featured-link">
+                    查看完整路线
+                    <IconArrowRight size={14} />
+                  </span>
+                </div>
               </Link>
             </div>
-          </div>
-
-          <div className="home-hero-preview">
-            <Link
-              href={`/trip/${CURATED_TRIP_PLANS[0].id}`}
-              className="hero-featured-card"
-            >
-              <Image
-                src={CURATED_TRIP_PLANS[0].coverUrl!}
-                alt={CURATED_TRIP_PLANS[0].title}
-                fill
-                priority
-                sizes="(max-width: 1024px) 100vw, 520px"
-                className="object-cover"
-              />
-              <div className="hero-featured-scrim" />
-              <div className="hero-featured-top">
-                <span className="glass-badge">
-                  <IconMapPin size={13} />
-                  {CURATED_TRIP_PLANS[0].region}
-                </span>
-                <span className="glass-badge tabular-nums">
-                  {CURATED_TRIP_PLANS[0].days.length} 天 ·{" "}
-                  {CURATED_TRIP_PLANS[0].days.reduce((s, d) => s + d.items.length, 0)} 站
-                </span>
-              </div>
-              <div className="hero-featured-bottom">
-                <h2>{CURATED_TRIP_PLANS[0].title}</h2>
-                <p>{CURATED_TRIP_PLANS[0].subtitle}</p>
-                <div className="hero-featured-cta">
-                  <span>开始规划路线</span>
-                  <IconArrowRight size={15} />
-                </div>
-              </div>
-            </Link>
-          </div>
           </section>
         </div>
 
@@ -281,11 +292,17 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
               </p>
             </div>
             <span className="bento-count tabular-nums">
-              共 {filteredTrips.length} 条精选路线
+              {hasActiveFilters
+                ? `匹配 ${filteredTrips.length} 条路线`
+                : `共 ${CURATED_TRIP_PLANS.length} 条精选路线`}
             </span>
           </div>
 
-          <div className="home-filter-bar" role="region" aria-label="路线筛选条件">
+          <div
+            className="home-filter-bar"
+            role="region"
+            aria-label="路线筛选条件"
+          >
             <div className="home-filter-group">
               <span className="home-filter-label">主题</span>
               {THEME_OPTIONS.map((opt) => (
@@ -341,7 +358,10 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
             </div>
 
             <div className="home-filter-group">
-              <label className="home-filter-label" htmlFor="home-origin-select">
+              <label
+                className="home-filter-label"
+                htmlFor="home-origin-select"
+              >
                 出发城市
               </label>
               <select
@@ -370,25 +390,21 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
             )}
           </div>
 
-          {filteredTrips.length === 0 ? (
+          {displayTrips.length === 0 ? (
             <div className="home-empty-search">
               <p>
                 {query.trim()
-                  ? `暂无完全匹配的精选路线，可以直接为「${query.trim()}」新建一份周末路线草稿。`
+                  ? `精选库暂未收录「${query.trim()}」的现成模板，点击下方可带着该目的地直接发起真实规划。`
                   : "当前筛选条件下没有完全匹配的路线，可以放宽天数或预算试试。"}
               </p>
               <div className="actions" style={{ marginTop: 0 }}>
                 {query.trim() && (
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={() => {
-                      const form = { preventDefault() {} } as FormEvent;
-                      handleQuickCreate(form);
-                    }}
+                  <Link
+                    className="button primary"
+                    href={`/trips/new?destination=${encodeURIComponent(query.trim())}`}
                   >
-                    立即创建「{query.trim()}」路线
-                  </button>
+                    带「{query.trim()}」去新建行程
+                  </Link>
                 )}
                 <button type="button" onClick={resetFilters}>
                   重置筛选条件
@@ -399,94 +415,271 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
             <div
               className={`editorial-bento-grid ${hasActiveFilters ? "is-filtered" : ""}`}
             >
-              {filteredTrips.map((trip, index) => {
+              {displayTrips.map((trip, index) => {
                 const useBentoSpan = !hasActiveFilters;
                 const isLead = useBentoSpan && index === 0;
-                const isTall = useBentoSpan && (index === 3 || index === 6);
-                const isWide =
-                  useBentoSpan && index === filteredTrips.length - 1 && filteredTrips.length === 10;
+                const variant: CardVariant = hasActiveFilters
+                  ? "photo"
+                  : (CARD_VARIANTS[trip.id] ?? "photo");
                 const stopCount = trip.days.reduce(
                   (acc, d) => acc + d.items.length,
                   0,
                 );
+                const paceLabel =
+                  trip.pace === "relaxed"
+                    ? "松弛慢游"
+                    : trip.pace === "balanced"
+                      ? "节奏平衡"
+                      : "高效打卡";
                 const originHint =
                   originFilter !== "all"
-                    ? trip.recommendedOrigins?.find((o) => o.city === originFilter)
-                        ?.travelHint
+                    ? trip.recommendedOrigins?.find(
+                        (o) => o.city === originFilter,
+                      )?.travelHint
                     : null;
+                const flatStops = trip.days.flatMap((d) => d.items).slice(0, 4);
+
+                if (variant === "poster") {
+                  const stamp = resolveScenicCityStamp(trip.destination.name);
+                  return (
+                    <article
+                      key={trip.id}
+                      className="bento-dest-card variant-poster"
+                    >
+                      <div className="bento-variant-inner">
+                        <div className="bento-variant-top">
+                          <span className="bento-poster-kicker">
+                            {trip.destination.name} · 手账摘录
+                          </span>
+                          <span className="bento-poster-stamp tabular-nums">
+                            {stamp.code}
+                          </span>
+                        </div>
+                        <Link
+                          href={`/trip/${encodeURIComponent(trip.id)}`}
+                          className="bento-variant-link"
+                        >
+                          <h3>{trip.title}</h3>
+                          <ul className="bento-poster-stops">
+                            {flatStops.slice(0, 3).map((spot, sIdx) => (
+                              <li key={spot.id}>
+                                <span className="tabular-nums">
+                                  0{sIdx + 1}
+                                </span>
+                                {spot.name}
+                              </li>
+                            ))}
+                          </ul>
+                        </Link>
+                        <div className="bento-dest-footer is-light">
+                          <div className="bento-dest-meta tabular-nums">
+                            <span>
+                              ¥{trip.estimatedBudgetYuan ?? 680} 起 ·{" "}
+                              {trip.days.length}天{stopCount}站
+                            </span>
+                          </div>
+                          {renderCardActions(trip)}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                }
+
+                if (variant === "route-map") {
+                  return (
+                    <article
+                      key={trip.id}
+                      className="bento-dest-card variant-route-map"
+                    >
+                      <div className="bento-variant-inner">
+                        <div className="bento-variant-top">
+                          <span className="bento-map-badge">
+                            <IconMapPin size={12} />
+                            {trip.destination.name} · 路线速览
+                          </span>
+                          <span className="bento-map-price tabular-nums">
+                            ¥{trip.estimatedBudgetYuan ?? 680} 起
+                          </span>
+                        </div>
+                        <Link
+                          href={`/trip/${encodeURIComponent(trip.id)}`}
+                          className="bento-variant-link"
+                        >
+                          <h3>{trip.title}</h3>
+                          <svg
+                            className="bento-route-sketch"
+                            viewBox="0 0 260 64"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M 24 44 C 72 8, 118 56, 166 24 C 194 6, 214 38, 236 28"
+                              stroke="currentColor"
+                              strokeWidth="2.4"
+                              strokeDasharray="5 5"
+                              strokeLinecap="round"
+                            />
+                            {[
+                              { x: 24, y: 44 },
+                              { x: 96, y: 31 },
+                              { x: 166, y: 24 },
+                              { x: 236, y: 28 },
+                            ].map((pt, i) => (
+                              <g key={i}>
+                                <circle
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r="8"
+                                  fill="var(--bg-surface)"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                />
+                                <text
+                                  x={pt.x}
+                                  y={pt.y + 3.5}
+                                  textAnchor="middle"
+                                  fontSize="9"
+                                  fontWeight="700"
+                                  fill="currentColor"
+                                >
+                                  {i + 1}
+                                </text>
+                              </g>
+                            ))}
+                          </svg>
+                          <p className="bento-route-names">
+                            {flatStops
+                              .slice(0, 3)
+                              .map((s) => shortStopName(s.name))
+                              .join(" → ")}
+                          </p>
+                        </Link>
+                        <div className="bento-dest-footer is-light">
+                          <div className="bento-dest-meta tabular-nums">
+                            <span>
+                              {trip.days.length} 天 · {paceLabel}
+                            </span>
+                          </div>
+                          {renderCardActions(trip)}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                }
+
+                if (variant === "ticket") {
+                  const stamp = resolveScenicCityStamp(trip.destination.name);
+                  const hint =
+                    trip.recommendedOrigins?.[0]?.travelHint ?? "高铁直达周末游";
+                  return (
+                    <article
+                      key={trip.id}
+                      className="bento-dest-card variant-ticket"
+                    >
+                      <div className="bento-ticket-shell">
+                        <div className="bento-ticket-head">
+                          <div>
+                            <span className="bento-ticket-code tabular-nums">
+                              {stamp.code}
+                            </span>
+                            <span className="bento-ticket-city">
+                              {trip.destination.name} · {hint}
+                            </span>
+                          </div>
+                          <div className="bento-ticket-thumb">
+                            <Image
+                              src={
+                                trip.coverUrl ??
+                                "/images/china/nanjing-qinhuai.jpg"
+                              }
+                              alt={trip.title}
+                              fill
+                              sizes="84px"
+                              className="object-cover"
+                            />
+                          </div>
+                        </div>
+                        <div className="bento-ticket-perforation" />
+                        <Link
+                          href={`/trip/${encodeURIComponent(trip.id)}`}
+                          className="bento-variant-link bento-ticket-body"
+                        >
+                          <h3>{trip.title}</h3>
+                          <p>{trip.subtitle}</p>
+                        </Link>
+                        <div className="bento-dest-footer is-light bento-ticket-foot">
+                          <div className="bento-dest-meta tabular-nums">
+                            <span>
+                              ¥{trip.estimatedBudgetYuan ?? 680} ·{" "}
+                              {trip.days.length}天{stopCount}站
+                            </span>
+                          </div>
+                          {renderCardActions(trip)}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                }
 
                 return (
                   <article
                     key={trip.id}
-                    className={`bento-dest-card ${isLead ? "is-lead" : ""} ${isTall ? "is-tall" : ""} ${isWide ? "is-wide" : ""}`}
+                    className={`bento-dest-card ${isLead ? "is-lead" : ""}`}
                   >
-                    <Link
-                      href={`/trip/${encodeURIComponent(trip.id)}`}
-                      className="bento-dest-media-link"
-                      aria-label={`进入 ${trip.destination.name} 行程规划：${trip.title}`}
-                    >
-                      <Image
-                        src={trip.coverUrl ?? "/images/china/qingdao-zhanqiao.jpg"}
-                        alt={trip.title}
-                        fill
-                        sizes={
-                          isLead || isWide
-                            ? "(max-width: 768px) 100vw, 50vw"
-                            : "(max-width: 768px) 100vw, 25vw"
-                        }
-                        className="object-cover bento-dest-img"
-                      />
-                      <div className="bento-dest-scrim" />
+                    <Image
+                      src={
+                        trip.coverUrl ?? "/images/china/qingdao-xiaoyushan.jpg"
+                      }
+                      alt={trip.title}
+                      fill
+                      sizes={
+                        isLead
+                          ? "(max-width: 768px) 100vw, 50vw"
+                          : "(max-width: 768px) 100vw, 25vw"
+                      }
+                      className="object-cover bento-dest-img"
+                    />
+                    <div className="bento-dest-scrim" />
 
-                      <div className="bento-dest-top">
-                        <span className="glass-badge">
-                          <span
-                            className="accent-dot"
-                            style={{ backgroundColor: trip.destination.themeAccent }}
-                            aria-hidden="true"
-                          />
-                          {trip.destination.name}
-                          {originHint ? ` · ${originHint}` : ""}
-                        </span>
-                        <span className="glass-badge tabular-nums">
-                          ¥{trip.estimatedBudgetYuan ?? 680} 起
-                        </span>
-                      </div>
+                    <div className="bento-dest-overlay">
+                      <Link
+                        href={`/trip/${encodeURIComponent(trip.id)}`}
+                        className="bento-dest-media-link"
+                        aria-label={`进入 ${trip.destination.name} 行程规划：${trip.title}`}
+                      >
+                        <div className="bento-dest-top">
+                          <span className="glass-badge">
+                            <span
+                              className="accent-dot"
+                              style={{
+                                backgroundColor: trip.destination.themeAccent,
+                              }}
+                              aria-hidden="true"
+                            />
+                            {trip.destination.name}
+                            {originHint ? ` · ${originHint}` : ""}
+                          </span>
+                          <span className="glass-badge tabular-nums">
+                            ¥{trip.estimatedBudgetYuan ?? 680} 起
+                          </span>
+                        </div>
 
-                      <div className="bento-dest-content">
-                        <h3>{trip.title}</h3>
-                        <p>{trip.subtitle}</p>
+                        <div className="bento-dest-content">
+                          <h3>{trip.title}</h3>
+                          <p>{trip.subtitle}</p>
+                        </div>
+                      </Link>
+
+                      <div className="bento-dest-footer">
                         <div className="bento-dest-meta tabular-nums">
                           <span>
                             <IconClock size={12} />
                             {trip.days.length} 天 · {stopCount} 站
                           </span>
-                          <span>
-                            {trip.pace === "relaxed"
-                              ? "松弛慢游"
-                              : trip.pace === "balanced"
-                                ? "节奏平衡"
-                                : "高效打卡"}
-                          </span>
+                          <span>{paceLabel}</span>
                         </div>
+                        {renderCardActions(trip)}
                       </div>
-                    </Link>
-
-                    <div className="bento-dest-actions">
-                      <Link
-                        href={`/trip/${encodeURIComponent(trip.id)}`}
-                        className="bento-action-pill primary"
-                      >
-                        <IconMap size={13} />
-                        <span>行程地图</span>
-                      </Link>
-                      <Link
-                        href={`/share/${encodeURIComponent(trip.id)}`}
-                        className="bento-action-pill"
-                      >
-                        <IconEye size={13} />
-                        <span>看游记</span>
-                      </Link>
                     </div>
                   </article>
                 );
@@ -501,7 +694,8 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
             <div className="collab-showcase-copy">
               <h2>一个人逛灵感，一群人也能无痛定行程</h2>
               <p>
-                各自保留返程时间与预算底线，群聊记录直接整理成偏好，对三套方案投票后自动拆分早晚班车次，花销账本透明 AA。
+                各自保留返程时间与预算底线，群聊记录直接整理成偏好，对三套方案投票后自动拆分早晚班车次，花销账本透明
+                AA。
               </p>
               <div className="collab-feature-pills">
                 <span>
@@ -522,21 +716,17 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
                   <IconCompass size={15} />
                   新建多人旅行
                 </Link>
-                {!databaseMode && (
-                  <>
-                    <Link
-                      className="button"
-                      href="/trips/demo-five-person/collaborate"
-                    >
-                      <IconUsers size={15} />
-                      看看五人青岛协作示例
-                    </Link>
-                    <Link className="button" href="/share/demo-five-person">
-                      <IconShare size={15} />
-                      看五人游记
-                    </Link>
-                  </>
-                )}
+                <Link
+                  className="button"
+                  href="/trips/demo-five-person/collaborate"
+                >
+                  <IconUsers size={15} />
+                  看看五人青岛协作示例
+                </Link>
+                <Link className="button" href="/share/demo-five-person">
+                  <IconShare size={15} />
+                  看五人游记
+                </Link>
               </div>
             </div>
 

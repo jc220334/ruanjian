@@ -48,7 +48,7 @@ export const CURATED_TRIP_PLANS: TripPlan[] = [
     title: "红瓦绿树间的冬日看海周末",
     subtitle: "栈桥海鸥、八大关梧桐光影与精酿海鲜夜谈",
     region: "山东省 · 青岛",
-    coverUrl: "/images/china/qingdao-zhanqiao.jpg",
+    coverUrl: "/images/china/qingdao-xiaoyushan.jpg",
     accentKey: "cobalt",
     destination: {
       name: "青岛",
