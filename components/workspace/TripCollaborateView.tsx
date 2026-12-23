@@ -621,6 +621,11 @@ export function TripCollaborateView({
           <p className="muted">暂无待沟通事项。</p>
         )}
         <div className="actions">
+          {!workspace.trip.isDemo && (
+            <Link className="button" href={`${root}/negotiation`}>
+              私密协商与公平决策
+            </Link>
+          )}
           <Link className="button" href={`${root}/map`}>
             去地图选景点
           </Link>

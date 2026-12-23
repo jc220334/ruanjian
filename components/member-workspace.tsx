@@ -1638,13 +1638,36 @@ export function MemberWorkspace({
                 await act(async () => {
                   const version = workspace.sharedState.currentVersion;
                   const selectedPlaces = parseSelectedPlacesDraft(tripId);
+                  const groupRaw = sessionStorage.getItem(
+                    `weekend:groups:${tripId}`,
+                  );
+                  const groupDraft = groupRaw
+                    ? (JSON.parse(groupRaw) as {
+                        version: number;
+                        sharedSegments: unknown[];
+                        branches: unknown[];
+                      })
+                    : null;
+                  if (groupDraft && groupDraft.version !== version) {
+                    throw new RequestError(
+                      409,
+                      "VERSION_CONFLICT",
+                      "分组草稿基于旧版本，请重新准备分组。",
+                    );
+                  }
                   const r = await api<FinalPreviewData>(
                     `${prefix}/plans/${planId}/finalize`,
                     {
                       method: "POST",
                       body: JSON.stringify({
                         baseVersion: version,
-                        selectedPlaces,
+                        selectedPlaces: groupDraft ? [] : selectedPlaces,
+                        ...(groupDraft
+                          ? {
+                              sharedSegments: groupDraft.sharedSegments,
+                              branches: groupDraft.branches,
+                            }
+                          : {}),
                       }),
                     },
                   );

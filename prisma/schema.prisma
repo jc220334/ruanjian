@@ -33,6 +33,7 @@ model Trip {
   versions              PlanVersion[]
   confirmations         ConflictConfirmation[]
   costItems             CostItem[]
+  privateProfiles       PrivateTripProfile[]
   changes               ChangeEventRecord[]
   notifications         Notification[]
   changeConfirmations   ChangeConfirmation[]
@@ -40,6 +41,15 @@ model Trip {
   transportEvidence     UserTransportEvidence[]
 
   @@index([createdAt])
+}
+
+model PrivateTripProfile {
+  tripId    String
+  memberId  String
+  dataJson  String
+  updatedAt DateTime @updatedAt
+  trip      Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  @@id([tripId, memberId])
 }
 
 model Member {

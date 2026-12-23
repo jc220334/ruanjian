@@ -11,6 +11,7 @@ import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { getDatabaseWorkspace } from "@/lib/db-services/trip-service";
 import { buildItinerarySchedule } from "@/lib/ai/itinerary-planning";
 import { MockServiceError } from "@/lib/mock-services/errors";
+import { profileSchema, proposeGroups } from "@/lib/negotiation";
 
 export const finalizeRequestSchema = z.object({
   baseVersion: z.number().int().nonnegative(),
@@ -76,6 +77,47 @@ export async function finalizeDatabaseCandidate(
       "候选方案字段不完整，请重新生成候选方案",
     );
   const allIds = trip.members.map((m) => m.id);
+  if (
+    input.branches.some((b) => b.id.startsWith("group-")) ||
+    input.sharedSegments?.some((s) => s.id === "group-meeting")
+  ) {
+    if (input.baseVersion !== 0)
+      throw new MockServiceError(
+        409,
+        "VERSION_CONFLICT",
+        "已发布行程请通过变更流程调整分组",
+      );
+    const rows = await prisma.privateTripProfile.findMany({
+      where: { tripId },
+    });
+    const profiles = rows.map((r) => ({
+      memberId: r.memberId,
+      profile: profileSchema.parse(JSON.parse(r.dataJson)),
+    }));
+    const proposal = proposeGroups(
+      profiles.filter((p) => p.profile.shareGroups),
+    );
+    if (
+      profiles.length !== allIds.length ||
+      profiles.some((p) => !p.profile.shareGroups) ||
+      proposal.requiresConfirmation ||
+      input.branches.some(
+        (b) =>
+          b.id.startsWith("group-") &&
+          !proposal.groups.some(
+            (g) =>
+              "group-" + g.id === b.id &&
+              JSON.stringify([...g.memberIds].sort()) ===
+                JSON.stringify([...b.participantIds].sort()),
+          ),
+      )
+    )
+      throw new MockServiceError(
+        409,
+        "VERSION_CONFLICT",
+        "分组授权或偏好已变化，请重新准备分组",
+      );
+  }
   const itinerary = input.selectedPlaces.length
     ? buildItinerarySchedule({
         places: input.selectedPlaces,
