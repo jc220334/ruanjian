@@ -290,6 +290,13 @@ export function LiveChanges({
               )
               .join("；") || "等待相关成员确认"}
           </p>
+          {c.proposal.options.some((o) =>
+            o.incrementalCostItems.some((item) => item.amountCents > 0),
+          ) && (
+            <p className="hint" style={{ padding: 0, margin: "0.25rem 0 0.75rem" }}>
+              🛡️ 涉及额外费用：<strong>沉默 ≠ 同意</strong>，须受影响成员本人亲自确认（发布前可随时反悔改选）。
+            </p>
+          )}
           <div className="plans-grid">
             {c.proposal.options.map((o) => (
               <article className="panel" key={o.id}>

@@ -327,7 +327,13 @@ export function MemberWorkspace({
               const mineBudget = ledger.memberBudgets.find(
                 (b) => b.memberId === session.member.memberId,
               );
-              setMyBudgetCents(mineBudget ? mineBudget.maxBudgetCents : null);
+              const nextCents = mineBudget ? mineBudget.maxBudgetCents : null;
+              setMyBudgetCents(nextCents);
+              if (showLoading) {
+                setBudgetDraft(
+                  nextCents !== null ? String(nextCents / 100) : "",
+                );
+              }
             }
           } catch {
             // 静默降级
@@ -666,6 +672,9 @@ export function MemberWorkspace({
   async function join(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const rawBudget = String(f.get("budget") ?? "").trim();
+    const budgetYuan = rawBudget ? Number(rawBudget) : null;
+    const participationMode = String(f.get("participationMode") ?? "").trim();
     await act(async () => {
       const result = await api<{ recoveryCode?: string; nextPage: string }>(
         `${prefix}/members`,
@@ -676,6 +685,14 @@ export function MemberWorkspace({
             name: String(f.get("name")).trim(),
             ...(String(f.get("age") ?? "").trim()
               ? { age: Number(f.get("age")) }
+              : {}),
+            ...(budgetYuan !== null && Number.isFinite(budgetYuan) && budgetYuan >= 0
+              ? { maxBudgetCents: Math.round(budgetYuan * 100) }
+              : {}),
+            ...(participationMode === "active" ||
+            participationMode === "follow_group" ||
+            participationMode === "delegated"
+              ? { participationMode }
               : {}),
           }),
         },
@@ -802,6 +819,7 @@ export function MemberWorkspace({
     planId: string,
     stance: PlanVoteStance,
     comment?: string,
+    onBehalfOfMemberId?: string,
   ) {
     await act(async () => {
       const res = await api<{ summary: PlanVoteSummary }>(
@@ -811,6 +829,7 @@ export function MemberWorkspace({
           body: JSON.stringify({
             stance,
             ...(comment?.trim() ? { comment: comment.trim() } : {}),
+            ...(onBehalfOfMemberId ? { onBehalfOfMemberId } : {}),
           }),
         },
       );
@@ -827,7 +846,50 @@ export function MemberWorkspace({
       );
       setRejectPlanId(null);
       setRejectReasonDraft("");
-      setNotice(`已记录你的表态：${VOTE_STANCE_LABELS[stance]}。`);
+      setNotice(
+        onBehalfOfMemberId
+          ? `已代「${name(onBehalfOfMemberId)}」表态：${VOTE_STANCE_LABELS[stance]}。`
+          : `已记录你的表态：${VOTE_STANCE_LABELS[stance]}（可随时撤销反悔）。`,
+      );
+    });
+  }
+
+  async function revokeVotePlan(planId: string, targetMemberId?: string) {
+    await act(async () => {
+      const query = targetMemberId
+        ? `?memberId=${encodeURIComponent(targetMemberId)}`
+        : "";
+      const res = await api<{ summary: PlanVoteSummary }>(
+        `${prefix}/plans/${encodeURIComponent(planId)}/vote${query}`,
+        { method: "DELETE" },
+      );
+      setPlans((prev) =>
+        prev
+          ? {
+              ...prev,
+              votesByPlanId: {
+                ...(prev.votesByPlanId ?? {}),
+                [planId]: res.summary,
+              },
+            }
+          : prev,
+      );
+      setNotice(
+        targetMemberId
+          ? `已撤销代「${name(targetMemberId)}」的表态。`
+          : "已撤销你的表态，可以重新选择。",
+      );
+    });
+  }
+
+  async function setRecommendedPlanChoice(planId: string) {
+    await act(async () => {
+      await api(`${prefix}/governance/recommended-plan`, {
+        method: "PUT",
+        body: JSON.stringify({ planId }),
+      });
+      await load(false);
+      setNotice("已设为发起人主推方案，同伴打开即可一键采纳。");
     });
   }
 
@@ -949,8 +1011,14 @@ export function MemberWorkspace({
       );
       if (updated) {
         setMyBudgetCents(updated.maxBudgetCents);
+        setBudgetDraft(
+          updated.maxBudgetCents !== null
+            ? String(updated.maxBudgetCents / 100)
+            : "",
+        );
+      } else {
+        setBudgetDraft("");
       }
-      setBudgetDraft("");
       setNotice("已更新你的预算上限。");
       await load(false);
     });
@@ -1414,6 +1482,7 @@ export function MemberWorkspace({
                 memberActionConfirm={memberActionConfirm}
                 onSetMemberActionConfirm={setMemberActionConfirm}
                 onExecuteMemberAction={executeMemberAction}
+                onReloadWorkspace={() => load(false)}
                 name={name}
                 names={names}
               />
@@ -1555,6 +1624,12 @@ export function MemberWorkspace({
               onCancelReject={() => setRejectPlanId(null)}
               onRejectReasonChange={setRejectReasonDraft}
               onVotePlan={votePlan}
+              onRevokeVotePlan={revokeVotePlan}
+              onProxyVotePlan={(planId, targetMemberId, stance) =>
+                votePlan(planId, stance, undefined, targetMemberId)
+              }
+              onSetRecommendedPlan={setRecommendedPlanChoice}
+              viewerMemberId={member.memberId}
               selected={selected}
               finalPreview={finalPreview}
               previewDirty={previewDirty}

@@ -1,7 +1,13 @@
+import { canProxyPlanVote } from "@/lib/decision-policy";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
-import { getDatabaseWorkspace } from "@/lib/db-services/trip-service";
+import {
+  getDatabaseWorkspace,
+  parseWorkspaceJson,
+  type StoredWorkspace,
+} from "@/lib/db-services/trip-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
+import { normalizeGovernance } from "@/lib/services/governance-service";
 import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import type { DraftPlan } from "@/ai";
 import {
@@ -10,6 +16,7 @@ import {
   type PlanList,
   type PlanSummary,
   type PlanVoteItem,
+  type PlanVoteProxyMeta,
   type PlanVoteStance,
   type PlanVoteSummary,
 } from "@/types/trip";
@@ -32,9 +39,12 @@ export function buildPlanVoteSummaries(
     memberId: string;
     stance: string;
     comment: string | null;
+    actedByMemberId?: string;
+    isProxy?: boolean;
     updatedAt: Date | string;
   }>,
   viewerMemberId: string,
+  proxiesByPlanId?: Record<string, Record<string, PlanVoteProxyMeta>>,
 ): Record<string, PlanVoteSummary> {
   const summaries: Record<string, PlanVoteSummary> = {};
   for (const planId of planIds) {
@@ -45,14 +55,22 @@ export function buildPlanVoteSummaries(
       reject: 0,
     };
     const votes: PlanVoteItem[] = [];
+    const planProxies = proxiesByPlanId?.[planId] ?? {};
     for (const row of rows) {
       if (row.planId !== planId || !VOTE_STANCE_SET.has(row.stance)) continue;
       const stance = row.stance as PlanVoteStance;
       counts[stance] += 1;
+      const proxyMeta = planProxies[row.memberId];
+      const actedByMemberId = row.actedByMemberId ?? proxyMeta?.actedByMemberId;
+      const isProxy =
+        row.isProxy ??
+        Boolean(actedByMemberId && actedByMemberId !== row.memberId);
       votes.push({
         memberId: row.memberId,
         stance,
         comment: row.comment ?? null,
+        ...(actedByMemberId ? { actedByMemberId } : {}),
+        ...(isProxy ? { isProxy: true } : {}),
         updatedAt:
           typeof row.updatedAt === "string"
             ? row.updatedAt
@@ -74,6 +92,8 @@ export async function getDatabasePlans(params: {
   tripId: string;
 }): Promise<PlanList> {
   const context = await getActiveMemberContext(params.request, params.tripId);
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const governance = normalizeGovernance(stored.governance);
 
   const [plans, voteRows] = await Promise.all([
     prisma.plan.findMany({
@@ -93,6 +113,7 @@ export async function getDatabasePlans(params: {
     summaries.map((plan) => plan.id),
     voteRows,
     context.member.id,
+    governance.planVoteProxies,
   );
 
   return {
@@ -208,17 +229,38 @@ export async function saveGeneratedCandidatePlans(params: {
       });
     }
 
+    const regeneratedIds = summaries.map((summary) => summary.id);
     await tx.planVote.deleteMany({
       where: {
         tripId: params.context.tripId,
-        planId: { in: summaries.map((summary) => summary.id) },
+        planId: { in: regeneratedIds },
       },
     });
 
+    const stored = parseWorkspaceJson(trip.workspaceJson);
+    const hasStaleProxies =
+      stored.governance?.planVoteProxies &&
+      regeneratedIds.some((id) => Boolean(stored.governance?.planVoteProxies?.[id]));
+    const updateData: { status?: string; workspaceJson?: string } = {};
+    if (hasStaleProxies) {
+      const governance = normalizeGovernance(stored.governance);
+      const nextProxies = { ...(governance.planVoteProxies ?? {}) };
+      for (const id of regeneratedIds) {
+        delete nextProxies[id];
+      }
+      governance.planVoteProxies = nextProxies;
+      updateData.workspaceJson = JSON.stringify({
+        ...stored,
+        governance,
+      } satisfies StoredWorkspace);
+    }
     if (["draft", "collecting", "planning"].includes(trip.status)) {
+      updateData.status = "planning";
+    }
+    if (Object.keys(updateData).length > 0) {
       await tx.trip.update({
         where: { id: trip.id },
-        data: { status: "planning" },
+        data: updateData,
       });
     }
   });
@@ -233,6 +275,7 @@ export async function voteOnDatabasePlan(params: {
   planId: string;
   stance: PlanVoteStance;
   comment?: string;
+  onBehalfOfMemberId?: string;
 }): Promise<{ vote: PlanVoteItem; summary: PlanVoteSummary }> {
   const context = await getActiveMemberContext(params.request, params.tripId);
   if (context.trip.status === "completed") {
@@ -255,6 +298,45 @@ export async function voteOnDatabasePlan(params: {
     );
   }
 
+  const targetMemberId = params.onBehalfOfMemberId?.trim() || context.member.id;
+  const isProxy = targetMemberId !== context.member.id;
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const governance = normalizeGovernance(stored.governance);
+
+  if (isProxy) {
+    const targetMember = await prisma.member.findFirst({
+      where: { id: targetMemberId, tripId: params.tripId },
+      select: { id: true },
+    });
+    if (!targetMember) {
+      throw new MockServiceError(
+        404,
+        "MEMBER_NOT_FOUND",
+        "目标成员不在当前旅行中",
+        "onBehalfOfMemberId",
+      );
+    }
+    const planSummary = parseJson<PlanSummary>(
+      plan.payloadJson,
+      `plan:${plan.id}`,
+    );
+    const proxyCheck = canProxyPlanVote({
+      plan: planSummary,
+      actorMemberId: context.member.id,
+      targetMemberId,
+      memberPreferences: governance.memberPreferences,
+    });
+    if (!proxyCheck.allowed) {
+      throw new MockServiceError(
+        403,
+        proxyCheck.sensitiveBlocked
+          ? "DELEGATION_BLOCKED_SENSITIVE"
+          : "FORBIDDEN",
+        proxyCheck.reason ?? "无权代该成员表态",
+      );
+    }
+  }
+
   const trimmedComment = params.comment?.trim() || null;
   if (params.stance === "reject" && !trimmedComment) {
     throw new MockServiceError(
@@ -269,19 +351,42 @@ export async function voteOnDatabasePlan(params: {
     where: {
       planId_memberId: {
         planId: params.planId,
-        memberId: context.member.id,
+        memberId: targetMemberId,
       },
     },
     create: {
       tripId: params.tripId,
       planId: params.planId,
-      memberId: context.member.id,
+      memberId: targetMemberId,
       stance: params.stance,
       comment: trimmedComment,
     },
     update: {
       stance: params.stance,
       comment: trimmedComment,
+    },
+  });
+
+  const nextProxies = { ...(governance.planVoteProxies ?? {}) };
+  const planProxyMap = { ...(nextProxies[params.planId] ?? {}) };
+  if (isProxy) {
+    planProxyMap[targetMemberId] = {
+      actedByMemberId: context.member.id,
+      updatedAt: new Date().toISOString(),
+    };
+    nextProxies[params.planId] = planProxyMap;
+  } else if (planProxyMap[targetMemberId]) {
+    delete planProxyMap[targetMemberId];
+    nextProxies[params.planId] = planProxyMap;
+  }
+  governance.planVoteProxies = nextProxies;
+  await prisma.trip.update({
+    where: { id: params.tripId },
+    data: {
+      workspaceJson: JSON.stringify({
+        ...stored,
+        governance,
+      } satisfies StoredWorkspace),
     },
   });
 
@@ -294,10 +399,95 @@ export async function voteOnDatabasePlan(params: {
     [params.planId],
     rows,
     context.member.id,
+    governance.planVoteProxies,
+  )[params.planId]!;
+  const updatedVote =
+    summary.votes.find((v) => v.memberId === targetMemberId) ?? summary.myVote!;
+
+  return {
+    vote: updatedVote,
+    summary,
+  };
+}
+
+export async function revokeDatabasePlanVote(params: {
+  request: Request;
+  tripId: string;
+  planId: string;
+  targetMemberId?: string;
+}): Promise<{ revokedMemberId: string; summary: PlanVoteSummary }> {
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  if (context.trip.status === "completed") {
+    throw new MockServiceError(
+      409,
+      "TRIP_COMPLETED_LOCKED",
+      "旅行已完成锁定，禁止撤销方案表态",
+    );
+  }
+
+  const plan = await prisma.plan.findFirst({
+    where: { id: params.planId, tripId: params.tripId },
+    select: { id: true },
+  });
+  if (!plan) {
+    throw new MockServiceError(404, "PLAN_NOT_FOUND", "找不到该方案", "planId");
+  }
+
+  const targetMemberId = params.targetMemberId?.trim() || context.member.id;
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const governance = normalizeGovernance(stored.governance);
+  const existingProxy = governance.planVoteProxies?.[params.planId]?.[targetMemberId];
+
+  if (
+    targetMemberId !== context.member.id &&
+    existingProxy?.actedByMemberId !== context.member.id
+  ) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只能撤销本人或自己代投的表态",
+    );
+  }
+
+  await prisma.planVote.deleteMany({
+    where: {
+      tripId: params.tripId,
+      planId: params.planId,
+      memberId: targetMemberId,
+    },
+  });
+
+  if (existingProxy) {
+    const nextProxies = { ...(governance.planVoteProxies ?? {}) };
+    const planProxyMap = { ...(nextProxies[params.planId] ?? {}) };
+    delete planProxyMap[targetMemberId];
+    nextProxies[params.planId] = planProxyMap;
+    governance.planVoteProxies = nextProxies;
+    await prisma.trip.update({
+      where: { id: params.tripId },
+      data: {
+        workspaceJson: JSON.stringify({
+          ...stored,
+          governance,
+        } satisfies StoredWorkspace),
+      },
+    });
+  }
+
+  const rows = await prisma.planVote.findMany({
+    where: { tripId: params.tripId, planId: params.planId },
+    orderBy: { updatedAt: "desc" },
+  });
+  notifyTripLiveSync(params.tripId);
+  const summary = buildPlanVoteSummaries(
+    [params.planId],
+    rows,
+    context.member.id,
+    governance.planVoteProxies,
   )[params.planId]!;
 
   return {
-    vote: summary.myVote!,
+    revokedMemberId: targetMemberId,
     summary,
   };
 }

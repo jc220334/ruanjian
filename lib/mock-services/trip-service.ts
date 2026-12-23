@@ -62,5 +62,9 @@ export function getWorkspace(tripId: string): TripWorkspace {
     throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行", "tripId");
   }
 
-  return getMockStore().workspace;
+  const state = getMockStore();
+  return {
+    ...state.workspace,
+    governance: state.governance,
+  };
 }

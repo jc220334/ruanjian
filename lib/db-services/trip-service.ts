@@ -27,11 +27,13 @@ import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import { toMemberAgeBand } from "@/lib/member-age";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import { createTripSchema } from "@/lib/mock-services/trip-service";
+import { normalizeGovernance } from "@/lib/services/governance-service";
 import type {
   ConsensusCard,
   ConsensusConflict,
   MemberSignal,
   OrganizerInviteLink,
+  TripGovernanceState,
   TripLodging,
   TripTaskItem,
   TripWorkspaceV04,
@@ -49,6 +51,7 @@ export type StoredWorkspace = {
   tasks?: TripTaskItem[];
   settledTransferKeys?: string[];
   lodging?: TripLodging | null;
+  governance?: TripGovernanceState;
   [key: string]: unknown;
 };
 
@@ -501,6 +504,7 @@ export async function getDatabaseWorkspace(
     signals: stored.signals,
     consensus,
     lodging: stored.lodging ?? null,
+    governance: normalizeGovernance(stored.governance),
     nextPage: `/trips/${trip.id}/plans`,
     sharedState: {
       currentPlanId: trip.currentPlanId,

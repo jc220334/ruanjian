@@ -1,3 +1,4 @@
+import { canProxyPlanVote } from "@/lib/decision-policy";
 import { buildPlanVoteSummaries } from "@/lib/db-services/plan-service";
 import { DEMO_TRIP_PATH } from "@/lib/mock-data/five-person-trip";
 import { MockServiceError } from "@/lib/mock-services/errors";
@@ -27,6 +28,8 @@ export function getPlans(tripId: string, request?: Request): PlanList {
       memberId: vote.memberId,
       stance: vote.stance,
       comment: vote.comment,
+      actedByMemberId: vote.actedByMemberId,
+      isProxy: vote.isProxy,
       updatedAt: vote.updatedAt,
     })),
   );
@@ -51,6 +54,7 @@ export function voteOnMockPlan(params: {
   planId: string;
   stance: PlanVoteStance;
   comment?: string;
+  onBehalfOfMemberId?: string;
 }): { vote: PlanVoteItem; summary: PlanVoteSummary } {
   if (!isDemoTrip(params.tripId)) {
     throw new MockServiceError(
@@ -71,6 +75,30 @@ export function voteOnMockPlan(params: {
   if (!plan) {
     throw new MockServiceError(404, "PLAN_NOT_FOUND", "找不到该方案", "planId");
   }
+
+  const targetMemberId = params.onBehalfOfMemberId?.trim() || actor.id;
+  const isProxy = targetMemberId !== actor.id;
+  if (isProxy) {
+    if (!state.workspace.members.some((m) => m.id === targetMemberId)) {
+      throw new MockServiceError(404, "MEMBER_NOT_FOUND", "目标成员不在当前旅行中");
+    }
+    const proxyCheck = canProxyPlanVote({
+      plan,
+      actorMemberId: actor.id,
+      targetMemberId,
+      memberPreferences: state.governance.memberPreferences,
+    });
+    if (!proxyCheck.allowed) {
+      throw new MockServiceError(
+        403,
+        proxyCheck.sensitiveBlocked
+          ? "DELEGATION_BLOCKED_SENSITIVE"
+          : "FORBIDDEN",
+        proxyCheck.reason ?? "无权代该成员表态",
+      );
+    }
+  }
+
   const trimmedComment = params.comment?.trim() || null;
   if (params.stance === "reject" && !trimmedComment) {
     throw new MockServiceError(
@@ -83,12 +111,14 @@ export function voteOnMockPlan(params: {
 
   const nowIso = new Date().toISOString();
   const existingVotes = (state.planVotes[params.planId] ?? []).filter(
-    (v) => v.memberId !== actor.id,
+    (v) => v.memberId !== targetMemberId,
   );
   const vote: PlanVoteItem = {
-    memberId: actor.id,
+    memberId: targetMemberId,
     stance: params.stance,
     comment: trimmedComment,
+    actedByMemberId: actor.id,
+    isProxy,
     updatedAt: nowIso,
   };
   state.planVotes[params.planId] = [vote, ...existingVotes];
@@ -98,12 +128,65 @@ export function voteOnMockPlan(params: {
     memberId: v.memberId,
     stance: v.stance,
     comment: v.comment,
+    actedByMemberId: v.actedByMemberId,
+    isProxy: v.isProxy,
     updatedAt: v.updatedAt,
   }));
   const summary = buildPlanVoteSummaries([params.planId], rows, actor.id)[
     params.planId
   ]!;
   return { vote, summary };
+}
+
+export function revokeMockPlanVote(params: {
+  request: Request;
+  tripId: string;
+  planId: string;
+  targetMemberId?: string;
+}): { revokedMemberId: string; summary: PlanVoteSummary } {
+  if (!isDemoTrip(params.tripId)) {
+    throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行", "tripId");
+  }
+  const state = getMockStore();
+  const actorId = getRequestMemberId(params.request);
+  const actor = state.workspace.members.find((m) => m.id === actorId);
+  if (!actor) {
+    throw new MockServiceError(403, "FORBIDDEN", "当前成员不在旅行中");
+  }
+  const plan = state.plans.find((p) => p.id === params.planId);
+  if (!plan) {
+    throw new MockServiceError(404, "PLAN_NOT_FOUND", "找不到该方案", "planId");
+  }
+  const targetMemberId = params.targetMemberId?.trim() || actor.id;
+  const currentVotes = state.planVotes[params.planId] ?? [];
+  const existing = currentVotes.find((v) => v.memberId === targetMemberId);
+  if (
+    existing &&
+    targetMemberId !== actor.id &&
+    existing.actedByMemberId !== actor.id
+  ) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只能撤销本人或自己代投的表态",
+    );
+  }
+  state.planVotes[params.planId] = currentVotes.filter(
+    (v) => v.memberId !== targetMemberId,
+  );
+  const rows = state.planVotes[params.planId].map((v) => ({
+    planId: params.planId,
+    memberId: v.memberId,
+    stance: v.stance,
+    comment: v.comment,
+    actedByMemberId: v.actedByMemberId,
+    isProxy: v.isProxy,
+    updatedAt: v.updatedAt,
+  }));
+  const summary = buildPlanVoteSummaries([params.planId], rows, actor.id)[
+    params.planId
+  ]!;
+  return { revokedMemberId: targetMemberId, summary };
 }
 
 export function selectPlan(

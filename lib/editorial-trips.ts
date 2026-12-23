@@ -1,4 +1,5 @@
 import { recalculateDayTransits } from "@/lib/geo-utils";
+import { matchLocalPlacePhoto, splitScheduleTitle } from "@/lib/place-photos";
 import { ACCENT_PALETTES, resolveDestinationAccent } from "@/lib/theme-accents";
 import type {
   DaySchedule,
@@ -33,6 +34,8 @@ export const CITY_COVER_MAP: Record<string, string> = {
   南京: "/images/china/nanjing-qinhuai.jpg",
   洛阳: "/images/china/luoyang-longmen.jpg",
   秦皇岛: "/images/china/qinhuangdao-beidaihe.jpg",
+  北京: "/images/china/xian-city-wall.jpg",
+  古镇: "/images/china/suzhou-water-town.jpg",
 };
 
 function withTransits(days: DaySchedule[]): DaySchedule[] {
@@ -1620,6 +1623,22 @@ export function getCuratedTripById(id: string): TripPlan | null {
   return CURATED_TRIP_PLANS.find((item) => item.id === id) ?? null;
 }
 
+function fallbackDestinationCover(destinationName: string): string {
+  if (/古镇|水乡|古村/.test(destinationName)) {
+    return "/images/china/suzhou-water-town.jpg";
+  }
+  if (/古城|古都|历史|书院/.test(destinationName)) {
+    return "/images/china/xian-ancient-city.jpg";
+  }
+  if (/山|林|湿地|草原|峡谷|湖/.test(destinationName)) {
+    return "/images/china/guilin-li-river.jpg";
+  }
+  if (/海边|看海|海岛|海滨|沙滩/.test(destinationName)) {
+    return "/images/china/qingdao-xiaomaidao.jpg";
+  }
+  return "/images/china/hangzhou-west-lake.jpg";
+}
+
 /** 根据城市名推断核心坐标与封面。 */
 export function inferCityProfile(destinationName: string): {
   center: [number, number];
@@ -1634,7 +1653,7 @@ export function inferCityProfile(destinationName: string): {
     return {
       center: CITY_CENTER_COORDS[matchedCity],
       coverUrl:
-        CITY_COVER_MAP[matchedCity] ?? "/images/china/qingdao-zhanqiao.jpg",
+        CITY_COVER_MAP[matchedCity] ?? fallbackDestinationCover(destinationName),
       isCoastal:
         coastalCities.has(matchedCity) ||
         /海边|看海|海岛|海滨/.test(destinationName),
@@ -1642,7 +1661,7 @@ export function inferCityProfile(destinationName: string): {
   }
   return {
     center: CITY_CENTER_COORDS["青岛"],
-    coverUrl: "/images/china/qingdao-zhanqiao.jpg",
+    coverUrl: fallbackDestinationCover(destinationName),
     isCoastal: /海边|看海|海岛|海滨/.test(destinationName),
   };
 }
@@ -1752,8 +1771,10 @@ export function convertFinalPlanToEditorialTrip(
     return index >= 0 ? index : 0;
   };
 
+  const usedLocalUrls = new Set<string>();
   const sharedItems: ItineraryItem[] = finalPlan.sharedSegments.map(
     (seg, idx) => {
+      const { displayName, scheduleTag } = splitScheduleTitle(seg.title);
       const templateDay =
         baseTemplate?.days[
           Math.min(dayIndexFor(seg.startAt), baseTemplate.days.length - 1)
@@ -1762,11 +1783,17 @@ export function convertFinalPlanToEditorialTrip(
         templateDay?.items[
           idx % Math.max(1, templateDay.items.length)
         ];
+      const localPhoto = matchLocalPlacePhoto({
+        name: displayName,
+        location: seg.location,
+        city: rawDest,
+        usedUrls: usedLocalUrls,
+      });
       const lngOffset = (idx % 3) * 0.012 - 0.012;
       const latOffset = Math.floor(idx / 3) * 0.008 - 0.004;
       return {
         id: seg.id,
-        name: seg.title,
+        name: displayName,
         category: seg.title.includes("→") || seg.location.startsWith("G")
           ? "transit"
           : seg.title.includes("餐")
@@ -1775,11 +1802,12 @@ export function convertFinalPlanToEditorialTrip(
         coordinates: templateSpot
           ? templateSpot.coordinates
           : [profile.center[0] + lngOffset, profile.center[1] + latOffset],
-        coverUrl: templateSpot?.coverUrl ?? profile.coverUrl,
+        coverUrl: localPhoto?.url ?? templateSpot?.coverUrl ?? profile.coverUrl,
         startTime: formatTimeHHMM(seg.startAt),
         durationMin: diffMinutes(seg.startAt, seg.endAt),
         tags: [
           "共同主干",
+          ...(scheduleTag ? [scheduleTag] : []),
           seg.location || rawDest,
           ...(seg.participantIds.length ? [`${seg.participantIds.length}人同行`] : []),
         ],

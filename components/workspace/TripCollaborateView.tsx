@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import {
   PostcardHeroBanner,
+  PrivacyBudgetSlider,
   ProgressRingPill,
 } from "@/components/journal/TravelWidgets";
+import { QuickDecisionBoard } from "@/components/workspace/QuickDecisionBoard";
 import {
   IconCheck,
   IconShield,
@@ -179,6 +181,7 @@ export function TripCollaborateView({
   memberActionConfirm,
   onSetMemberActionConfirm,
   onExecuteMemberAction,
+  onReloadWorkspace,
   name,
   names,
 }: {
@@ -221,6 +224,7 @@ export function TripCollaborateView({
     } | null,
   ) => void;
   onExecuteMemberAction: () => Promise<void>;
+  onReloadWorkspace: () => Promise<void>;
   name: (id: string | null) => string;
   names: (ids: string[]) => string;
 }) {
@@ -400,6 +404,99 @@ export function TripCollaborateView({
         </section>
       )}
 
+      {/* 爽点交互：悄悄话隐私底线 */}
+      <section className="panel span-12 whisper-budget-card">
+        <div className="section-title">
+          <h2 className="inline-icon-heading">
+            <IconWallet size={18} />
+            悄悄话底线 · AI 替你挡枪
+          </h2>
+          <span className="composer-privacy-pill">
+            <IconShield size={12} />
+            具体金额绝不公开
+          </span>
+        </div>
+        <div className="whisper-budget-grid">
+          <form
+            className="whisper-budget-form"
+            onSubmit={(event) => void onUpdateOwnBudget(event)}
+          >
+            <PrivacyBudgetSlider
+              value={budgetDraft}
+              onChange={onBudgetDraftChange}
+              label="我的个人预算上限"
+              privacyBadge="仅自己与 AI 可见"
+              placeholder="留空不设限"
+            />
+            <div className="whisper-preset-row">
+              {["500", "800", "1200", "2000"].map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  disabled={busy}
+                  className={
+                    budgetDraft === val ? "template-chip is-active" : "template-chip"
+                  }
+                  onClick={() => onBudgetDraftChange(val)}
+                >
+                  ¥{val}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={busy}
+                className={
+                  budgetDraft === "" ? "template-chip is-active" : "template-chip"
+                }
+                onClick={() => onBudgetDraftChange("")}
+              >
+                不设限
+              </button>
+              <button
+                type="submit"
+                className="primary"
+                style={{ marginLeft: "auto" }}
+                disabled={busy}
+              >
+                {busy ? "正在保存…" : "保存底线"}
+              </button>
+            </div>
+          </form>
+
+          <div className="whisper-contrast-box" aria-label="预算隐私双视角对照">
+            <div className="whisper-view-tile is-private">
+              <small>🔒 仅你与 AI 可见</small>
+              <strong>
+                {budgetDraft.trim()
+                  ? `¥${budgetDraft.trim()}`
+                  : myBudgetCents === undefined
+                    ? "待设置"
+                    : myBudgetCents === null
+                      ? "不设上限"
+                      : money(myBudgetCents)}
+              </strong>
+              <span>系统据此悄悄排除超支方案</span>
+            </div>
+            <div className="whisper-view-tile is-public">
+              <small>👀 同伴看到的你</small>
+              <strong className="whisper-safe-badge">
+                {myBudgetCents === null && !budgetDraft.trim()
+                  ? "未设置上限"
+                  : "预算内 ✓"}
+              </strong>
+              <span>永远不显示具体数字，无需尴尬开口</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <QuickDecisionBoard
+        tripId={workspace.trip.id}
+        workspace={workspace}
+        member={member}
+        onChanged={onReloadWorkspace}
+      />
+
       <section className="panel span-5">
         <div className="section-title">
           <h2 className="inline-icon-heading">
@@ -572,7 +669,7 @@ export function TripCollaborateView({
         ))}
       </section>
 
-      <section className="panel span-7">
+      <section className="panel span-12">
         <h2>补充我的要求</h2>
         <p className="hint">
           可以把自己的返程时间限制、住宿偏好或想去的地方记在这里，系统会自动纳入方案计算。
@@ -611,39 +708,6 @@ export function TripCollaborateView({
               disabled={busy || !newConstraint.trim()}
             >
               {busy ? "正在保存…" : "添加我的要求"}
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <section className="panel span-5">
-        <h2 className="inline-icon-heading">
-          <IconWallet size={18} />
-          我的预算上限
-        </h2>
-        <p className="hint">
-          只有你自己能看到和修改具体金额，其他同伴只能看到是否在预算范围内。
-          {myBudgetCents === undefined
-            ? ""
-            : myBudgetCents === null
-              ? " 当前：未设置上限"
-              : ` 当前：${money(myBudgetCents)}`}
-        </p>
-        <form onSubmit={(event) => void onUpdateOwnBudget(event)}>
-          <label>
-            预算上限（元，留空表示不设上限）
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              value={budgetDraft}
-              disabled={busy}
-              onChange={(event) => onBudgetDraftChange(event.target.value)}
-            />
-          </label>
-          <div className="actions">
-            <button className="primary" disabled={busy}>
-              {busy ? "正在保存…" : "保存我的预算"}
             </button>
           </div>
         </form>

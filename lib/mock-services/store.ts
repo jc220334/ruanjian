@@ -6,12 +6,14 @@ import {
   demoPlans,
   demoWorkspace,
 } from "@/lib/mock-data/five-person-trip";
+import { createDemoGovernance } from "@/lib/services/governance-service";
 import type {
   CostItem,
   FinalTripPlan,
   MemberSummary,
   PlanSummary,
   PlanVoteItem,
+  TripGovernanceState,
   TripTaskItem,
   TripWorkspace,
 } from "@/types/trip";
@@ -26,6 +28,7 @@ export type MockTripState = {
   memberBudgets: Record<string, number | null>;
   tasks: TripTaskItem[];
   settledTransferKeys: string[];
+  governance: TripGovernanceState;
   materialApplication: {
     idempotencyKeys: string[];
     lastUpdatedAt: string | null;
@@ -60,6 +63,7 @@ function createInitialState(): MockTripState {
       updatedAt: new Date().toISOString(),
     })),
     settledTransferKeys: [],
+    governance: createDemoGovernance(),
     materialApplication: {
       idempotencyKeys: [],
       lastUpdatedAt: null,

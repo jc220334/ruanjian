@@ -23,11 +23,14 @@ import { assertInviteTokenActive } from "@/lib/invite-token";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import { consumeRecoveryAttemptQuotaPersistent } from "@/lib/security/rate-limit";
 import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
+import { normalizeGovernance } from "@/lib/services/governance-service";
 import type {
   ConsensusCard,
   MemberSession as MemberSessionView,
   MemberSignal,
   MyTripListItem,
+  ParticipationMode,
+  TripGovernanceState,
   TripStatus,
 } from "@/types/trip";
 
@@ -113,6 +116,8 @@ export async function createMemberSession(params: {
   shareToken: string;
   name: string;
   age?: number;
+  maxBudgetCents?: number;
+  participationMode?: ParticipationMode;
 }): Promise<{
   member: MemberSessionView;
   token: string;
@@ -123,6 +128,13 @@ export async function createMemberSession(params: {
     where: {
       id: params.tripId,
       shareToken: params.shareToken,
+    },
+    include: {
+      members: {
+        where: { role: "organizer" },
+        select: { id: true },
+        take: 1,
+      },
     },
   });
 
@@ -149,6 +161,7 @@ export async function createMemberSession(params: {
         name: params.name,
         role: "member",
         age: params.age ?? null,
+        maxBudget: params.maxBudgetCents ?? null,
         recoveryCodeHash: hashRecoveryCode(recoveryCode),
       },
     });
@@ -160,6 +173,41 @@ export async function createMemberSession(params: {
         expiresAt,
       },
     });
+
+    if (params.participationMode) {
+      let parsedWorkspace: Record<string, unknown> = {};
+      try {
+        parsedWorkspace = JSON.parse(trip.workspaceJson) as Record<
+          string,
+          unknown
+        >;
+      } catch {
+        parsedWorkspace = {};
+      }
+      const governance = normalizeGovernance(
+        parsedWorkspace.governance as Parameters<typeof normalizeGovernance>[0],
+      );
+      const organizerId = trip.members[0]?.id ?? null;
+      const mode: ParticipationMode =
+        params.participationMode === "delegated" && !organizerId
+          ? "follow_group"
+          : params.participationMode;
+      governance.memberPreferences[member.id] = {
+        memberId: member.id,
+        participationMode: mode,
+        proxyMemberId: mode === "delegated" ? organizerId : null,
+        updatedAt: new Date().toISOString(),
+      };
+      await tx.trip.update({
+        where: { id: trip.id },
+        data: {
+          workspaceJson: JSON.stringify({
+            ...parsedWorkspace,
+            governance,
+          }),
+        },
+      });
+    }
 
     return member;
   });
@@ -482,6 +530,8 @@ export async function removeOrLeaveDatabaseMember(params: {
         idempotencyKeys: string[];
         lastUpdatedAt: string | null;
       };
+      governance?: TripGovernanceState;
+      [key: string]: unknown;
     } = {};
     try {
       stored = JSON.parse(trip.workspaceJson);
@@ -517,6 +567,42 @@ export async function removeOrLeaveDatabaseMember(params: {
       unknowns: nextUnknowns,
     });
 
+    let nextGovernance = stored.governance;
+    if (nextGovernance) {
+      const cleaned = normalizeGovernance(nextGovernance);
+      const nowIso = new Date().toISOString();
+      delete cleaned.memberPreferences[target.id];
+      for (const [memberId, pref] of Object.entries(cleaned.memberPreferences)) {
+        if (pref.proxyMemberId === target.id) {
+          cleaned.memberPreferences[memberId] = {
+            ...pref,
+            participationMode: "follow_group",
+            proxyMemberId: null,
+            updatedAt: nowIso,
+          };
+        }
+      }
+      cleaned.quickDecisions = cleaned.quickDecisions.map((decision) => ({
+        ...decision,
+        targetMemberIds: decision.targetMemberIds.filter((id) => id !== target.id),
+        responses: decision.responses.filter((r) => r.memberId !== target.id),
+      }));
+      if (cleaned.planVoteProxies) {
+        const nextProxies: typeof cleaned.planVoteProxies = {};
+        for (const [planId, proxyMap] of Object.entries(cleaned.planVoteProxies)) {
+          const filteredMap: typeof proxyMap = {};
+          for (const [memberId, meta] of Object.entries(proxyMap)) {
+            if (memberId !== target.id && meta.actedByMemberId !== target.id) {
+              filteredMap[memberId] = meta;
+            }
+          }
+          nextProxies[planId] = filteredMap;
+        }
+        cleaned.planVoteProxies = nextProxies;
+      }
+      nextGovernance = cleaned;
+    }
+
     await tx.trip.update({
       where: { id: params.tripId },
       data: {
@@ -524,6 +610,7 @@ export async function removeOrLeaveDatabaseMember(params: {
           ...stored,
           signals: nextSignals,
           consensus,
+          ...(nextGovernance ? { governance: nextGovernance } : {}),
         }),
       },
     });

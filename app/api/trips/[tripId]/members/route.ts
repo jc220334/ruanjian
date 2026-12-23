@@ -11,11 +11,14 @@ import {
   findExistingTripSession,
 } from "@/lib/db-services/member-service";
 import { handleRouteError } from "@/lib/route-error";
+import { participationModes } from "@/types/trip";
 
 const joinTripSchema = z.object({
   shareToken: z.string().trim().min(1),
   name: z.string().trim().min(1).max(20),
   age: z.number().int().min(6).max(100).optional(),
+  maxBudgetCents: z.number().int().nonnegative().optional(),
+  participationMode: z.enum(participationModes).optional(),
 });
 
 export async function POST(
@@ -52,6 +55,8 @@ export async function POST(
       shareToken: parsed.data.shareToken,
       name: parsed.data.name,
       age: parsed.data.age,
+      maxBudgetCents: parsed.data.maxBudgetCents,
+      participationMode: parsed.data.participationMode,
     });
     const response = apiSuccess(
       {

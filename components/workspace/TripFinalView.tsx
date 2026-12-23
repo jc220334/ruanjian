@@ -295,6 +295,9 @@ export function TripFinalView({
             destinationName={destName}
             personal={mine}
             viewerMemberId={member.memberId}
+            lodging={workspace?.lodging ?? null}
+            onTogglePersonal={onToggleMine}
+            totalBranchCount={final.branches.length}
           />
         </section>
 

@@ -11,6 +11,10 @@ import {
   resolveScenicCityStamp,
 } from "@/components/journal/TravelWidgets";
 import { inferCityProfile } from "@/lib/editorial-trips";
+import {
+  canProxyPlanVote,
+  evaluatePlanSilenceSummary,
+} from "@/lib/decision-policy";
 import { resolveConcreteDestination } from "@/lib/destination-intent";
 import { dateTime, money } from "@/lib/web-client";
 import type {
@@ -97,6 +101,38 @@ const CITY_PLAN_PHOTOS: Array<{ match: RegExp; photos: [string, string, string] 
       "/images/china/hangzhou-west-lake.jpg",
     ],
   },
+  {
+    match: /古镇|水乡/,
+    photos: [
+      "/images/china/suzhou-water-town.jpg",
+      "/images/china/suzhou-garden.jpg",
+      "/images/china/hangzhou-longjing-tea.jpg",
+    ],
+  },
+  {
+    match: /秦皇岛|北戴河/,
+    photos: [
+      "/images/china/qinhuangdao-beidaihe.jpg",
+      "/images/china/qingdao-xiaomaidao.jpg",
+      "/images/china/qingdao-xiaoyushan.jpg",
+    ],
+  },
+  {
+    match: /南京/,
+    photos: [
+      "/images/china/nanjing-qinhuai.jpg",
+      "/images/china/suzhou-garden.jpg",
+      "/images/china/hangzhou-west-lake.jpg",
+    ],
+  },
+  {
+    match: /重庆/,
+    photos: [
+      "/images/china/chongqing-hongyadong.jpg",
+      "/images/china/guilin-li-river.jpg",
+      "/images/china/xian-ancient-city.jpg",
+    ],
+  },
 ];
 
 function resolvePlanCoverUrl(
@@ -125,6 +161,10 @@ export function TripPlansView({
   onCancelReject,
   onRejectReasonChange,
   onVotePlan,
+  onRevokeVotePlan,
+  onProxyVotePlan,
+  onSetRecommendedPlan,
+  viewerMemberId,
   selected,
   finalPreview,
   previewDirty,
@@ -151,6 +191,14 @@ export function TripPlansView({
   onCancelReject: () => void;
   onRejectReasonChange: (v: string) => void;
   onVotePlan: (planId: string, stance: PlanVoteStance, comment?: string) => Promise<void>;
+  onRevokeVotePlan: (planId: string, targetMemberId?: string) => Promise<void>;
+  onProxyVotePlan: (
+    planId: string,
+    targetMemberId: string,
+    stance: PlanVoteStance,
+  ) => Promise<void>;
+  onSetRecommendedPlan: (planId: string) => Promise<void>;
+  viewerMemberId: string;
   selected: { id: string; version: number } | null;
   finalPreview: FinalPreviewData | null;
   previewDirty: boolean;
@@ -199,6 +247,21 @@ export function TripPlansView({
     "青岛";
   const receiptOriginCode = resolveOriginCode(workspace.trip.origin);
   const receiptDestStamp = resolveScenicCityStamp(receiptDestination);
+  const memberPreferences = workspace.governance?.memberPreferences ?? {};
+  const explicitRecommendedId = workspace.governance?.recommendedPlanId ?? null;
+  const recommendedPlan =
+    plans?.plans.find((p) => p.id === explicitRecommendedId) ??
+    plans?.plans.find((p) => p.recommendationRank === 1) ??
+    plans?.plans[0] ??
+    null;
+  const delegatorsToMe = workspace.members.filter((m) => {
+    if (m.id === viewerMemberId) return false;
+    const pref = memberPreferences[m.id];
+    return (
+      pref?.participationMode === "delegated" &&
+      pref.proxyMemberId === viewerMemberId
+    );
+  });
 
   return (
     <>
@@ -228,6 +291,104 @@ export function TripPlansView({
                   ))}
                 </section>
               )}
+
+              {recommendedPlan && (() => {
+                const recVoteSummary = plans.votesByPlanId?.[recommendedPlan.id];
+                const recMyStance = recVoteSummary?.myVote?.stance;
+                const recSilence = evaluatePlanSilenceSummary({
+                  plan: recommendedPlan,
+                  voteSummary: recVoteSummary,
+                  members: workspace.members,
+                  memberPreferences,
+                });
+                const isExplicitRec = explicitRecommendedId === recommendedPlan.id;
+                return (
+                  <section className="panel recommended-quick-bar">
+                    <div className="recommended-quick-head">
+                      <div>
+                        <span className="recommended-kicker">
+                          {isExplicitRec ? "★ 发起人主推方案" : "★ 系统首推方案"} · 3 秒快决
+                        </span>
+                        <h3>
+                          {recommendedPlan.title}（{money(recommendedPlan.estimatedTotalCostCents)} ·{" "}
+                          {PLAN_TIER_LABELS[recommendedPlan.type] ?? recommendedPlan.type}）
+                        </h3>
+                        <p className="hint" style={{ padding: 0, margin: "0.2rem 0 0" }}>
+                          {recommendedPlan.summary}
+                        </p>
+                      </div>
+                      <div className="recommended-quick-actions">
+                        <button
+                          type="button"
+                          className={
+                            recMyStance === "acceptable" || recMyStance === "love"
+                              ? "primary"
+                              : "vote-btn active"
+                          }
+                          disabled={busy}
+                          onClick={() =>
+                            void onVotePlan(recommendedPlan.id, "acceptable")
+                          }
+                        >
+                          ✓ 一键采纳主推
+                        </button>
+                        <button
+                          type="button"
+                          className={
+                            recMyStance === "reject"
+                              ? "vote-btn is-veto-active"
+                              : "vote-btn"
+                          }
+                          disabled={busy}
+                          onClick={() =>
+                            onStartReject(
+                              recommendedPlan.id,
+                              recVoteSummary?.myVote?.stance === "reject"
+                                ? (recVoteSummary.myVote.comment ?? "")
+                                : "",
+                            )
+                          }
+                        >
+                          ✕ 否决
+                        </button>
+                        {recMyStance && (
+                          <button
+                            type="button"
+                            className="ghost-btn"
+                            disabled={busy}
+                            onClick={() =>
+                              void onRevokeVotePlan(recommendedPlan.id)
+                            }
+                          >
+                            ↩ 撤销（反悔）
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="recommended-silence-strip">
+                      <span>
+                        已表态 {recSilence.votedCount}/{workspace.members.length} 人
+                        {recSilence.proxyCount > 0 ? `（含代理 ${recSilence.proxyCount} 人）` : ""}
+                      </span>
+                      {recSilence.awaitingSensitiveConsentMemberIds.length > 0 ? (
+                        <span className="silence-pill is-sensitive">
+                          🛡️ {names(recSilence.awaitingSensitiveConsentMemberIds)}{" "}
+                          未表态且涉及预算/冲突：沉默 ≠ 同意，须本人确认
+                        </span>
+                      ) : recSilence.silentFollowMemberIds.length > 0 ? (
+                        <span className="silence-pill is-casual">
+                          🕊️ {names(recSilence.silentFollowMemberIds)}{" "}
+                          沉默且无预算风险，默认视为「你们定」
+                        </span>
+                      ) : (
+                        <span className="silence-pill is-casual">
+                          ✓ 全员已表达态度，可直接定稿预览
+                        </span>
+                      )}
+                    </div>
+                  </section>
+                );
+              })()}
 
               <div className="plans-grid">
                 {plans.plans.map((p, index) => {
@@ -274,7 +435,21 @@ export function TripPlansView({
                       <div className="plan-card-head">
                         <div className="plan-card-title-row">
                           <div>
-                            <p className="plan-card-kicker">{p.destination}</p>
+                            <div className="plan-card-kicker-row">
+                              <p className="plan-card-kicker">{p.destination}</p>
+                              {explicitRecommendedId === p.id ? (
+                                <span className="recommended-chip">★ 发起人主推</span>
+                              ) : organizer ? (
+                                <button
+                                  type="button"
+                                  className="set-recommended-btn"
+                                  disabled={busy}
+                                  onClick={() => void onSetRecommendedPlan(p.id)}
+                                >
+                                  设为主推
+                                </button>
+                              ) : null}
+                            </div>
                             <h2>{p.title}</h2>
                           </div>
                           <p className="price">
@@ -325,10 +500,29 @@ export function TripPlansView({
                               (c.estimatedCostCents / maxMemberCost) * 100,
                             ),
                           );
+                          const isMe = c.memberId === viewerMemberId;
+                          const budgetBadge =
+                            c.budgetStatus === "over"
+                              ? "超底线"
+                              : c.budgetStatus === "at_risk"
+                                ? "略紧"
+                                : c.budgetStatus === "within"
+                                  ? "预算内"
+                                  : "";
                           return (
-                            <div className="cost-bar-row" key={c.memberId}>
+                            <div
+                              className={isMe ? "cost-bar-row is-me-budget" : "cost-bar-row"}
+                              key={c.memberId}
+                            >
                               <div className="cost-bar-meta">
-                                <span>{name(c.memberId)}</span>
+                                <span>
+                                  {name(c.memberId)}
+                                  {isMe && budgetBadge
+                                    ? ` · 🔒 你的底线护航：${budgetBadge}`
+                                    : budgetBadge
+                                      ? ` · ${budgetBadge}`
+                                      : ""}
+                                </span>
                                 <strong>{money(c.estimatedCostCents)}</strong>
                               </div>
                               <div className="cost-bar-track">
@@ -359,6 +553,21 @@ export function TripPlansView({
                             const rejectVotes = (
                               voteSummary?.votes ?? []
                             ).filter((v) => v.stance === "reject");
+                            const silenceInfo = evaluatePlanSilenceSummary({
+                              plan: p,
+                              voteSummary,
+                              members: workspace.members,
+                              memberPreferences,
+                            });
+                            const silentDelegators = delegatorsToMe.filter((m) =>
+                              silenceInfo.silentMemberIds.includes(m.id),
+                            );
+                            const myProxiedVotes = (
+                              voteSummary?.votes ?? []
+                            ).filter(
+                              (v) =>
+                                v.isProxy && v.actedByMemberId === viewerMemberId,
+                            );
                             return (
                               <div className="vote-panel">
                                 <div className="section-title">
@@ -407,6 +616,72 @@ export function TripPlansView({
                                     </button>
                                   ))}
                                 </div>
+                                {(myStance ||
+                                  silentDelegators.length > 0 ||
+                                  myProxiedVotes.length > 0) && (
+                                  <div className="vote-utility-row">
+                                    {myStance && (
+                                      <button
+                                        type="button"
+                                        className="ghost-btn"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void onRevokeVotePlan(p.id)
+                                        }
+                                      >
+                                        ↩ 撤销我的表态（反悔）
+                                      </button>
+                                    )}
+                                    {silentDelegators.map((m) => {
+                                      const check = canProxyPlanVote({
+                                        plan: p,
+                                        actorMemberId: viewerMemberId,
+                                        targetMemberId: m.id,
+                                        memberPreferences,
+                                      });
+                                      if (check.allowed) {
+                                        return (
+                                          <button
+                                            key={`proxy-vote-${m.id}`}
+                                            type="button"
+                                            className="proxy-action-btn"
+                                            disabled={busy}
+                                            onClick={() =>
+                                              void onProxyVotePlan(
+                                                p.id,
+                                                m.id,
+                                                "acceptable",
+                                              )
+                                            }
+                                          >
+                                            🤝 代 {m.name} 采纳
+                                          </button>
+                                        );
+                                      }
+                                      return (
+                                        <span
+                                          key={`proxy-lock-${m.id}`}
+                                          className="proxy-locked-hint"
+                                        >
+                                          🔒 涉及钱/底线，不可代 {m.name} 表态
+                                        </span>
+                                      );
+                                    })}
+                                    {myProxiedVotes.map((v) => (
+                                      <button
+                                        key={`revoke-proxy-${v.memberId}`}
+                                        type="button"
+                                        className="ghost-btn"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void onRevokeVotePlan(p.id, v.memberId)
+                                        }
+                                      >
+                                        撤销代 {name(v.memberId)} 表态
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
                                 {rejectPlanId === p.id && (
                                   <form
                                     style={{ marginTop: "0.65rem" }}
@@ -467,10 +742,28 @@ export function TripPlansView({
                                         >
                                           {name(v.memberId)}：
                                           {VOTE_STANCE_LABELS[v.stance]}
+                                          {v.isProxy && v.actedByMemberId
+                                            ? `（由${name(v.actedByMemberId)}代理）`
+                                            : ""}
                                         </span>
                                       ))}
                                     </div>
                                   )}
+                                {(silenceInfo.awaitingSensitiveConsentMemberIds
+                                  .length > 0 ||
+                                  silenceInfo.silentFollowMemberIds.length >
+                                    0) && (
+                                  <p
+                                    className="hint"
+                                    style={{ padding: 0, margin: 0 }}
+                                  >
+                                    {silenceInfo
+                                      .awaitingSensitiveConsentMemberIds.length >
+                                    0
+                                      ? `🛡️ ${names(silenceInfo.awaitingSensitiveConsentMemberIds)} 未表态且涉及预算/冲突（沉默 ≠ 同意）`
+                                      : `🕊️ ${names(silenceInfo.silentFollowMemberIds)} 沉默且无预算风险（默认「你们定」）`}
+                                  </p>
+                                )}
                                 {rejectVotes.map((v) => (
                                   <p
                                     className="hint"

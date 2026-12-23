@@ -1,9 +1,15 @@
 import { z } from "zod";
 
 import { apiError, apiSuccess } from "@/lib/api-response";
-import { voteOnDatabasePlan } from "@/lib/db-services/plan-service";
+import {
+  revokeDatabasePlanVote,
+  voteOnDatabasePlan,
+} from "@/lib/db-services/plan-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
-import { voteOnMockPlan } from "@/lib/mock-services/plan-service";
+import {
+  revokeMockPlanVote,
+  voteOnMockPlan,
+} from "@/lib/mock-services/plan-service";
 import { handleRouteError } from "@/lib/route-error";
 import { planVoteStances } from "@/types/trip";
 
@@ -11,6 +17,7 @@ const voteSchema = z
   .object({
     stance: z.enum(planVoteStances),
     comment: z.string().trim().max(200).optional(),
+    onBehalfOfMemberId: z.string().trim().min(1).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.stance === "reject" && !val.comment?.trim()) {
@@ -54,6 +61,7 @@ export async function POST(
             planId,
             stance: parsed.data.stance,
             comment: parsed.data.comment,
+            onBehalfOfMemberId: parsed.data.onBehalfOfMemberId,
           })
         : voteOnMockPlan({
             request,
@@ -61,6 +69,35 @@ export async function POST(
             planId,
             stance: parsed.data.stance,
             comment: parsed.data.comment,
+            onBehalfOfMemberId: parsed.data.onBehalfOfMemberId,
+          }),
+    );
+  } catch (error) {
+    return handleRouteError(error);
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ tripId: string; planId: string }> },
+) {
+  try {
+    const { tripId, planId } = await context.params;
+    const url = new URL(request.url);
+    const targetMemberId = url.searchParams.get("memberId")?.trim() || undefined;
+    return apiSuccess(
+      isDatabaseMode()
+        ? await revokeDatabasePlanVote({
+            request,
+            tripId,
+            planId,
+            targetMemberId,
+          })
+        : revokeMockPlanVote({
+            request,
+            tripId,
+            planId,
+            targetMemberId,
           }),
     );
   } catch (error) {

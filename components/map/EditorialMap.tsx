@@ -454,6 +454,7 @@ function EditorialMapInner({
   ]);
 
   const didInitialFitRef = useRef(false);
+  const [centerLng, centerLat] = center;
 
   // 非百度 SVG 底图模式下：容器尺寸就绪或切换 Day 时，按当天点位自动缩放居中
   useEffect(() => {
@@ -465,7 +466,7 @@ function EditorialMapInner({
           )
         : allGcjCoords.length > 0
           ? allGcjCoords
-          : [toGcj02Coords(center, centerCoordSystem)];
+          : [toGcj02Coords([centerLng, centerLat], centerCoordSystem)];
     const fitted = computeFitBounds(
       pts,
       size.width,
@@ -484,8 +485,8 @@ function EditorialMapInner({
     isBaiduMode,
     activeDayIndex,
     activeDayCoordsKey,
-    center[0],
-    center[1],
+    centerLng,
+    centerLat,
     size.width,
     size.height,
   ]);

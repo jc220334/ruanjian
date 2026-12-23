@@ -304,6 +304,76 @@ export type TripLodging = {
   updatedByMemberId: string;
 };
 
+export const participationModes = [
+  "active",
+  "follow_group",
+  "delegated",
+] as const;
+
+export type ParticipationMode = (typeof participationModes)[number];
+
+export const decisionDomains = ["casual", "sensitive"] as const;
+
+export type DecisionDomain = (typeof decisionDomains)[number];
+
+export const decisionCategories = [
+  "dining",
+  "seating",
+  "spot_order",
+  "money",
+  "privacy",
+] as const;
+
+export type DecisionCategory = (typeof decisionCategories)[number];
+
+export const decisionResponseStances = ["adopt", "veto"] as const;
+
+export type DecisionResponseStance = (typeof decisionResponseStances)[number];
+
+export type MemberGovernancePreference = {
+  memberId: string;
+  participationMode: ParticipationMode;
+  proxyMemberId: string | null;
+  updatedAt: string;
+};
+
+export type QuickDecisionResponse = {
+  memberId: string;
+  stance: DecisionResponseStance;
+  reason: string | null;
+  actedByMemberId: string;
+  isProxy: boolean;
+  updatedAt: string;
+};
+
+export type QuickDecisionItem = {
+  id: string;
+  title: string;
+  proposal: string;
+  category: DecisionCategory;
+  domain: DecisionDomain;
+  estimatedDeltaCents?: number | null;
+  involvesPrivacy?: boolean;
+  createdByMemberId: string;
+  targetMemberIds: string[];
+  status: "open" | "adopted" | "canceled";
+  responses: QuickDecisionResponse[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PlanVoteProxyMeta = {
+  actedByMemberId: string;
+  updatedAt: string;
+};
+
+export type TripGovernanceState = {
+  recommendedPlanId: string | null;
+  memberPreferences: Record<string, MemberGovernancePreference>;
+  quickDecisions: QuickDecisionItem[];
+  planVoteProxies?: Record<string, Record<string, PlanVoteProxyMeta>>;
+};
+
 export type TripWorkspace = {
   trip: {
     id: string;
@@ -320,6 +390,7 @@ export type TripWorkspace = {
   signals: MemberSignal[];
   consensus: ConsensusCard;
   lodging?: TripLodging | null;
+  governance?: TripGovernanceState;
   nextPage: string;
 };
 
@@ -655,6 +726,8 @@ export type PlanVoteItem = {
   memberId: string;
   stance: PlanVoteStance;
   comment: string | null;
+  actedByMemberId?: string;
+  isProxy?: boolean;
   updatedAt: string;
 };
 

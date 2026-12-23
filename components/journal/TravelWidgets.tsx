@@ -1,7 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { useId, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   IconCloudSun,
   IconCompass,
@@ -12,8 +18,15 @@ import {
   IconTrain,
   IconUsers,
 } from "@/components/ui-icons";
+import {
+  classifyPlaceVisual,
+  matchLocalPlacePhoto,
+  splitScheduleTitle,
+  type PlaceVisualKind,
+} from "@/lib/place-photos";
+import type { PlacePhotoResult } from "@/lib/services/place-photo-service";
 import { dateTime, money } from "@/lib/web-client";
-import type { TravelBranch, TravelSegment } from "@/types/trip";
+import type { TravelBranch, TravelSegment, TripLodging } from "@/types/trip";
 
 export interface DonutSegment {
   label: string;
@@ -529,6 +542,161 @@ function groupDayKey(iso: string): string {
   }
 }
 
+const clientPhotoCache = new Map<string, PlacePhotoResult | null>();
+
+function PlaceSealIcon({ kind }: { kind: PlaceVisualKind }) {
+  switch (kind) {
+    case "coastal":
+      return (
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+          <path d="M2 17c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />
+          <circle cx="12" cy="6.5" r="2.2" />
+        </svg>
+      );
+    case "heritage":
+      return (
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 10h16" />
+          <path d="M6 10l6-5 6 5" />
+          <path d="M7 10v8M12 10v8M17 10v8" />
+          <path d="M4 18h16" />
+        </svg>
+      );
+    case "museum":
+      return (
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 10l9-5 9 5H3z" />
+          <path d="M6 10v7M10 10v7M14 10v7M18 10v7" />
+          <path d="M4 17h16M3 20h18" />
+        </svg>
+      );
+    case "park":
+      return (
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 20v-6" />
+          <path d="M12 4l5 6h-3l4 5H6l4-5H7l5-6z" />
+        </svg>
+      );
+    case "dining":
+      return (
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 12h16a7 7 0 0 1-14 0z" />
+          <path d="M9 8V5M13 8V4M17 8V6" />
+        </svg>
+      );
+    case "lodging":
+      return (
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 17v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5" />
+          <path d="M3 14h18M7 10V7h4v3" />
+        </svg>
+      );
+    case "transit":
+      return <IconTrain size={22} />;
+    case "district":
+    default:
+      return <IconMapPin size={22} />;
+  }
+}
+
+function JournalSpotAvatar({
+  displayName,
+  detail,
+  destinationName,
+  localPhotoUrl,
+  localPhotoTitle,
+  spotNumber,
+}: {
+  displayName: string;
+  detail: string;
+  destinationName: string;
+  localPhotoUrl: string | null;
+  localPhotoTitle: string | null;
+  spotNumber: number;
+}) {
+  const visual = classifyPlaceVisual(displayName, detail);
+  const cacheKey = `${destinationName.trim()}::${displayName.trim()}`;
+  const [remotePhoto, setRemotePhoto] = useState<PlacePhotoResult | null>(() => {
+    if (localPhotoUrl) return null;
+    const hit = clientPhotoCache.get(cacheKey);
+    return hit && hit.source !== "local_curated" ? hit : null;
+  });
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    if (localPhotoUrl || !displayName.trim()) return;
+    if (clientPhotoCache.has(cacheKey)) {
+      const cached = clientPhotoCache.get(cacheKey) ?? null;
+      if (cached && cached.source !== "local_curated") {
+        const id = requestAnimationFrame(() => setRemotePhoto(cached));
+        return () => cancelAnimationFrame(id);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const params = new URLSearchParams({
+      name: displayName,
+      ...(destinationName ? { city: destinationName } : {}),
+      ...(detail ? { location: detail } : {}),
+    });
+    fetch(`/api/places/photo?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { data?: PlacePhotoResult } | null) => {
+        if (cancelled) return;
+        const result = payload?.data ?? null;
+        clientPhotoCache.set(cacheKey, result);
+        if (result && result.status === "found" && result.url && result.source !== "local_curated") {
+          setRemotePhoto(result);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          clientPhotoCache.set(cacheKey, null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, destinationName, detail, displayName, localPhotoUrl]);
+
+  const activeUrl = !imgFailed
+    ? localPhotoUrl || (remotePhoto?.status === "found" ? remotePhoto.url : null)
+    : null;
+  const activeSourceLabel = localPhotoUrl
+    ? localPhotoTitle ?? "本地精选实景"
+    : remotePhoto?.sourceLabel ?? visual.label;
+  const isRemote = !localPhotoUrl && Boolean(activeUrl);
+
+  return (
+    <div
+      className={`journal-spot-avatar ${activeUrl ? "has-photo" : `journal-spot-seal tone-${visual.kind}`}`}
+      title={activeUrl ? `${displayName} · ${activeSourceLabel}` : `${displayName} · ${visual.label}`}
+    >
+      {activeUrl ? (
+        <Image
+          src={activeUrl}
+          alt={displayName}
+          fill
+          sizes="72px"
+          unoptimized={isRemote}
+          referrerPolicy={isRemote ? "no-referrer" : undefined}
+          className="object-cover"
+          onError={() => setImgFailed(true)}
+        />
+      ) : (
+        <div className="journal-spot-seal-inner">
+          <PlaceSealIcon kind={visual.kind} />
+          <span>{visual.shortLabel}</span>
+        </div>
+      )}
+      <span className="journal-spot-seq tabular-nums">{spotNumber}</span>
+    </div>
+  );
+}
+
 export function JournalBranchTimeline({
   sharedSegments,
   branches,
@@ -536,6 +704,9 @@ export function JournalBranchTimeline({
   destinationName,
   personal,
   viewerMemberId,
+  lodging,
+  onTogglePersonal,
+  totalBranchCount,
 }: {
   sharedSegments: TravelSegment[];
   branches: TravelBranch[];
@@ -543,8 +714,11 @@ export function JournalBranchTimeline({
   destinationName: string;
   personal: boolean;
   viewerMemberId?: string;
+  lodging?: TripLodging | null;
+  onTogglePersonal?: () => void;
+  totalBranchCount?: number;
 }) {
-  const coverUrl = resolveScenicCityStamp(destinationName).file;
+  const effectiveBranchCount = totalBranchCount ?? branches.length;
   const entries: TimelineEntry[] = [
     ...sharedSegments
       .filter(
@@ -577,117 +751,231 @@ export function JournalBranchTimeline({
   }
 
   let spotCounter = 0;
+  const usedLocalUrls = new Set<string>();
+
+  function renderEntryCard(item: TimelineEntry, isMergePoint: boolean) {
+    const ticket = isTicketEntry(item);
+    const { displayName, scheduleTag } = splitScheduleTitle(item.title);
+    const trainCode = extractTrainCode(`${item.title} ${item.detail}`);
+    const participantText = item.participantIds.map(memberName).join("、");
+
+    if (ticket) {
+      return (
+        <article
+          key={item.id}
+          className={`ticket-stub-card ${item.branch ? "is-branch" : ""}`}
+        >
+          <div className="ticket-stub-main">
+            <div className="ticket-stub-tags">
+              <span className="ticket-time tabular-nums">
+                {dateTime(item.startAt)} — {dateTime(item.endAt)}
+              </span>
+              <span
+                className={`ticket-role-pill ${item.branch ? "branch" : "shared"}`}
+              >
+                {item.branch ? (
+                  <>
+                    <IconGitBranch size={11} />
+                    个人分轨
+                  </>
+                ) : (
+                  <>
+                    <IconUsers size={11} />
+                    {isMergePoint ? "全员汇合" : "全员同行"}
+                  </>
+                )}
+              </span>
+            </div>
+            <h3>{displayName}</h3>
+            <p className="ticket-detail">
+              {item.detail} · {participantText}
+            </p>
+          </div>
+
+          <div className="ticket-stub-divider" aria-hidden="true" />
+
+          <div className="ticket-stub-right tabular-nums">
+            <IconTrain size={16} />
+            <strong>{trainCode ?? (item.branch ? "分轨班次" : "主干班次")}</strong>
+            <small>{item.branch ? "独立核对" : "统一行程"}</small>
+          </div>
+        </article>
+      );
+    }
+
+    spotCounter += 1;
+    const localMatch = matchLocalPlacePhoto({
+      name: displayName,
+      location: item.detail,
+      city: destinationName,
+      usedUrls: usedLocalUrls,
+    });
+    return (
+      <article
+        key={item.id}
+        className={`journal-spot-card ${item.branch ? "is-branch" : ""}`}
+      >
+        <JournalSpotAvatar
+          key={`${item.id}-${displayName}-${localMatch?.url ?? "remote"}`}
+          displayName={displayName}
+          detail={item.detail}
+          destinationName={destinationName}
+          localPhotoUrl={localMatch?.url ?? null}
+          localPhotoTitle={localMatch?.title ?? null}
+          spotNumber={spotCounter}
+        />
+        <div className="journal-spot-content">
+          <div className="journal-spot-meta">
+            <span className="ticket-time tabular-nums">
+              {dateTime(item.startAt)} — {dateTime(item.endAt)}
+            </span>
+            {scheduleTag && (
+              <span className="journal-schedule-tag">{scheduleTag}</span>
+            )}
+            {isMergePoint && (
+              <span className="merge-point-pill">
+                <IconUsers size={11} />
+                全员汇合
+              </span>
+            )}
+            <span className="journal-spot-loc">
+              <IconMapPin size={12} />
+              {item.detail}
+            </span>
+          </div>
+          <h3>{displayName}</h3>
+          <p>同行：{participantText}</p>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <div className="journal-timeline-root">
-      {dayGroups.map((group, groupIdx) => (
-        <div className="journal-day-group" key={group.dayLabel}>
-          <div className="journal-day-header">
-            <span className="journal-day-badge tabular-nums">
-              Day {groupIdx + 1} · {group.dayLabel}
-            </span>
-            <span className="journal-day-sub">
-              {groupIdx === 0 ? "共同集结与核心探索" : "自由漫游与分轨返程"}
-            </span>
+      {(onTogglePersonal || effectiveBranchCount > 0 || lodging) && (
+        <div className="timeline-lens-bar">
+          <div className="timeline-lens-info">
+            {effectiveBranchCount > 0 && (
+              <span className="lens-badge is-branch">
+                <IconGitBranch size={12} />
+                含 {effectiveBranchCount} 条个人分轨 · 求同存异再汇合
+              </span>
+            )}
+            {lodging && (
+              <span className="lens-badge is-lodging">
+                🏨 每日锚点：{lodging.name}
+              </span>
+            )}
           </div>
+          {onTogglePersonal && (
+            <button
+              type="button"
+              className="timeline-lens-toggle"
+              onClick={onTogglePersonal}
+            >
+              {personal ? "切回全员主干+分轨" : "只看与我相关"}
+            </button>
+          )}
+        </div>
+      )}
 
-          <div className="journal-spine">
-            {group.items.map((item) => {
-              const ticket = isTicketEntry(item);
-              const trainCode = extractTrainCode(`${item.title} ${item.detail}`);
-              const participantText = item.participantIds.map(memberName).join("、");
+      {dayGroups.map((group, groupIdx) => {
+        // 把连续的个人分轨聚合成可视化分叉泳道，并在后续全员节点标注“汇合”
+        const blocks: Array<
+          | { kind: "shared"; item: TimelineEntry; isMergePoint: boolean }
+          | { kind: "fork"; items: TimelineEntry[] }
+        > = [];
+        let sawForkInDay = false;
+        for (const item of group.items) {
+          if (item.branch) {
+            const last = blocks[blocks.length - 1];
+            if (last && last.kind === "fork") {
+              last.items.push(item);
+            } else {
+              blocks.push({ kind: "fork", items: [item] });
+            }
+            sawForkInDay = true;
+          } else {
+            blocks.push({
+              kind: "shared",
+              item,
+              isMergePoint: sawForkInDay,
+            });
+            sawForkInDay = false;
+          }
+        }
 
-              if (ticket) {
-                return (
-                  <div
-                    key={item.id}
-                    className={`journal-node ${item.branch ? "is-branch" : ""}`}
-                  >
-                    <span className="journal-node-dot" aria-hidden="true" />
-                    <article
-                      className={`ticket-stub-card ${item.branch ? "is-branch" : ""}`}
+        return (
+          <div className="journal-day-group" key={group.dayLabel}>
+            <div className="journal-day-header">
+              <span className="journal-day-badge tabular-nums">
+                Day {groupIdx + 1} · {group.dayLabel}
+              </span>
+              <span className="journal-day-sub">
+                {groupIdx === 0 ? "共同集结与核心探索" : "自由漫游与分轨返程"}
+              </span>
+            </div>
+
+            <div className="journal-spine">
+              {lodging && (
+                <div className="journal-node is-lodging-anchor">
+                  <span className="journal-node-dot" aria-hidden="true" />
+                  <div className="lodging-anchor-chip">
+                    <strong>🏨 从「{lodging.name}」出发</strong>
+                    <span>{lodging.address}</span>
+                  </div>
+                </div>
+              )}
+
+              {blocks.map((block, blockIdx) => {
+                if (block.kind === "fork") {
+                  return (
+                    <div
+                      key={`fork-${group.dayLabel}-${blockIdx}`}
+                      className="journal-node is-fork-group"
                     >
-                      <div className="ticket-stub-main">
-                        <div className="ticket-stub-tags">
-                          <span className="ticket-time tabular-nums">
-                            {dateTime(item.startAt)} — {dateTime(item.endAt)}
-                          </span>
-                          <span
-                            className={`ticket-role-pill ${item.branch ? "branch" : "shared"}`}
-                          >
-                            {item.branch ? (
-                              <>
-                                <IconGitBranch size={11} />
-                                个人分轨
-                              </>
-                            ) : (
-                              <>
-                                <IconUsers size={11} />
-                                全员同行
-                              </>
-                            )}
+                      <span className="journal-node-dot" aria-hidden="true" />
+                      <div className="journal-fork-band">
+                        <div className="journal-fork-label">
+                          <IconGitBranch size={13} />
+                          <span>
+                            并行分轨 · {block.items.length} 条独立安排（互不强绑）
                           </span>
                         </div>
-                        <h3>{item.title}</h3>
-                        <p className="ticket-detail">
-                          {item.detail} · {participantText}
-                        </p>
+                        <div className="journal-fork-lanes">
+                          {block.items.map((branchItem) =>
+                            renderEntryCard(branchItem, false),
+                          )}
+                        </div>
                       </div>
+                    </div>
+                  );
+                }
 
-                      <div className="ticket-stub-divider" aria-hidden="true" />
-
-                      <div className="ticket-stub-right tabular-nums">
-                        <IconTrain size={16} />
-                        <strong>{trainCode ?? (item.branch ? "分轨班次" : "主干班次")}</strong>
-                        <small>{item.branch ? "独立核对" : "统一行程"}</small>
-                      </div>
-                    </article>
+                return (
+                  <div
+                    key={block.item.id}
+                    className={`journal-node ${block.isMergePoint ? "is-merge-point" : ""}`}
+                  >
+                    <span className="journal-node-dot" aria-hidden="true" />
+                    {renderEntryCard(block.item, block.isMergePoint)}
                   </div>
                 );
-              }
+              })}
 
-              spotCounter += 1;
-              return (
-                <div
-                  key={item.id}
-                  className={`journal-node ${item.branch ? "is-branch" : ""}`}
-                >
+              {lodging && (
+                <div className="journal-node is-lodging-anchor">
                   <span className="journal-node-dot" aria-hidden="true" />
-                  <article
-                    className={`journal-spot-card ${item.branch ? "is-branch" : ""}`}
-                  >
-                    <div className="journal-spot-avatar">
-                      <Image
-                        src={coverUrl}
-                        alt={item.title}
-                        fill
-                        sizes="72px"
-                        className="object-cover"
-                      />
-                      <span className="journal-spot-seq tabular-nums">
-                        {spotCounter}
-                      </span>
-                    </div>
-                    <div className="journal-spot-content">
-                      <div className="journal-spot-meta">
-                        <span className="ticket-time tabular-nums">
-                          {dateTime(item.startAt)} — {dateTime(item.endAt)}
-                        </span>
-                        <span className="journal-spot-loc">
-                          <IconMapPin size={12} />
-                          {item.detail}
-                        </span>
-                      </div>
-                      <h3>{item.title}</h3>
-                      <p>同行：{participantText}</p>
-                    </div>
-                  </article>
+                  <div className="lodging-anchor-chip is-return">
+                    <strong>🏨 返回「{lodging.name}」休息</strong>
+                    <span>减少折返，早出晚归更轻松</span>
+                  </div>
                 </div>
-              );
-            })}
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
