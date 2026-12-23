@@ -238,11 +238,11 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
                   下雨不愁室内游
                 </button>
                 <Link
-                  href="/trips/demo-five-person/collaborate"
+                  href="/trip/demo-five-person"
                   className="home-quick-chip"
                 >
                   <IconUsers size={12} />
-                  <span>五人青岛示例</span>
+                  <span>五人青岛完整示例</span>
                 </Link>
               </div>
             </div>
