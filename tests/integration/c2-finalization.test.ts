@@ -12,6 +12,8 @@ import {
   publishChange,
   listNotifications,
 } from "@/lib/services/change-service";
+import { savePrivateProfile } from "@/lib/db-services/negotiation-service";
+import { profileSchema } from "@/lib/negotiation";
 
 const trips: string[] = [];
 const req = (token: string, body: unknown = {}) =>
@@ -77,6 +79,75 @@ afterEach(async () => {
   await prisma.trip.deleteMany({ where: { id: { in: trips.splice(0) } } });
 });
 describe("C2 finalization and explicit publication", () => {
+  it("supports a consented early departure without rewriting other members' segments", async () => {
+    const f = await fixture();
+    const shared = {
+      id: "early",
+      title: "共同活动",
+      location: "青岛",
+      startAt: "2026-12-19T09:00:00+08:00",
+      endAt: "2026-12-19T12:00:00+08:00",
+      participantIds: [f.trip.memberId, f.member.member.memberId],
+      status: "planned",
+    };
+    const later = {
+      ...shared,
+      id: "later",
+      startAt: "2026-12-19T14:00:00+08:00",
+      endAt: "2026-12-19T16:00:00+08:00",
+    };
+    const { data } = await (
+      await f.preview({ sharedSegments: [shared, later] })
+    ).json();
+    expect((await f.select(data.finalizationId)).status).toBe(200);
+    await savePrivateProfile(
+      req(f.member.token),
+      f.trip.tripId,
+      profileSchema.parse({ availableUntil: shared.endAt }),
+    );
+    const input = {
+      type: "member_delay" as const,
+      urgency: "hours_away" as const,
+      title: "提前结束参与",
+      description: "调整后续片段",
+      occurredAt: shared.startAt,
+      departingMemberId: f.member.member.memberId,
+      impactedSegmentIds: [later.id],
+    };
+    await expect(
+      createChange(req(f.trip.sessionToken), f.trip.tripId, input),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      createChange(req(f.member.token), f.trip.tripId, {
+        ...input,
+        impactedSegmentIds: [shared.id],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const change = await createChange(
+      req(f.member.token),
+      f.trip.tripId,
+      input,
+    );
+    const option = change.proposal.options[0];
+    await confirmChange(req(f.member.token), f.trip.tripId, change.id, {
+      optionId: option.id,
+      decision: "accept",
+    });
+    await confirmChange(req(f.trip.sessionToken), f.trip.tripId, change.id, {
+      optionId: option.id,
+      decision: "accept",
+    });
+    const result = await publishChange({
+      request: req(f.trip.sessionToken),
+      tripId: f.trip.tripId,
+      changeId: change.id,
+      input: { optionId: option.id, baseVersion: 1, userConfirmed: true },
+    });
+    expect(result.plan.sharedSegments[0]).toEqual(shared);
+    expect(result.plan.sharedSegments[1].participantIds).toEqual([
+      f.trip.memberId,
+    ]);
+  });
   it("does not replace settled plan costs when publishing another candidate estimate", async () => {
     const f = await fixture();
     const { data: first } = await (await f.preview()).json();

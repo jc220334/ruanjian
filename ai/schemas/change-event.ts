@@ -52,6 +52,7 @@ export type RideComparisonOptionType = z.infer<
 >;
 
 export const ChangeEventSchema = z.object({
+  departingMemberId: NonEmptyStringSchema.optional(),
   id: NonEmptyStringSchema,
   tripId: NonEmptyStringSchema,
   planId: NonEmptyStringSchema,
@@ -123,9 +124,7 @@ export const RideOptionComparisonSchema = z
         message: "两辆普通车方案必须分配两辆车及各自乘客分组",
       });
     }
-    const coveredPassengers = new Set(
-      opt.cars.flatMap((c) => c.passengerIds),
-    );
+    const coveredPassengers = new Set(opt.cars.flatMap((c) => c.passengerIds));
     if (
       (opt.optionType === "seven_seat" ||
         opt.optionType === "two_standard_cars") &&

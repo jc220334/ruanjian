@@ -547,6 +547,7 @@ export function MemberWorkspace({
               <>
                 <section className="panel">
                   <h2>我们的共识</h2>
+                  <Link className="button" href={`${root}/negotiation`}>私密协商与公平决策</Link>
                   <Link className="button" href={`${root}/map`}>
                     搜索地点与选择行程草稿
                   </Link>
@@ -785,6 +786,10 @@ export function MemberWorkspace({
                             const raw = sessionStorage.getItem(
                               `weekend:places:${tripId}`,
                             );
+                            const groupRaw = sessionStorage.getItem(`weekend:groups:${tripId}`);
+                            const groupDraft = groupRaw ? JSON.parse(groupRaw) as {version:number; sharedSegments:unknown[]; branches:unknown[]} : null;
+                            if (groupDraft && groupDraft.version !== version)
+                              throw new RequestError(409,"VERSION_CONFLICT","分组草稿基于旧版本，请重新准备分组。");
                             const r = await api<
                               Extract<FinalizePlanResult, { ok: true }> & {
                                 previewNotice: string;
@@ -794,7 +799,8 @@ export function MemberWorkspace({
                               method: "POST",
                               body: JSON.stringify({
                                 baseVersion: version,
-                                selectedPlaces: raw ? JSON.parse(raw) : [],
+                                selectedPlaces: !groupDraft && raw ? JSON.parse(raw) : [],
+                                ...(groupDraft ? {sharedSegments:groupDraft.sharedSegments,branches:groupDraft.branches} : {}),
                               }),
                             });
                             setFinalPreview(r);

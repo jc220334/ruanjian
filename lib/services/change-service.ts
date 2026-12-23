@@ -23,6 +23,7 @@ import type {
 } from "@/types/trip";
 
 export const createChangeSchema = z.object({
+  departingMemberId: z.string().min(1).optional(),
   type: z.enum([
     "weather_rain",
     "transport_delay",
@@ -281,6 +282,9 @@ function buildEvent(params: {
   }
 
   return ChangeEventSchema.parse({
+    ...(params.input.departingMemberId
+      ? { departingMemberId: params.input.departingMemberId }
+      : {}),
     id: `change-${crypto.randomUUID()}`,
     tripId: params.tripId,
     planId: params.planId,
@@ -300,6 +304,42 @@ function buildEvent(params: {
 }
 
 function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
+  if (event.departingMemberId) {
+    const id = event.departingMemberId;
+    const segments = basePlan.sharedSegments.filter((s) =>
+      event.impactedSegmentIds.includes(s.id),
+    );
+    const branches = basePlan.branches.filter((b) =>
+      event.impactedBranchIds.includes(b.id),
+    );
+    return [
+      {
+        id: "early-departure",
+        title: "保留其他成员安排，移除本人后续参与",
+        summary:
+          "只调整报告的后续片段。已预订项目、费用和当前进行中的活动需另行核对。",
+        impactedSegmentIds: segments.map((s) => s.id),
+        updatedSegments: segments.map((s) => ({
+          ...s,
+          participantIds: s.participantIds.filter((m) => m !== id).length
+            ? s.participantIds.filter((m) => m !== id)
+            : s.participantIds,
+          status:
+            s.participantIds.length === 1 ? ("canceled" as const) : s.status,
+        })),
+        updatedBranches: branches.map((b) => ({
+          ...b,
+          status: "canceled" as const,
+        })),
+        incrementalCostItems: [],
+        incrementalTasks: [],
+        rideComparisons: [],
+        notifyMemberIds: event.impactedMemberIds,
+        requiresUserConfirmation: true as const,
+        confidence: "estimated" as const,
+      },
+    ];
+  }
   // A personal delay must never fall back to changing the whole group's last segment.
   if (
     event.impactedSegmentIds.length === 0 &&
@@ -507,6 +547,29 @@ export async function createChange(
   }
   const input = parsedInput.data;
   const context = await getActiveMemberContext(request, tripId);
+  if (
+    input.departingMemberId &&
+    (input.departingMemberId !== context.member.id ||
+      input.type !== "member_delay")
+  )
+    throw new MockServiceError(403, "FORBIDDEN", "只能报告本人的提前离开");
+  if (input.departingMemberId) {
+    const profile = await prisma.privateTripProfile.findUnique({
+      where: { tripId_memberId: { tripId, memberId: context.member.id } },
+    });
+    const cutoff = profile
+      ? (JSON.parse(profile.dataJson).availableUntil as string | null)
+      : null;
+    if (
+      !cutoff ||
+      !(input.impactedSegmentIds?.length || input.impactedBranchIds?.length)
+    )
+      throw new MockServiceError(
+        400,
+        "INVALID_REQUEST",
+        "请先保存最晚参与时间并选择后续片段",
+      );
+  }
   const trip = await prisma.trip.findUnique({
     where: { id: tripId },
     include: { members: true },
@@ -538,6 +601,37 @@ export async function createChange(
   const basePlan = TripPlanSchema.parse(
     parseJson(version.snapshotJson, "当前方案"),
   );
+  if (input.departingMemberId) {
+    const profile = await prisma.privateTripProfile.findUniqueOrThrow({
+      where: { tripId_memberId: { tripId, memberId: context.member.id } },
+    });
+    const cutoff = Date.parse(JSON.parse(profile.dataJson).availableUntil);
+    const segments = basePlan.sharedSegments.filter((s) =>
+      input.impactedSegmentIds?.includes(s.id),
+    );
+    const branches = basePlan.branches.filter((s) =>
+      input.impactedBranchIds?.includes(s.id),
+    );
+    if (
+      !Number.isFinite(cutoff) ||
+      segments.some(
+        (s) =>
+          !s.participantIds.includes(context.member.id) ||
+          Date.parse(s.startAt) < cutoff,
+      ) ||
+      branches.some(
+        (s) =>
+          s.participantIds.length !== 1 ||
+          s.participantIds[0] !== context.member.id ||
+          Date.parse(s.startAt) < cutoff,
+      )
+    )
+      throw new MockServiceError(
+        400,
+        "INVALID_IMPACT_SCOPE",
+        "只能调整本人最晚参与时间之后的片段",
+      );
+  }
   const event = buildEvent({
     input,
     tripId,
