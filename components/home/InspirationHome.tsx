@@ -53,9 +53,9 @@ const DAYS_OPTIONS: Array<{ key: DaysFilter; label: string }> = [
 
 const BUDGET_OPTIONS: Array<{ key: BudgetFilter; label: string }> = [
   { key: "all", label: "不限预算" },
-  { key: "low", label: "¥700 以内" },
-  { key: "mid", label: "¥700–850" },
-  { key: "high", label: "¥850 以上" },
+  { key: "low", label: "¥800 以内" },
+  { key: "mid", label: "¥800–1500" },
+  { key: "high", label: "¥1500 以上" },
 ];
 
 const ORIGIN_OPTIONS = [
@@ -120,10 +120,12 @@ export function InspirationHome({ databaseMode }: { databaseMode: boolean }) {
       if (daysFilter === "3" && item.days.length < 3) {
         return false;
       }
-      const budget = item.estimatedBudgetYuan ?? 700;
-      if (budgetFilter === "low" && budget > 700) return false;
-      if (budgetFilter === "mid" && (budget < 700 || budget > 850)) return false;
-      if (budgetFilter === "high" && budget <= 850) return false;
+      const budget = item.estimatedBudgetYuan ?? 800;
+      if (budgetFilter === "low" && budget > 800) return false;
+      if (budgetFilter === "mid" && (budget <= 800 || budget > 1500)) {
+        return false;
+      }
+      if (budgetFilter === "high" && budget <= 1500) return false;
 
       if (
         originFilter !== "all" &&
