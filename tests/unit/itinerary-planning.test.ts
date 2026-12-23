@@ -99,4 +99,37 @@ describe("AI itinerary planning", () => {
       "晚场街区",
     ]);
   });
+
+  it("uses the lodging as each day's origin and return point", () => {
+    const lodging = {
+      name: "春熙路酒店",
+      address: "成都春熙路",
+      latitude: 30.655,
+      longitude: 104.08,
+    };
+    const result = buildItinerarySchedule({
+      places: [
+        {
+          name: "城西远景点",
+          latitude: 30.67,
+          longitude: 103.92,
+          openingHours: "09:00-18:00",
+        },
+        {
+          name: "酒店附近景点",
+          latitude: 30.656,
+          longitude: 104.082,
+          openingHours: "09:00-18:00",
+        },
+      ],
+      startAt: "2026-12-21T09:00:00+08:00",
+      endAt: "2026-12-21T19:00:00+08:00",
+      profile: "safe",
+      lodging,
+    });
+
+    expect(result.stops[0]?.place.name).toBe("酒店附近景点");
+    expect(result.stops[0]?.travelFromPreviousMinutes).toBeGreaterThan(0);
+    expect(result.unscheduled).toEqual([]);
+  });
 });

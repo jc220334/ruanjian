@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
   PostcardHeroBanner,
   ProgressRingPill,
@@ -13,11 +13,12 @@ import {
   IconWallet,
 } from "@/components/ui-icons";
 import { resolveConcreteDestination } from "@/lib/destination-intent";
-import { dateTime, money } from "@/lib/web-client";
+import { dateTime, money, request } from "@/lib/web-client";
 import type {
   ConstraintHardness,
   MemberSession,
   MemberSignal,
+  TripLodging,
   TripWorkspaceV04,
 } from "@/types/trip";
 
@@ -26,6 +27,127 @@ const SIGNAL_STATUS_LABELS: Record<MemberSignal["status"], string> = {
   confirmed: "已确认",
   rejected: "已否定",
 };
+
+function LodgingEditor({
+  tripId,
+  destination,
+  organizer,
+  initialLodging,
+}: {
+  tripId: string;
+  destination: string | null;
+  organizer: boolean;
+  initialLodging: TripLodging | null;
+}) {
+  const [lodging, setLodging] = useState<TripLodging | null>(initialLodging);
+  const [name, setName] = useState(initialLodging?.name ?? "");
+  const [address, setAddress] = useState(initialLodging?.address ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || !name.trim() || address.trim().length < 2) return;
+    setSaving(true);
+    setError("");
+    try {
+      const city = resolveConcreteDestination(destination);
+      const query = new URLSearchParams({
+        tripId,
+        address: address.trim(),
+        ...(city ? { city } : {}),
+      });
+      const geo = await request<{
+        latitude: number;
+        longitude: number;
+      }>(`/api/maps/geocode?${query.toString()}`, "");
+      const updated = await request<TripLodging>(
+        `/api/trips/${encodeURIComponent(tripId)}/lodging`,
+        "",
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            name: name.trim(),
+            address: address.trim(),
+            latitude: geo.latitude,
+            longitude: geo.longitude,
+          }),
+        },
+      );
+      setLodging(updated);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "住宿地点保存失败",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="panel span-12 lodging-panel">
+      <div className="section-title">
+        <h2>共同住宿地点</h2>
+        <span>{lodging ? "已设为每日路线锚点" : "尚未设置"}</span>
+      </div>
+      <p className="hint">
+        设置后，系统会把酒店作为每天行程的出发点和返回点，减少来回折返。
+      </p>
+      {lodging ? (
+        <div className="lodging-current">
+          <strong>{lodging.name}</strong>
+          <span>{lodging.address}</span>
+          <small>
+            已保存 · {dateTime(lodging.updatedAt)}
+          </small>
+        </div>
+      ) : (
+        <p className="muted">尚未设置共同住宿地点。</p>
+      )}
+      {organizer ? (
+        <form className="lodging-form" onSubmit={(event) => void save(event)}>
+          <div className="form-grid">
+            <label>
+              酒店或民宿名称
+              <input
+                value={name}
+                disabled={saving}
+                maxLength={100}
+                placeholder="例如：春熙路亚朵酒店"
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+            <label>
+              住宿地址
+              <input
+                value={address}
+                disabled={saving}
+                maxLength={300}
+                placeholder="例如：成都市锦江区春熙路…"
+                onChange={(event) => setAddress(event.target.value)}
+              />
+            </label>
+          </div>
+          {error && (
+            <p className="feedback error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={saving || !name.trim() || address.trim().length < 2}
+            >
+              {saving ? "正在定位并保存…" : lodging ? "更新住宿地点" : "保存住宿地点"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <p className="hint">当前仅发起人可以设置共同住宿地点。</p>
+      )}
+    </section>
+  );
+}
 
 export function TripCollaborateView({
   root,
@@ -526,6 +648,14 @@ export function TripCollaborateView({
           </div>
         </form>
       </section>
+
+      <LodgingEditor
+        key={workspace.lodging?.updatedAt ?? "no-lodging"}
+        tripId={workspace.trip.id}
+        destination={workspace.trip.destinationPreference}
+        organizer={organizer}
+        initialLodging={workspace.lodging ?? null}
+      />
 
       <section className="panel span-12">
         <div className="section-title">

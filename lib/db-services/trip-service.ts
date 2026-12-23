@@ -32,6 +32,7 @@ import type {
   ConsensusConflict,
   MemberSignal,
   OrganizerInviteLink,
+  TripLodging,
   TripTaskItem,
   TripWorkspaceV04,
 } from "@/types/trip";
@@ -47,6 +48,7 @@ export type StoredWorkspace = {
   };
   tasks?: TripTaskItem[];
   settledTransferKeys?: string[];
+  lodging?: TripLodging | null;
   [key: string]: unknown;
 };
 
@@ -391,6 +393,47 @@ export async function deleteTripForOrganizer(params: {
   return { deletedTripId: params.tripId };
 }
 
+export async function updateDatabaseLodging(params: {
+  request: Request;
+  tripId: string;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+}): Promise<TripLodging> {
+  const context = await getActiveMemberContext(
+    params.request,
+    params.tripId,
+  );
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以设置共同住宿地点",
+    );
+  }
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const lodging: TripLodging = {
+    name: params.name,
+    address: params.address,
+    latitude: params.latitude,
+    longitude: params.longitude,
+    updatedAt: new Date().toISOString(),
+    updatedByMemberId: context.member.id,
+  };
+  await prisma.trip.update({
+    where: { id: params.tripId },
+    data: {
+      workspaceJson: JSON.stringify({
+        ...stored,
+        lodging,
+      } satisfies StoredWorkspace),
+    },
+  });
+  notifyTripLiveSync(params.tripId);
+  return lodging;
+}
+
 export async function getDatabaseWorkspace(
   request: Request,
   tripId: string,
@@ -457,6 +500,7 @@ export async function getDatabaseWorkspace(
     })),
     signals: stored.signals,
     consensus,
+    lodging: stored.lodging ?? null,
     nextPage: `/trips/${trip.id}/plans`,
     sharedState: {
       currentPlanId: trip.currentPlanId,

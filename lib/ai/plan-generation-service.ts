@@ -52,6 +52,7 @@ function recommendedVisitOrder(
     endAt: context.endAt,
     profile,
     travelerCount: context.members.length,
+    lodging: context.lodging,
   }).visitOrder;
 }
 
@@ -184,6 +185,9 @@ function buildPlanPrompt(
       context.selectedPlaces.length > 0
         ? JSON.stringify(context.selectedPlaces)
         : undefined,
+    lodgingJson: context.lodging
+      ? JSON.stringify(context.lodging)
+      : undefined,
     toolObservationsJson: JSON.stringify({
       observations: toolLoop.observations,
       warnings: toolLoop.warnings,

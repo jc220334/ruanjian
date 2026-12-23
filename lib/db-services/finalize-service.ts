@@ -84,6 +84,14 @@ export async function finalizeDatabaseCandidate(
         profile: candidate.data.type,
         preferredOrder: candidate.data.visitOrder,
         travelerCount: allIds.length,
+        lodging: workspace.lodging
+          ? {
+              name: workspace.lodging.name,
+              address: workspace.lodging.address,
+              latitude: workspace.lodging.latitude,
+              longitude: workspace.lodging.longitude,
+            }
+          : null,
       })
     : null;
   const sharedSegments = itinerary?.stops.length

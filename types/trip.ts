@@ -295,6 +295,15 @@ export type ConsensusCard = {
   unknowns: UnknownItem[];
 };
 
+export type TripLodging = {
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  updatedAt: string;
+  updatedByMemberId: string;
+};
+
 export type TripWorkspace = {
   trip: {
     id: string;
@@ -310,6 +319,7 @@ export type TripWorkspace = {
   members: PublicMemberSummary[];
   signals: MemberSignal[];
   consensus: ConsensusCard;
+  lodging?: TripLodging | null;
   nextPage: string;
 };
 

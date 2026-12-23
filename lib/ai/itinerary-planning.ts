@@ -388,6 +388,7 @@ export function buildItinerarySchedule(params: {
   profile: ItineraryProfile;
   preferredOrder?: readonly string[];
   travelerCount?: number;
+  lodging?: ItineraryPlace | null;
 }): ItinerarySchedule {
   const startMs = Date.parse(params.startAt);
   const endMs = Date.parse(params.endAt);
@@ -434,7 +435,7 @@ export function buildItinerarySchedule(params: {
 
   for (const day of dayWindows) {
     let cursorMs = day.startMs;
-    let previousPlace: ItineraryPlace | null = null;
+    let previousPlace: ItineraryPlace | null = params.lodging ?? null;
 
     while (remaining.length > 0 && cursorMs < day.endMs) {
       const options = remaining
@@ -450,6 +451,15 @@ export function buildItinerarySchedule(params: {
             params.profile,
             params.travelerCount ?? 1,
           );
+          const returnTravel = params.lodging
+            ? estimateTravel(
+                item.place,
+                params.lodging,
+                params.profile,
+                params.travelerCount ?? 1,
+              )
+            : { minutes: 0, distanceKm: 0, costCents: 0 };
+          const returnMs = returnTravel.minutes * MINUTE_MS;
           const arrivalMs =
             cursorMs + travel.minutes * MINUTE_MS;
           const durationMs = durationMinutes * MINUTE_MS;
@@ -466,8 +476,10 @@ export function buildItinerarySchedule(params: {
                 day.dayMidnightMs +
                 openingWindow.endMinute * MINUTE_MS;
               const start = Math.max(arrivalMs, opensAt);
-              const endLimit = Math.min(day.endMs, closesAt);
-              if (start + durationMs <= endLimit) {
+              if (
+                start + durationMs <= closesAt &&
+                start + durationMs + returnMs <= day.endMs
+              ) {
                 startCandidate = start;
                 endCandidate = start + durationMs;
                 matched = true;
@@ -475,7 +487,7 @@ export function buildItinerarySchedule(params: {
               }
             }
             if (!matched) return null;
-          } else if (endCandidate > day.endMs) {
+          } else if (endCandidate + returnMs > day.endMs) {
             return null;
           }
 
@@ -508,6 +520,7 @@ export function buildItinerarySchedule(params: {
           const base =
             waitingMinutes * 0.35 +
             travel.distanceKm * 28 +
+            returnTravel.distanceKm * 28 +
             scarcityPenalty +
             unknownPenalty +
             orderPenalty;
@@ -515,13 +528,15 @@ export function buildItinerarySchedule(params: {
           const score =
             params.profile === "budget"
               ? base +
-                travel.costCents / 100 * 0.45 +
+                (travel.costCents + returnTravel.costCents) / 100 * 0.45 +
                 ticketYuan * 0.65
               : params.profile === "experience"
                 ? base * 0.72 +
-                  travel.costCents / 100 * 0.12 +
+                  (travel.costCents + returnTravel.costCents) / 100 * 0.12 +
                   ticketYuan * 0.06
-                : base + travel.costCents / 100 * 0.22 + ticketYuan * 0.14;
+                : base +
+                  (travel.costCents + returnTravel.costCents) / 100 * 0.22 +
+                  ticketYuan * 0.14;
 
           return {
             ...item,

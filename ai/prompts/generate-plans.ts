@@ -1,7 +1,7 @@
 import type { PromptMessages } from "./extract-signals";
 import { bindPromptVersionToSchema } from "./schema-renderer";
 
-export const GENERATE_PLANS_PROMPT_VERSION = "a-plan-v2.0.0" as const;
+export const GENERATE_PLANS_PROMPT_VERSION = "a-plan-v2.1.0" as const;
 
 export type GeneratePlansPromptInput = {
   tripId: string;
@@ -13,6 +13,7 @@ export type GeneratePlansPromptInput = {
   confirmedSignalsJson: string;
   toolObservationsJson: string;
   selectedPlacesJson?: string;
+  lodgingJson?: string;
   outputEnvelope?: "plans_object" | "array";
 };
 
@@ -26,7 +27,7 @@ export function buildGeneratePlansMessages(
 
   const visitOrderRules = input.selectedPlacesJson
     ? `
-5. 地点排序（visitOrder）规则：selectedPlaces 是用户“想去”的无序心愿清单，绝不能照抄输入数组的点击顺序。必须为每个方案输出 visitOrder：结合旅行起止时间、景点开放日期与时段、预计游览时长、景点间路程、参考票价和方案取舍重新排序。稳妥型（safe）优先减少赶路与闭馆风险；体验型（experience）优先保留完整开放时段；预算型（budget）优先缩短路程并控制交通和门票支出。若开放时间未知，应主动留出余量并在 unknowns/risks 中提示，不得声称已确认。visitOrder 只能包含 selectedPlaces 中的地点名称，不得重复，且应尽量覆盖全部已选地点。`
+5. 地点排序（visitOrder）规则：selectedPlaces 是用户“想去”的无序心愿清单，绝不能照抄输入数组的点击顺序。必须为每个方案输出 visitOrder：结合旅行起止时间、景点开放日期与时段、预计游览时长、景点间路程、参考票价和方案取舍重新排序。稳妥型（safe）优先减少赶路与闭馆风险；体验型（experience）优先保留完整开放时段；预算型（budget）优先缩短路程并控制交通与门票支出。如果提供了 lodging，每一天第一个景点和最后一个景点必须同时考虑住宿地点到景点的往返时间与费用。若开放时间未知，应主动留出余量并在 unknowns/risks 中提示，不得声称已确认。visitOrder 只能包含 selectedPlaces 中的地点名称，不得重复，且应尽量覆盖全部已选地点。`
     : "";
 
   const envelopeRule =
@@ -67,6 +68,9 @@ ${bound.renderedJsonSchema}
     input.confirmedSignalsJson,
     ...(input.selectedPlacesJson
       ? ["", "已选心愿地点列表（无序）：", input.selectedPlacesJson]
+      : []),
+    ...(input.lodgingJson
+      ? ["", "共同住宿地点（每天出发与返回锚点）：", input.lodgingJson]
       : []),
     "",
     "只读外部/Mock 工具查询结果（唯一价格与时刻依据）：",
