@@ -1675,6 +1675,37 @@ function formatDateLabel(iso: string): string {
   }
 }
 
+function chinaDateKey(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return iso.slice(0, 10);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function enumerateDateKeys(startIso: string, endIso: string): string[] {
+  const start = Date.parse(`${chinaDateKey(startIso)}T00:00:00Z`);
+  const end = Date.parse(`${chinaDateKey(endIso)}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return [chinaDateKey(startIso)];
+  }
+  const keys: string[] = [];
+  for (
+    let cursor = start;
+    cursor <= end && keys.length < 31;
+    cursor += 24 * 60 * 60 * 1000
+  ) {
+    keys.push(new Date(cursor).toISOString().slice(0, 10));
+  }
+  return keys.length > 0 ? keys : [chinaDateKey(startIso)];
+}
+
 function diffMinutes(startIso: string, endIso: string): number {
   const ms = Date.parse(endIso) - Date.parse(startIso);
   if (!Number.isFinite(ms) || ms <= 0) return 90;
@@ -1706,10 +1737,31 @@ export function convertFinalPlanToEditorialTrip(
   const baseTemplate = CURATED_TRIP_PLANS.find((t) =>
     rawDest.includes(t.destination.name) || finalPlan.title.includes(t.destination.name),
   );
+  const tripStartIso =
+    workspace?.trip.startAt ??
+    finalPlan.sharedSegments[0]?.startAt ??
+    "2026-12-05T09:00:00+08:00";
+  const tripEndIso =
+    workspace?.trip.endAt ??
+    finalPlan.sharedSegments.at(-1)?.endAt ??
+    "2026-12-06T18:00:00+08:00";
+  const dayKeys = enumerateDateKeys(tripStartIso, tripEndIso);
+  const dayIndexFor = (iso: string) => {
+    const key = chinaDateKey(iso);
+    const index = dayKeys.indexOf(key);
+    return index >= 0 ? index : 0;
+  };
 
   const sharedItems: ItineraryItem[] = finalPlan.sharedSegments.map(
     (seg, idx) => {
-      const templateSpot = baseTemplate?.days[0]?.items[idx];
+      const templateDay =
+        baseTemplate?.days[
+          Math.min(dayIndexFor(seg.startAt), baseTemplate.days.length - 1)
+        ];
+      const templateSpot =
+        templateDay?.items[
+          idx % Math.max(1, templateDay.items.length)
+        ];
       const lngOffset = (idx % 3) * 0.012 - 0.012;
       const latOffset = Math.floor(idx / 3) * 0.008 - 0.004;
       return {
@@ -1742,7 +1794,14 @@ export function convertFinalPlanToEditorialTrip(
   );
 
   const branchItems: ItineraryItem[] = finalPlan.branches.map((branch, idx) => {
-    const templateSpot = baseTemplate?.days[1]?.items[idx % (baseTemplate.days[1].items.length || 1)];
+    const templateDay =
+      baseTemplate?.days[
+        Math.min(dayIndexFor(branch.startAt), baseTemplate.days.length - 1)
+      ];
+    const templateSpot =
+      templateDay?.items[
+        idx % Math.max(1, templateDay.items.length)
+      ];
     return {
       id: branch.id,
       name: branch.title,
@@ -1772,45 +1831,63 @@ export function convertFinalPlanToEditorialTrip(
     };
   });
 
-  // 按日期拆分，或将模板剩余精华合入 Day 1 / Day 2
-  const day1Items =
-    sharedItems.length > 0
-      ? sharedItems.slice(0, Math.max(1, Math.ceil(sharedItems.length / 2)))
-      : baseTemplate?.days[0]?.items ?? [];
-  const day2Items = [
-    ...sharedItems.slice(Math.max(1, Math.ceil(sharedItems.length / 2))),
-    ...branchItems,
-  ];
-  const fallbackDay2 =
-    day2Items.length > 0 ? day2Items : baseTemplate?.days[1]?.items ?? [];
+  // 按每条共同行程或个人分支的真实开始日期归入对应日期。
+  const groupedItems = new Map<
+    string,
+    Array<{ item: ItineraryItem; sortAt: number; isBranch: boolean }>
+  >(dayKeys.map((key) => [key, []]));
 
-  const startDate =
-    workspace?.trip.startAt.slice(0, 10) ??
-    finalPlan.sharedSegments[0]?.startAt.slice(0, 10) ??
-    "2026-12-05";
-  const endDate =
-    workspace?.trip.endAt.slice(0, 10) ??
-    finalPlan.sharedSegments[finalPlan.sharedSegments.length - 1]?.endAt.slice(0, 10) ??
-    "2026-12-06";
+  finalPlan.sharedSegments.forEach((segment, index) => {
+    const item = sharedItems[index];
+    if (!item) return;
+    groupedItems
+      .get(dayKeys[dayIndexFor(segment.startAt)])!
+      .push({
+        item,
+        sortAt: Date.parse(segment.startAt),
+        isBranch: false,
+      });
+  });
+  finalPlan.branches.forEach((branch, index) => {
+    const item = branchItems[index];
+    if (!item) return;
+    groupedItems
+      .get(dayKeys[dayIndexFor(branch.startAt)])!
+      .push({
+        item,
+        sortAt: Date.parse(branch.startAt),
+        isBranch: true,
+      });
+  });
 
-  const days: DaySchedule[] = [
-    {
-      dayIndex: 1,
-      date: formatDateLabel(
-        workspace?.trip.startAt ?? `${startDate}T09:00:00+08:00`,
+  const startDate = dayKeys[0]!;
+  const endDate = dayKeys.at(-1)!;
+  const days: DaySchedule[] = dayKeys.map((dateKey, index) => {
+    const grouped = groupedItems.get(dateKey) ?? [];
+    const hasBranch = grouped.some((entry) => entry.isBranch);
+    const isFirst = index === 0;
+    const isLast = index === dayKeys.length - 1;
+    const summary =
+      isFirst && isLast
+        ? "共同活动与个人返程安排"
+        : isFirst
+          ? "共同集结出发 · 按开放时间安排首日行程"
+          : isLast
+            ? "后续共同活动 · 返程或个人分支"
+            : hasBranch
+              ? "共同活动与个人分支安排"
+              : "当地行程与机动安排";
+    return {
+      dayIndex: index + 1,
+      date: formatDateLabel(`${dateKey}T09:00:00+08:00`),
+      summary,
+      items: recalculateDayTransits(
+        grouped
+          .sort((left, right) => left.sortAt - right.sortAt)
+          .map((entry) => entry.item),
       ),
-      summary: "共同集结出发 · 保留全员核心体验",
-      items: recalculateDayTransits(day1Items),
-    },
-    {
-      dayIndex: 2,
-      date: formatDateLabel(
-        workspace?.trip.endAt ?? `${endDate}T09:00:00+08:00`,
-      ),
-      summary: "共同活动收尾与个人返程分轨",
-      items: recalculateDayTransits(fallbackDay2),
-    },
-  ];
+    };
+  });
 
   return {
     id: finalPlan.tripId,

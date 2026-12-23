@@ -127,6 +127,53 @@ describe("editorial canvas theme & geo utilities", () => {
     );
   });
 
+  it("assigns selected places to each day by their actual scheduled date", () => {
+    const source = demoFinalPlans["plan-experience"];
+    const firstSegment = source.sharedSegments[0]!;
+    const threeDayPlan = {
+      ...source,
+      sharedSegments: [
+        {
+          ...firstSegment,
+          id: "day-1-stop",
+          title: "第一天人民公园",
+          startAt: "2026-12-18T10:00:00+08:00",
+          endAt: "2026-12-18T11:30:00+08:00",
+        },
+        {
+          ...firstSegment,
+          id: "day-2-stop",
+          title: "第二天宽窄巷子",
+          startAt: "2026-12-19T10:00:00+08:00",
+          endAt: "2026-12-19T11:30:00+08:00",
+        },
+        {
+          ...firstSegment,
+          id: "day-3-stop",
+          title: "第三天文殊院",
+          startAt: "2026-12-20T10:00:00+08:00",
+          endAt: "2026-12-20T11:30:00+08:00",
+        },
+      ],
+      branches: [],
+    };
+    const converted = convertFinalPlanToEditorialTrip(threeDayPlan, {
+      ...demoWorkspace,
+      trip: {
+        ...demoWorkspace.trip,
+        startAt: "2026-12-18T09:00:00+08:00",
+        endAt: "2026-12-20T18:00:00+08:00",
+      },
+    });
+
+    expect(converted.days).toHaveLength(3);
+    expect(converted.days.map((day) => day.items[0]?.name)).toEqual([
+      "第一天人民公园",
+      "第二天宽窄巷子",
+      "第三天文殊院",
+    ]);
+  });
+
   it("streams SSE events from /api/canvas/stream for quick intents", async () => {
     const trip = CURATED_TRIP_PLANS[0];
     const req = new Request("http://localhost/api/canvas/stream", {
