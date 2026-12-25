@@ -1,11 +1,34 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { request, dateTime } from "@/lib/web-client";
+import { AppShell } from "@/components/app-shell";
+import {
+  IconSparkles,
+  IconShield,
+  IconUsers,
+  IconCheck,
+  IconCheckCircle,
+  IconArrowRight,
+  IconChevronLeft,
+  IconChevronRight,
+  IconClock,
+  IconLayers,
+  IconGitBranch,
+  IconWallet,
+  IconCompass,
+  IconEdit,
+  IconCamera,
+  IconWalk,
+  IconMapPin,
+  IconX,
+} from "@/components/ui-icons";
+import s from "./negotiation.module.css";
+import { request, dateTime, money } from "@/lib/web-client";
 import {
   activities,
   profileSchema,
   rankPlans,
+  prioritizeQuestions,
   paretoPlanIds,
   type PrivateProfile,
   type Suggestion,
@@ -47,6 +70,8 @@ export function Negotiation({ tripId }: { tripId: string }) {
   const [profile, setProfile] = useState<PrivateProfile>(() =>
     profileSchema.parse({}),
   );
+  const [identifying, setIdentifying] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<"overall" | "fair" | "balanced">("balanced");
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -57,6 +82,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
   const [suggestionMode, setSuggestionMode] = useState("");
   const [departureConsent, setDepartureConsent] = useState(false);
   async function reportDeparture() {
+    setNotice("");
     if (!view?.departureScope || !departureConsent) return;
     setBusy(true);
     setError("");
@@ -99,6 +125,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
     return () => clearTimeout(timer);
   }, [load]);
   async function save() {
+    setSaving(true);
     setBusy(true);
     setError("");
     setNotice("");
@@ -108,16 +135,21 @@ export function Negotiation({ tripId }: { tripId: string }) {
         body: JSON.stringify(profile),
       });
       await load();
-      setNotice("已保存本人私密需求。");
+      setNotice("私密设置已保存");
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setSaving(false);
       setBusy(false);
     }
   }
-  const patch = (p: Partial<PrivateProfile>) =>
+  const patch = (p: Partial<PrivateProfile>) => {
+    setNotice("");
     setProfile((old) => ({ ...old, ...p }));
+  };
   async function identify() {
+    setIdentifying(true);
+    setNotice("");
     setBusy(true);
     setError("");
     try {
@@ -134,6 +166,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setIdentifying(false);
       setBusy(false);
     }
   }
@@ -171,381 +204,670 @@ export function Negotiation({ tripId }: { tripId: string }) {
       }),
     );
     sessionStorage.removeItem("weekend:final-preview:" + tripId);
-    setNotice("已准备分组草稿，预览时将优先使用分组安排。请到候选方案页重新校验。");
+    setNotice(
+      "已准备分组草稿，预览时将优先使用分组安排。请到候选方案页重新校验。",
+    );
   }
+
+  const root = `/trips/${encodeURIComponent(tripId)}`;
+  const rated =
+    view?.plans.filter((p) => profile.ratings[p.id] != null).length ?? 0;
+  const total = view?.plans.length ?? 0;
+  const dirty = view && JSON.stringify(view.own) !== JSON.stringify(profile);
+  const steps = [
+    {
+      id: "preferences",
+      label: "私密需求",
+      detail:
+        profile.text.trim() ||
+        profile.budgetCents != null ||
+        profile.availableUntil
+          ? "已填写"
+          : "待填写",
+    },
+    {
+      id: "ratings",
+      label: "方案评分",
+      detail: total ? `${rated} / ${total} 项` : "暂无方案",
+    },
+    {
+      id: "groups",
+      label: "分组偏好",
+      detail: profile.activities.length
+        ? `已选 ${profile.activities.length} 项`
+        : "待选择",
+    },
+    {
+      id: "impact",
+      label: "行程影响",
+      detail: view?.affected.length
+        ? `${view.affected.length} 项待核对`
+        : "暂无冲突",
+    },
+  ];
+  const modes = [
+    ["overall", "整体最优", "按所有成员的平均分排序。"],
+    ["fair", "公平优先", "优先选择最低分更高的方案。"],
+    ["balanced", "综合平衡", "加权平均分与最低分各占一半。"],
+  ] as const;
+  const pending =
+    view && dirty
+      ? prioritizeQuestions(
+          view.plans.map((p) => p.id),
+          profile,
+          view.plans.flatMap((p) =>
+            p.ownEstimate === null ? [] : [p.ownEstimate],
+          ),
+        )
+      : (view?.questions ?? []);
+  const saveButton = (
+    <div className={s.save}>
+      <button type="submit" className="primary" disabled={busy}>
+        <IconCheck size={18} />
+        {saving ? "正在保存…" : "保存私密设置"}
+      </button>
+      {error ? (
+        <p role="alert" className={s.error}>
+          {error}
+        </p>
+      ) : (
+        <p role="status">
+          {notice || (dirty ? "有未保存的修改" : "可随时回来修改")}
+        </p>
+      )}
+    </div>
+  );
+
   return (
-    <main className="travel-shell">
-      <header className="travel-header">
-        <Link className="brand" href="/">
-          周末共创
-        </Link>
-        <Link className="button" href={`/trips/${tripId}/collaborate`}>
-          返回共识板
-        </Link>
-      </header>
-      <section className="intro">
-        <h1>私密协商与决策</h1>
-        <p>
-          仅本人可读取原始需求。团队汇总需所有成员授权，少于三人时不展示评分汇总。小团队仍可能从上下文推测身份。
-        </p>
-      </section>
-      {error && (
-        <p role="alert" className="feedback error">
-          {error}。输入已保留。
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="feedback">
-          {notice}
-        </p>
-      )}
-      {!view && !error && <p role="status">正在加载成员协商空间…</p>}
-      {view && (
-        <>
-          <section className="panel">
-            <h2>我的私密需求</h2>
-            <label>
-              私下描述需求
-              <textarea
-                value={profile.text}
-                maxLength={2000}
-                onChange={(e) => {
-                  patch({ text: e.target.value });
-                  setSuggestions([]);
-                  setSuggestionMode("");
-                }}
-              />
-            </label>
-            <p className="hint">
-              识别结果可能有误。发送前会遮盖常见证件号、手机号和邮箱，请自行检查文字。
-            </p>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={(e) => setConsent(e.target.checked)}
-              />
-              同意将本人文字发送给配置的模型服务
-            </label>
-            <button
-              disabled={busy || !consent || !profile.text.trim()}
-              onClick={() => void identify()}
-            >
-              识别待确认需求
-            </button>
-            <button disabled={busy} onClick={() => void save()}>
-              保存本人需求
-            </button>
-            {suggestionMode && <p className="hint">{suggestionMode}</p>}
-            {(suggestions ?? view.suggestions).map((s, i) => (
-              <article className="signal" key={i}>
-                <p>
-                  依据：{s.quote} · 置信程度 {s.confidence}
-                </p>
-                <p>{s.question}</p>
-                <button
-                  disabled={busy}
-                  onClick={() => setConfirmed(s.question)}
-                >
-                  填写确认答案
-                </button>
-              </article>
-            ))}
-            {confirmed && (
-              <div className="actions">
-                <label>
-                  {confirmed}
-                  <input
-                    value={
-                      profile.confirmedNeeds
-                        .find((n) => n.startsWith(confirmed + " "))
-                        ?.slice(confirmed.length + 1) ?? ""
-                    }
-                    onChange={(e) =>
-                      patch({
-                        confirmedNeeds: [
-                          ...profile.confirmedNeeds.filter(
-                            (n) => !n.startsWith(confirmed + " "),
-                          ),
-                          ...(e.target.value
-                            ? [confirmed + " " + e.target.value]
-                            : []),
-                        ],
-                      })
-                    }
+    <AppShell
+      tripId={tripId}
+      hideTripTabs
+      hideStageHeader
+      title="私密协商与决策"
+      subtitle=""
+      navItems={[]}
+      footerText="漫游志 · 周末和朋友一起出发"
+      footerNote="费用为个人估算，实际支出以预订为准"
+    >
+      <div className={s.page}>
+        <header className={s.hero}>
+          <Link href={`${root}/collaborate`}>
+            <IconChevronLeft size={16} />
+            返回共识板
+          </Link>
+          <h1>私密协商与决策</h1>
+          <p>把不方便在群里说的想法，先写在这里。</p>
+          {view && (
+            <span className={s.people}>
+              <IconUsers size={16} />
+              {view.memberCount} 人同行
+            </span>
+          )}
+        </header>
+        {!view ? (
+          <section className={s.card} role={error ? "alert" : "status"}>
+            <p>{error || "正在加载你的私密设置…"}</p>
+            {error && <button onClick={() => void load()}>重新加载</button>}
+          </section>
+        ) : (
+          <form
+            className={s.layout}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy) void save();
+            }}
+          >
+            <fieldset disabled={saving} className={s.content}>
+              <section className={s.card} id="preferences">
+                <div className={s.heading}>
+                  <h2>
+                    <IconEdit />
+                    我的私密需求
+                  </h2>
+                  <span className={s.tag}>
+                    <IconShield size={14} />
+                    仅自己可见
+                  </span>
+                </div>
+                <div className={s.note}>
+                  <textarea
+                    aria-label="私下描述需求"
+                    readOnly={identifying}
+                    placeholder="比如，想晚一点出发，每天少走些路，住宿尽量控制在每晚 300 元以内…"
+                    value={profile.text}
+                    maxLength={2000}
+                    onChange={(e) => {
+                      patch({ text: e.target.value });
+                      setSuggestions([]);
+                      setSuggestionMode("");
+                      setConfirmed("");
+                    }}
                   />
-                </label>
-              </div>
-            )}
-            {profile.confirmedNeeds.map((n) => (
-              <p key={n}>
-                {n}{" "}
-                <button
-                  onClick={() =>
-                    patch({
-                      confirmedNeeds: profile.confirmedNeeds.filter(
-                        (v) => v !== n,
-                      ),
-                    })
-                  }
-                >
-                  移除
-                </button>
-              </p>
-            ))}
-            <label>
-              个人预算上限（元）
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={
-                  profile.budgetCents === null ? "" : profile.budgetCents / 100
-                }
-                onChange={(e) =>
-                  patch({
-                    budgetCents:
-                      e.target.value === ""
-                        ? null
-                        : Math.round(Number(e.target.value) * 100),
-                  })
-                }
-              />
-            </label>
-            <label>
-              最晚参与时间（北京时间）
-              <input
-                type="datetime-local"
-                value={
-                  profile.availableUntil
-                    ? new Date(Date.parse(profile.availableUntil) + 28800000)
-                        .toISOString()
-                        .slice(0, 16)
-                    : ""
-                }
-                onChange={(e) =>
-                  patch({
-                    availableUntil: e.target.value
-                      ? e.target.value + ":00+08:00"
-                      : null,
-                  })
-                }
-              />
-            </label>
-          </section>
-          <section className="panel">
-            <h2>候选方案公平比较</h2>
-            <p>
-              按本人感受给每个候选打 0—100 分。权重仅用于综合平衡，范围 0.1—5。
-            </p>
-            {view.plans.map((p) => (
-              <label key={p.id}>
-                {p.title}
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={profile.ratings[p.id] ?? ""}
-                  onChange={(e) => {
-                    const ratings = { ...profile.ratings };
-                    if (e.target.value === "") delete ratings[p.id];
-                    else ratings[p.id] = Number(e.target.value);
-                    patch({ ratings });
-                  }}
-                />
-              </label>
-            ))}
-            {!view.plans.length && <p>请先生成候选方案。</p>}
-            {view.plans.map((p) => (
-              <p key={p.id}>
-                {p.title} · 本人估算{" "}
-                {p.ownEstimate === null
-                  ? "未知"
-                  : (p.ownEstimate / 100).toFixed(2) + "元"}{" "}
-                ·{" "}
-                {p.budgetFit === null
-                  ? "预算待确认"
-                  : p.budgetFit
-                    ? "符合本人预算"
-                    : "超出本人预算"}
-              </p>
-            ))}
-            <label>
-              本人权重
-              <input
-                type="number"
-                min={0.1}
-                max={5}
-                step={0.1}
-                value={profile.weight}
-                onChange={(e) => patch({ weight: Number(e.target.value) })}
-              />
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={profile.shareAggregate}
-                onChange={(e) => patch({ shareAggregate: e.target.checked })}
-              />
-              同意公开匿名汇总评分
-            </label>
-            <label>
-              决策模式
-              <select
-                value={mode}
-                onChange={(e) => setMode(e.target.value as typeof mode)}
-              >
-                <option value="overall">整体最优</option>
-                <option value="fair">公平优先</option>
-                <option value="balanced">综合平衡</option>
-              </select>
-            </label>
-            <p className="hint">
-              整体按算术平均排序，公平按最低分排序，综合按加权平均与最低分各占一半排序。
-            </p>
-            {view.aggregateReady ? (
-              rankPlans(view.scores, mode).map((s) => (
-                <p key={s.id}>
-                  {view.plans.find((p) => p.id === s.id)?.title} · 平均{" "}
-                  {s.average} · 最低 {s.minimum} · 综合 {s.balanced}
-                  {paretoPlanIds(view.scores).includes(s.id) &&
-                    " · 帕累托非支配"}
-                </p>
-              ))
-            ) : (
-              <p>等待所有成员评分并授权汇总。</p>
-            )}
-          </section>
-          <section className="panel">
-            <h2>分组偏好</h2>
-            <p>按勾选顺序优先匹配活动。分组建议需成员核对集合时间与交通。</p>
-            {activities.map((a) => (
-              <label className="check" key={a.id}>
-                <input
-                  type="checkbox"
-                  checked={profile.activities.includes(a.id)}
-                  onChange={(e) =>
-                    patch({
-                      activities: e.target.checked
-                        ? [...profile.activities, a.id]
-                        : profile.activities.filter((v) => v !== a.id),
-                    })
-                  }
-                />
-                {a.title}
-              </label>
-            ))}
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={profile.allowSolo}
-                onChange={(e) => patch({ allowSolo: e.target.checked })}
-              />
-              我愿意单独参加活动
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={profile.shareGroups}
-                onChange={(e) => patch({ shareGroups: e.target.checked })}
-              />
-              允许向团队展示我的分组及姓名
-            </label>
-            {view.groups.map((g) => (
-              <p key={g.id}>
-                {g.title} · {g.memberNames.join("、")} · {g.minutes}分钟{" "}
-                {g.needsSoloConfirmation && "（单独行动待确认）"}
-              </p>
-            ))}
-            {view.groupWindow && (
-              <p>
-                建议从 {dateTime(view.groupWindow.startAt)} 活动，
-                {dateTime(view.groupWindow.meetAt)} 集合。交通耗时与费用待核对。
-              </p>
-            )}
-            {view.groupPending && <p>分组尚待成员确认。</p>}
-            {view.organizer &&
-              !view.groupPending &&
-              view.groupWindow &&
-              view.version === 0 && (
-                <button onClick={prepareGroups}>准备分组行程草稿</button>
-              )}
-            {view.version > 0 && (
-              <p>已发布旅行请通过行中变更流程核对受影响片段。</p>
-            )}
-            {view.organizer && (
-              <button
-                onClick={() => {
-                  sessionStorage.removeItem("weekend:groups:" + tripId);
-                  sessionStorage.removeItem("weekend:final-preview:" + tripId);
-                  setNotice("已清除本标签页的分组草稿。");
-                }}
-              >
-                清除分组草稿
-              </button>
-            )}
-            <Link className="button" href={`/trips/${tripId}/plans`}>
-              前往候选方案
-            </Link>
-          </section>
-          <section className="panel">
-            <h2>优先确认的问题</h2>
-            {view.questions.map((q) => (
-              <p key={q.question}>
-                {q.question} · {q.reason}
-              </p>
-            ))}
-            <h3>本人行程影响 · v{view.version}</h3>
-            {view.affected.length ? (
-              view.affected.map((s) => (
-                <p key={s.id}>
-                  {s.title} · {dateTime(s.startAt)}—{dateTime(s.endAt)}
-                </p>
-              ))
-            ) : (
-              <p>暂无已知时间冲突。</p>
-            )}
-            {view.impactOptions.map((o) => (
-              <p key={o.title}>
-                {o.title} · {o.detail}
-              </p>
-            ))}
-            {view.departureScope &&
-              (view.departureScope.segmentIds.length > 0 ||
-                view.departureScope.branchIds.length > 0) && (
-                <>
-                  <p>
-                    可申请移除最晚参与时间之后的本人安排。共同片段的其他参与者也需确认，当前跨越截止时间的片段需人工核对。
-                  </p>
-                  <label className="check">
+                  <small>{profile.text.length} / 2000</small>
+                </div>
+                <div className={s.ai}>
+                  <label className={s.check}>
                     <input
                       type="checkbox"
-                      checked={departureConsent}
-                      onChange={(e) => setDepartureConsent(e.target.checked)}
+                      checked={consent}
+                      onChange={(e) => setConsent(e.target.checked)}
                     />
-                    同意向受影响成员公开本人退出这些后续片段的请求
+                    同意将这段文字发送给 AI 模型
                   </label>
                   <button
-                    disabled={busy || !departureConsent}
-                    onClick={() => void reportDeparture()}
+                    type="button"
+                    disabled={busy || !consent || !profile.text.trim()}
+                    onClick={() => void identify()}
                   >
-                    提交后续片段变更
+                    <IconSparkles size={16} />
+                    {identifying ? "识别中…" : "AI 识别需求"}
                   </button>
-                </>
+                </div>
+                {consent && (
+                  <p className={s.muted}>
+                    发送前会遮盖常见证件号、手机号和邮箱，请自行复核。识别结果需你确认。
+                  </p>
+                )}
+                {suggestionMode && (
+                  <p className={s.muted}>
+                    {suggestionMode}
+                    {!suggestions?.length && " · 暂未发现需要确认的需求"}
+                  </p>
+                )}
+                {(suggestions ?? view.suggestions).map((item, i) => (
+                  <div className={s.inset} key={i}>
+                    <strong>{item.question}</strong>
+                    <p>
+                      根据「{item.quote}」推测 · 置信度{item.confidence}
+                    </p>
+                    {confirmed === item.question ? (
+                      <input
+                        aria-label={confirmed}
+                        placeholder="填写你的答案"
+                        value={
+                          profile.confirmedNeeds
+                            .find((n) => n.startsWith(confirmed + " "))
+                            ?.slice(confirmed.length + 1) ?? ""
+                        }
+                        onChange={(e) =>
+                          patch({
+                            confirmedNeeds: [
+                              ...profile.confirmedNeeds.filter(
+                                (n) => !n.startsWith(confirmed + " "),
+                              ),
+                              ...(e.target.value
+                                ? [confirmed + " " + e.target.value]
+                                : []),
+                            ],
+                          })
+                        }
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmed(item.question)}
+                      >
+                        {profile.confirmedNeeds.some((n) =>
+                          n.startsWith(item.question + " "),
+                        )
+                          ? "修改答案"
+                          : "填写确认答案"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {profile.confirmedNeeds
+                  .filter((n) => !confirmed || !n.startsWith(confirmed + " "))
+                  .map((n) => (
+                    <div className={s.row} key={n}>
+                      <p>{n}</p>
+                      <button
+                        type="button"
+                        aria-label={`移除 ${n}`}
+                        onClick={() =>
+                          patch({
+                            confirmedNeeds: profile.confirmedNeeds.filter(
+                              (v) => v !== n,
+                            ),
+                          })
+                        }
+                      >
+                        <IconX size={14} />
+                      </button>
+                    </div>
+                  ))}
+                <div className={s.fields}>
+                  <label>
+                    <span>
+                      <IconWallet size={16} />
+                      个人预算上限
+                    </span>
+                    <span className={s.currency}>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        placeholder="暂不设置"
+                        value={
+                          profile.budgetCents === null
+                            ? ""
+                            : profile.budgetCents / 100
+                        }
+                        onChange={(e) =>
+                          patch({
+                            budgetCents:
+                              e.target.value === ""
+                                ? null
+                                : Math.round(Number(e.target.value) * 100),
+                          })
+                        }
+                      />
+                      <span>元</span>
+                    </span>
+                  </label>
+                  <label>
+                    <span>
+                      <IconClock size={16} />
+                      最晚参与时间<small>北京时间</small>
+                    </span>
+                    <input
+                      type="datetime-local"
+                      value={
+                        profile.availableUntil
+                          ? new Date(
+                              Date.parse(profile.availableUntil) + 28800000,
+                            )
+                              .toISOString()
+                              .slice(0, 16)
+                          : ""
+                      }
+                      onChange={(e) =>
+                        patch({
+                          availableUntil: e.target.value
+                            ? e.target.value + ":00+08:00"
+                            : null,
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              </section>
+              <section id="ratings" className={s.card}>
+                <div className={s.heading}>
+                  <h2>
+                    <IconLayers />
+                    候选方案评分
+                  </h2>
+                  <Link href={`${root}/plans`}>
+                    查看方案
+                    <IconChevronRight size={15} />
+                  </Link>
+                </div>
+                {total ? (
+                  <>
+                    <p className={s.mobileHint}>
+                      按个人喜好打 0 至 100 分，费用为个人估算。
+                    </p>
+                    <div className={s.table}>
+                      <div className={s.columns}>
+                        <span>候选方案</span>
+                        <span>我的预计费用</span>
+                        <span>评分（0–100）</span>
+                      </div>
+                      {view.plans.map((p, i) => {
+                        const over =
+                          p.ownEstimate !== null &&
+                          profile.budgetCents !== null &&
+                          p.ownEstimate > profile.budgetCents;
+                        return (
+                          <div className={s.plan} key={p.id}>
+                            <div className={s.planTitle}>
+                              <b>{String.fromCharCode(65 + i)}</b>
+                              {p.title}
+                            </div>
+                            <div className={s.price}>
+                              {p.ownEstimate === null
+                                ? "暂未估价"
+                                : money(p.ownEstimate)}
+                              {p.ownEstimate !== null &&
+                                profile.budgetCents !== null && (
+                                  <small className={over ? s.over : s.within}>
+                                    {over ? "超出预算" : "预算内"}
+                                  </small>
+                                )}
+                            </div>
+                            <input
+                              type="number"
+                              aria-label={`${p.title}评分（0 至 100 分）`}
+                              min={0}
+                              max={100}
+                              step="any"
+                              placeholder="打分"
+                              value={profile.ratings[p.id] ?? ""}
+                              onChange={(e) => {
+                                const ratings = { ...profile.ratings };
+                                if (e.target.value === "") delete ratings[p.id];
+                                else ratings[p.id] = Number(e.target.value);
+                                patch({ ratings });
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className={s.row}>
+                      <label className={s.check}>
+                        <input
+                          type="checkbox"
+                          checked={profile.shareAggregate}
+                          onChange={(e) =>
+                            patch({ shareAggregate: e.target.checked })
+                          }
+                        />
+                        同意将我的评分计入匿名汇总
+                      </label>
+                      <label className={s.weight}>
+                        我的权重
+                        <input
+                          type="number"
+                          min={0.1}
+                          max={5}
+                          step={0.1}
+                          value={profile.weight || ""}
+                          required
+                          onChange={(e) =>
+                            patch({ weight: Number(e.target.value) })
+                          }
+                        />
+                      </label>
+                    </div>
+                    <div className={s.inset}>
+                      <div className={s.heading}>
+                        <h3>团队决策</h3>
+                        <div
+                          className={s.modes}
+                          role="group"
+                          aria-label="决策模式"
+                        >
+                          {modes.map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              aria-pressed={mode === key}
+                              onClick={() => setMode(key)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <p>
+                        {modes.find(([key]) => key === mode)?.[2]}{" "}
+                        权重仅用于综合平衡，范围为 0.1 至 5。
+                      </p>
+                      {view.aggregateReady ? (
+                        rankPlans(view.scores, mode).map((score, i) => (
+                          <div key={score.id} className={s.result}>
+                            <strong>
+                              {i + 1}.{" "}
+                              {view.plans.find((p) => p.id === score.id)?.title}
+                            </strong>
+                            <p>
+                              平均 {score.average} · 最低 {score.minimum} · 综合{" "}
+                              {score.balanced}
+                              {paretoPlanIds(view.scores).includes(score.id) &&
+                                " · 帕累托非支配"}
+                            </p>
+                          </div>
+                        ))
+                      ) : (
+                        <strong>
+                          {view.memberCount < 3
+                            ? "至少 3 人同行才能查看汇总。"
+                            : "等待所有成员评分并授权汇总。"}
+                        </strong>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p>生成候选方案后，就可以在这里比较费用、为方案打分。</p>
+                    <label className={s.check}>
+                      <input
+                        type="checkbox"
+                        checked={profile.shareAggregate}
+                        onChange={(e) =>
+                          patch({ shareAggregate: e.target.checked })
+                        }
+                      />
+                      同意将我的评分计入匿名汇总
+                    </label>
+                  </>
+                )}
+              </section>
+              <section id="groups" className={s.card}>
+                <div className={s.heading}>
+                  <h2>
+                    <IconGitBranch />
+                    分组偏好
+                  </h2>
+                </div>
+                <p>先选最想参加的活动，系统会按选择顺序匹配同伴。</p>
+                <div className={s.activities}>
+                  {activities.map((a) => {
+                    const index = profile.activities.indexOf(a.id);
+                    const Icon =
+                      a.id === "photo"
+                        ? IconCamera
+                        : a.id === "museum"
+                          ? IconMapPin
+                          : IconWalk;
+                    return (
+                      <button
+                        type="button"
+                        key={a.id}
+                        aria-pressed={index >= 0}
+                        onClick={() =>
+                          patch({
+                            activities:
+                              index >= 0
+                                ? profile.activities.filter((v) => v !== a.id)
+                                : [...profile.activities, a.id],
+                          })
+                        }
+                      >
+                        <Icon size={17} />
+                        {a.title}
+                        {index >= 0 && <b>{index + 1}</b>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className={s.check}>
+                  <input
+                    type="checkbox"
+                    checked={profile.allowSolo}
+                    onChange={(e) => patch({ allowSolo: e.target.checked })}
+                  />
+                  我愿意单独参加活动
+                </label>
+                <label className={s.check}>
+                  <input
+                    type="checkbox"
+                    checked={profile.shareGroups}
+                    onChange={(e) => patch({ shareGroups: e.target.checked })}
+                  />
+                  允许向团队展示我的分组及姓名
+                </label>
+                <div className={s.inset}>
+                  {view.groups.map((g) => (
+                    <div className={s.row} key={g.id}>
+                      <strong>
+                        {g.title} · {g.minutes} 分钟
+                      </strong>
+                      <p>
+                        {g.memberNames.join("、")}
+                        {g.needsSoloConfirmation && "（单独行动待确认）"}
+                      </p>
+                    </div>
+                  ))}
+                  {view.groupWindow && (
+                    <p>
+                      {dateTime(view.groupWindow.startAt)} 出发，
+                      {dateTime(view.groupWindow.meetAt)}{" "}
+                      集合。交通和费用待核对。
+                    </p>
+                  )}
+                  {view.groupPending && <p>等待同伴确认分组偏好。</p>}
+                  {view.version > 0 && (
+                    <p>行程已发布，请通过行中调整核对受影响的活动。</p>
+                  )}
+                  {!view.groupWindow && !view.groupPending && (
+                    <p>活动时间不足，请核对每位同伴的最晚参与时间。</p>
+                  )}
+                  <div className={s.actions}>
+                    {view.organizer &&
+                      !view.groupPending &&
+                      view.groupWindow &&
+                      view.version === 0 && (
+                        <button
+                          type="button"
+                          disabled={busy || !!dirty}
+                          onClick={prepareGroups}
+                        >
+                          准备分组行程草稿
+                        </button>
+                      )}
+                    {view.organizer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sessionStorage.removeItem("weekend:groups:" + tripId);
+                          sessionStorage.removeItem(
+                            "weekend:final-preview:" + tripId,
+                          );
+                          setNotice("已清除本标签页的分组草稿。");
+                        }}
+                      >
+                        清除分组草稿
+                      </button>
+                    )}
+                    <Link href={`${root}/plans`}>
+                      前往候选方案
+                      <IconArrowRight size={15} />
+                    </Link>
+                  </div>
+                </div>
+              </section>
+              <section id="impact" className={s.card}>
+                <div className={s.heading}>
+                  <h2>
+                    <IconClock />
+                    行程影响
+                  </h2>
+                  <Link href={`${root}/live`}>
+                    行中调整
+                    <IconChevronRight size={15} />
+                  </Link>
+                </div>
+                {view.version > 0 && <strong>第 {view.version} 版行程</strong>}
+                {view.affected.length ? (
+                  view.affected.map((item) => (
+                    <div className={s.row} key={item.id}>
+                      <strong>{item.title}</strong>
+                      <p>
+                        {dateTime(item.startAt)} — {dateTime(item.endAt)}
+                      </p>
+                    </div>
+                  ))
+                ) : (
+                  <p>
+                    <IconCheckCircle size={16} /> 暂无已知时间冲突。
+                  </p>
+                )}
+                {view.impactOptions.map((o) => (
+                  <p key={o.title}>
+                    <strong>{o.title}</strong> · {o.detail}
+                  </p>
+                ))}
+                {view.departureScope &&
+                  (view.departureScope.segmentIds.length > 0 ||
+                    view.departureScope.branchIds.length > 0) && (
+                    <>
+                      <p>
+                        可申请退出最晚参与时间之后的活动。共同活动需要其他参与者确认，跨越截止时间的活动请单独核对。
+                      </p>
+                      <label className={s.check}>
+                        <input
+                          type="checkbox"
+                          checked={departureConsent}
+                          onChange={(e) =>
+                            setDepartureConsent(e.target.checked)
+                          }
+                        />
+                        同意向受影响的成员公开本人退出后续活动的请求
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy || !departureConsent || !!dirty}
+                        onClick={() => void reportDeparture()}
+                      >
+                        提交后续活动变更
+                      </button>
+                    </>
+                  )}
+              </section>
+            </fieldset>
+            <aside className={s.sidebar}>
+              <section className={s.card}>
+                <div className={s.heading}>
+                  <h2>
+                    <IconCompass />
+                    我的协商进度
+                  </h2>
+                </div>
+                <nav aria-label="协商内容" className={s.index}>
+                  {steps.map((step) => (
+                    <a key={step.id} href={`#${step.id}`}>
+                      <span>{step.label}</span>
+                      <small>{step.detail}</small>
+                      <IconChevronRight size={15} />
+                    </a>
+                  ))}
+                </nav>
+                {saveButton}
+              </section>
+              {pending.length > 0 && (
+                <section className={s.reminders}>
+                  <h3>
+                    <IconSparkles size={17} />
+                    优先确认
+                  </h3>
+                  {pending.map((q) => (
+                    <details key={q.question}>
+                      <summary>
+                        {q.question}
+                        <IconChevronRight size={15} />
+                      </summary>
+                      <p>{q.reason}</p>
+                    </details>
+                  ))}
+                </section>
               )}
-            <Link className="button" href={`/trips/${tripId}/live`}>
-              查看行中变更与确认
-            </Link>
-          </section>
-          <button
-            className="primary"
-            disabled={busy}
-            onClick={() => void save()}
-          >
-            保存私密设置
-          </button>
-        </>
-      )}
-    </main>
+              <div className={s.privacy}>
+                <h3>
+                  <IconShield size={16} />
+                  隐私说明
+                </h3>
+                <p>
+                  原始需求仅本人可见。至少 3
+                  人同行，且全员评分并同意后，才会展示汇总。小团队仍可能从上下文推测出个人身份。
+                </p>
+              </div>
+            </aside>
+          </form>
+        )}
+      </div>
+    </AppShell>
   );
 }
