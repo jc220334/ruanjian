@@ -1,0 +1,52 @@
+{
+  "projectId": "2211065686442249106",
+  "title": "周末共创旅行助手 — Coastal Daylight",
+  "deviceType": "DESKTOP",
+  "lastSyncTime": "2026-12-11T12:08:00Z",
+  "designSystem": {
+    "assetId": "assets/4753164183526745504",
+    "displayName": "Coastal Daylight — 周末共创",
+    "colorMode": "LIGHT",
+    "primaryColor": "#0F766E",
+    "secondaryColor": "#E07A5F",
+    "tertiaryColor": "#2A9D8F",
+    "neutralColor": "#F6FAF9",
+    "headlineFont": "OUTFIT",
+    "bodyFont": "PLUS_JAKARTA_SANS",
+    "roundness": "ROUND_TWELVE"
+  },
+  "screens": {
+    "landing": {
+      "id": "77fbe3be488d4bad8b8c6832b19a83f7",
+      "title": "周末共创 — 桌面端着陆页",
+      "htmlPath": ".stitch/designs/landing.html",
+      "screenshotPath": ".stitch/designs/landing.png",
+      "width": 2560,
+      "height": 2048
+    },
+    "collaborate": {
+      "id": "8a3ae3d6cd494288aa6bf4a10047db0f",
+      "title": "周末共创 — 整理共识工作台",
+      "htmlPath": ".stitch/designs/collaborate.html",
+      "screenshotPath": ".stitch/designs/collaborate.png",
+      "width": 2560,
+      "height": 3156
+    },
+    "plans": {
+      "id": "b6774a3b653446a796617e222f42ed6a",
+      "title": "周末共创 — 比较方案工作台",
+      "htmlPath": ".stitch/designs/plans.html",
+      "screenshotPath": ".stitch/designs/plans.png",
+      "width": 2560,
+      "height": 2846
+    },
+    "final-plan": {
+      "id": "75dfe41637db4f7abcd97fdc06486e55",
+      "title": "周末共创 — 共享行程工作台",
+      "htmlPath": ".stitch/designs/final-plan.html",
+      "screenshotPath": ".stitch/designs/final-plan.png",
+      "width": 2560,
+      "height": 3548
+    }
+  }
+}

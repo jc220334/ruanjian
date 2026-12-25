@@ -9,7 +9,7 @@ const descriptions: Record<AiCallableToolName, string> = {
   quote_transport: "重新确认指定交通报价，只读。",
   search_hotels: "查询住宿价位和库存，只读。",
   get_weather: "查询目的地日期范围内的天气，只读。",
-  check_attraction: "查询景点开放和预约状态，只读。",
+  check_attraction: "核对景点开放时间、闭馆日与参考票价，只读。",
   create_booking_draft: "创建未支付、未确认的订单草稿。",
   quote_ride: "查询网约车估价并校验载客容量，只读。",
   create_ride_order_draft: "创建未叫车、未支付的打车订单草稿。",

@@ -5,6 +5,7 @@ import {
   createChangeSchema,
   listChanges,
 } from "@/lib/services/change-service";
+import { authorizeAndConsumeAiAccess } from "@/lib/security/ai-access";
 
 export async function GET(
   request: Request,
@@ -38,6 +39,7 @@ export async function POST(
 
   try {
     const { tripId } = await context.params;
+    await authorizeAndConsumeAiAccess({ request, tripId });
     return apiSuccess(await createChange(request, tripId, parsed.data), 201);
   } catch (error) {
     return handleRouteError(error);

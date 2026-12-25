@@ -5,6 +5,12 @@ import {
   extractTripMaterials,
   type ExtractTripResponseData,
 } from "../../../../../lib/ai/vision-service";
+import {
+  getDatabaseWorkspace,
+  isDatabaseMode,
+} from "../../../../../lib/db-services/trip-service";
+import { handleRouteError } from "../../../../../lib/route-error";
+import { authorizeAndConsumeAiAccess } from "../../../../../lib/security/ai-access";
 import type { ApiError, ApiSuccess } from "../../../../../types/trip";
 
 export const dynamic = "force-dynamic";
@@ -57,32 +63,51 @@ export async function POST(
     });
   }
 
-  const result = await extractTripMaterials({
-    tripId: tripId.trim(),
-    body: parsed.data,
-  });
-
-  if (!result.ok) {
-    return errorResponse(result.status, {
-      code: result.code,
-      message: result.message,
-      ...(result.field ? { field: result.field } : {}),
+  try {
+    await authorizeAndConsumeAiAccess({
+      request,
+      tripId: tripId.trim(),
     });
-  }
+    const body = isDatabaseMode()
+      ? {
+          ...parsed.data,
+          knownMembers: (
+            await getDatabaseWorkspace(request, tripId.trim())
+          ).members.map((member) => ({
+            id: member.id,
+            name: member.name,
+          })),
+        }
+      : parsed.data;
+    const result = await extractTripMaterials({
+      tripId: tripId.trim(),
+      body,
+    });
 
-  return NextResponse.json(
-    {
-      data: result.data,
-      meta: {
-        requestId: `req_${crypto.randomUUID()}`,
-        updatedAt: new Date().toISOString(),
+    if (!result.ok) {
+      return errorResponse(result.status, {
+        code: result.code,
+        message: result.message,
+        ...(result.field ? { field: result.field } : {}),
+      });
+    }
+
+    return NextResponse.json(
+      {
+        data: result.data,
+        meta: {
+          requestId: `req_${crypto.randomUUID()}`,
+          updatedAt: new Date().toISOString(),
+        },
       },
-    },
-    {
-      status: 200,
-      headers: {
-        "Cache-Control": "no-store",
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store",
+        },
       },
-    },
-  );
+    );
+  } catch (error) {
+    return handleRouteError(error);
+  }
 }

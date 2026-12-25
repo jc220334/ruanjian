@@ -18,6 +18,9 @@ model Trip {
   endAt                 DateTime
   status                String                 @default("draft")
   shareToken            String                 @unique
+  shareTokenCreatedAt   DateTime               @default(now())
+  shareTokenExpiresAt   DateTime?
+  shareTokenRevokedAt   DateTime?
   currentVersion        Int                    @default(0)
   currentPlanId         String?
   publishedByMemberId   String?
@@ -34,6 +37,8 @@ model Trip {
   changes               ChangeEventRecord[]
   notifications         Notification[]
   changeConfirmations   ChangeConfirmation[]
+  planVotes             PlanVote[]
+  transportEvidence     UserTransportEvidence[]
 
   @@index([createdAt])
 }
@@ -48,17 +53,22 @@ model PrivateTripProfile {
 }
 
 model Member {
-  id        String          @id @default(cuid())
-  tripId    String
-  name      String
-  role      String          @default("member")
-  maxBudget Int?
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-  trip      Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  sessions  MemberSession[]
+  id               String          @id @default(cuid())
+  tripId           String
+  name             String
+  role             String          @default("member")
+  age              Int?
+  maxBudget        Int?
+  recoveryCodeHash String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  trip             Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  sessions         MemberSession[]
+  planVotes        PlanVote[]
+  uploadedTransportEvidence UserTransportEvidence[]
 
   @@index([tripId])
+  @@index([tripId, recoveryCodeHash])
 }
 
 model MemberSession {
@@ -84,8 +94,27 @@ model Plan {
   updatedAt        DateTime      @updatedAt
   trip             Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
   versions         PlanVersion[]
+  votes            PlanVote[]
+  transportEvidence UserTransportEvidence[]
 
   @@index([tripId])
+}
+
+model PlanVote {
+  id        String   @id @default(cuid())
+  tripId    String
+  planId    String
+  memberId  String
+  stance    String
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  member    Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, memberId])
+  @@index([tripId, planId])
 }
 
 model PlanVersion {
@@ -136,6 +165,71 @@ model AiRunRecord {
   createdAt            DateTime @default(now())
 
   @@index([tripId, createdAt])
+}
+
+model MapQuotaCounter {
+  id        String   @id @default(cuid())
+  scopeKey  String
+  dayKey    String
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([scopeKey, dayKey])
+  @@index([dayKey])
+}
+
+model MapCacheEntry {
+  key        String   @id
+  kind       String
+  valueJson  String
+  fetchedAt  DateTime
+  expiresAt  DateTime
+  staleUntil DateTime
+  updatedAt  DateTime @updatedAt
+
+  @@index([kind, expiresAt])
+  @@index([staleUntil])
+}
+
+model UserTransportEvidence {
+  id                     String   @id @default(cuid())
+  tripId                 String
+  planId                 String?
+  uploadedByMemberId     String
+  direction              String
+  scope                  String
+  applicableMemberIdsJson String
+  category               String
+  channel                String
+  serviceNumber          String
+  originName             String
+  destinationName        String
+  departAt               DateTime
+  arriveAt               DateTime
+  dateInferred           Boolean  @default(false)
+  uncertainFieldsJson    String   @default("[]")
+  durationMinutes        Int?
+  passengerCount         Int?
+  priceCents             Int?
+  priceVisibility        String
+  seatClass              String?
+  baggage                String?
+  transferInfo           String?
+  source                 String   @default("user_screenshot")
+  dataConfidence         String   @default("unconfirmed_screenshot")
+  selectionStatus        String   @default("pending_confirmation")
+  bookingStatus          String   @default("unbooked")
+  extractionConfidence   Float
+  uploadedAt             DateTime @default(now())
+  userConfirmedAt        DateTime?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  trip                   Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  plan                   Plan?    @relation(fields: [planId], references: [id], onDelete: SetNull)
+  uploadedByMember       Member   @relation(fields: [uploadedByMemberId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, direction, selectionStatus])
+  @@index([uploadedByMemberId, createdAt])
 }
 
 model CostItem {

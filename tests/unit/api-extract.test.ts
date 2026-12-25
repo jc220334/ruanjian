@@ -1,8 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SAMPLE_SCREENSHOT_PNG_DATA_URL } from "../../ai";
 import { POST } from "../../app/api/trips/[tripId]/extract/route";
 import { extractTripMaterials } from "../../lib/ai/vision-service";
+import { resetAiRateLimitForTests } from "@/lib/security/rate-limit";
+
+beforeEach(() => {
+  vi.stubEnv("TRIP_DATA_MODE", "mock");
+  vi.stubEnv("DEEPSEEK_PROVIDER_MODE", "mock");
+  vi.stubEnv("VISION_PROVIDER_MODE", "mock");
+  vi.stubEnv("AI_RATE_LIMIT_PER_MINUTE", "100");
+  vi.stubEnv("AI_DAILY_QUOTA", "1000");
+  resetAiRateLimitForTests();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  resetAiRateLimitForTests();
+});
 
 describe("POST /api/trips/[tripId]/extract & vision-service", () => {
   it("returns 400 INVALID_REQUEST on malformed JSON or empty materials", async () => {

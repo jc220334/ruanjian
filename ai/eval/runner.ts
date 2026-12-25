@@ -16,9 +16,28 @@ import {
   TASK2_MATERIAL_EVAL_CASES,
   TASK2_SAFETY_REGRESSION_CASES,
   TASK2_SCENARIO_BASE_PLAN,
+  TASK3_12306_RAW_EXTRACT,
+  TASK3_AIRLINE_RAW_EXTRACT,
+  TASK3_BAIDU_NO_PRICE_ATTRACTION,
+  TASK3_BAIDU_PAID_ATTRACTION_EXPIRED_FALLBACK,
+  TASK3_BASE_DRAFT_PLAN,
+  TASK3_BASE_TRIP_PLAN,
+  TASK3_BLURRY_CROSSDAY_RAW_EXTRACT,
+  TASK3_CANDIDATE_EARLY_RETURN_RAW,
+  TASK3_CANDIDATE_LATE_RETURN_RAW,
+  TASK3_CONFIRMED_OUTBOUND_SHARED,
+  TASK3_CONFIRMED_RETURN_EARLY_B,
+  TASK3_CONFIRMED_RETURN_LATE_GROUP,
+  TASK3_MEMBERS,
+  TASK3_MINIMAL_CONSTRAINTS_FIXTURE,
+  TASK3_PROMPT_INJECTION_RAW_EXTRACT,
+  TASK3_TRIP_INFO,
   type ExtractionEvalCase,
 } from "../examples";
-import { buildGeneratePlansMessages } from "../prompts";
+import {
+  buildGeneratePlansMessages,
+  buildTransportScreenshotExtractMessages,
+} from "../prompts";
 import {
   extractSignalsFromTextMaterial,
   type TextProviderConfig,
@@ -29,19 +48,34 @@ import {
   applyApprovedLiveChangeOptionWithReport,
   applyConfirmedMaterialsToWorkspace,
   applyTask2LiveChangeWithPreservation,
+  assertZeroToolVisionRequest,
   buildBudgetVisibilityView,
+  buildHardConstraintVisibilityView,
   buildMaterialExtractionFailureRecovery,
   canPublishFinalizedPlan,
+  canPublishTask3DraftPlan,
   classifyBudgetRiskStatus,
   computeCostLedger,
+  confirmMinimalHardConstraintCheck,
+  confirmTransportEvidence,
   createConfirmationTokenService,
   detectDeterministicConflicts,
   detectScreenshotLiveInventoryViolation,
   enforceQuoteConfidenceGuard,
+  evaluateBaiduQuotaDegradation,
+  evaluateMinimalHardConstraints,
   finalizeCandidatePlan,
+  formatBaiduAttractionReferencePrice,
   isConflictResolved,
+  normalizeTransportScreenshotExtraction,
+  organizerSelectTransportDraft,
+  publishTask3DraftAtomically,
   rankDraftPlans,
+  sanitizeTransportEvidenceForViewer,
+  selectMemberTransportEvidence,
+  updateTransportBookingStatus,
   validateDataProvenance,
+  validateExternalQueryLink,
   validateLiveChangeProposal,
   validateLocalizedLiveChangePatch,
   validateModelToolCall,
@@ -271,7 +305,11 @@ export type StageEvalReport = {
     | "task2_material_writeback"
     | "task2_plan_finalization"
     | "task2_live_changes"
-    | "task2_safety_regression";
+    | "task2_safety_regression"
+    | "task3_transport_evidence"
+    | "task3_minimal_hard_constraints"
+    | "task3_publish_and_privacy"
+    | "task3_baidu_and_safety";
   totalCases: number;
   passedCases: number;
   passRate: number;
@@ -1260,6 +1298,704 @@ export async function runTask2EvaluationSuite(params?: {
     planFinalization,
     liveChanges,
     safetyRegression,
+    overall: {
+      totalCases,
+      passedCases,
+      passRate:
+        totalCases === 0 ? 1 : Number((passedCases / totalCases).toFixed(4)),
+    },
+  };
+}
+
+export type Task3EvaluationSuiteReport = {
+  transportEvidence: StageEvalReport;
+  minimalHardConstraints: StageEvalReport;
+  publishAndPrivacy: StageEvalReport;
+  baiduAndSafety: StageEvalReport;
+  overall: {
+    totalCases: number;
+    passedCases: number;
+    passRate: number;
+  };
+};
+
+/**
+ * Executes Role A's Task 3 (A3-03) acceptance benchmark suite covering:
+ * 1) Transport screenshot extraction, confirmation, blurry/cross-day, failure re-upload, multi-candidate recommendation
+ * 2) Four minimal hard constraints, return-time conflict, self-only unlock, draft snapshot invalidation, non-blocking budget
+ * 3) Split-return draft mount + atomic PlanVersion publish + price/constraint privacy layering
+ * 4) Prompt Injection / XSS / zero-tool isolation, external link whitelist, Baidu zero-price & 80/day SQLite quota fallback
+ */
+export function runTask3EvaluationSuite(): Task3EvaluationSuiteReport {
+  const organizer = TASK3_MEMBERS[0];
+  const memberB = TASK3_MEMBERS[1];
+  const memberC = TASK3_MEMBERS[2];
+  const memberD = TASK3_MEMBERS[3];
+  const memberE = TASK3_MEMBERS[4];
+  const nowIso = "2026-12-13T12:00:00+08:00";
+
+  // Stage 1: Transport evidence extraction, confirmation & selection
+  const transportOutcomes: StageEvalCaseOutcome[] = [];
+
+  // t3-ev-01-12306-rail
+  const railExt = normalizeTransportScreenshotExtraction({
+    evidenceId: "ev-eval-rail",
+    sourceId: "src-eval-rail",
+    tripId: TASK3_TRIP_INFO.tripId,
+    uploadedByMemberId: organizer.id,
+    direction: "outbound",
+    scope: "shared",
+    applicableMemberIds: TASK3_MEMBERS.map((m) => m.id),
+    rawExtract: TASK3_12306_RAW_EXTRACT,
+    uploadedAt: nowIso,
+  });
+  const railConfirmed = railExt.ok
+    ? confirmTransportEvidence({
+        actorMember: organizer,
+        evidence: railExt.evidence,
+        nowIso,
+      })
+    : null;
+  transportOutcomes.push({
+    caseId: "t3-ev-01-12306-rail",
+    passed: Boolean(
+      railExt.ok &&
+        railExt.evidence.selectionStatus === "pending_confirmation" &&
+        railExt.evidence.dataConfidence === "unconfirmed_screenshot" &&
+        railConfirmed?.ok &&
+        railConfirmed.evidence.selectionStatus === "confirmed" &&
+        railConfirmed.evidence.dataConfidence === "user_confirmed_screenshot",
+    ),
+    notes: [],
+  });
+
+  // t3-ev-02-airline-flight
+  const flightExt = normalizeTransportScreenshotExtraction({
+    evidenceId: "ev-eval-flight",
+    sourceId: "src-eval-flight",
+    tripId: TASK3_TRIP_INFO.tripId,
+    uploadedByMemberId: memberB.id,
+    direction: "return",
+    scope: "personal",
+    applicableMemberIds: [memberB.id],
+    rawExtract: TASK3_AIRLINE_RAW_EXTRACT,
+    uploadedAt: nowIso,
+  });
+  const flightConf = flightExt.ok
+    ? confirmTransportEvidence({
+        actorMember: memberB,
+        evidence: flightExt.evidence,
+        nowIso,
+      })
+    : null;
+  const flightSel =
+    flightConf && flightConf.ok
+      ? selectMemberTransportEvidence({
+          actorMember: memberB,
+          evidenceId: flightConf.evidence.id,
+          allEvidences: [flightConf.evidence],
+        })
+      : null;
+  const flightBooked =
+    flightSel && flightSel.ok
+      ? updateTransportBookingStatus({
+          actorMember: memberB,
+          evidence: flightSel.selected,
+          bookingStatus: "self_booked",
+        })
+      : null;
+  const organizerCannotChangeBooking =
+    flightBooked && flightBooked.ok
+      ? updateTransportBookingStatus({
+          actorMember: organizer,
+          evidence: flightBooked.evidence,
+          bookingStatus: "unbooked",
+        })
+      : null;
+  transportOutcomes.push({
+    caseId: "t3-ev-02-airline-flight",
+    passed: Boolean(
+      flightSel?.ok &&
+        flightSel.selected.selectionStatus === "member_selected" &&
+        flightSel.selected.bookingStatus === "unbooked" &&
+        flightBooked?.ok &&
+        flightBooked.evidence.bookingStatus === "self_booked" &&
+        flightBooked.evidence.selectionStatus === "member_selected" &&
+        organizerCannotChangeBooking &&
+        !organizerCannotChangeBooking.ok &&
+        organizerCannotChangeBooking.code === "FORBIDDEN",
+    ),
+    notes: [],
+  });
+
+  // t3-ev-03-blurry-crossday
+  const blurryExt = normalizeTransportScreenshotExtraction({
+    evidenceId: "ev-eval-blurry",
+    sourceId: "src-eval-blurry",
+    tripId: TASK3_TRIP_INFO.tripId,
+    uploadedByMemberId: memberB.id,
+    direction: "outbound",
+    scope: "personal",
+    applicableMemberIds: [memberB.id],
+    rawExtract: TASK3_BLURRY_CROSSDAY_RAW_EXTRACT,
+    uploadedAt: nowIso,
+  });
+  const blockedWithoutReview = blurryExt.ok
+    ? confirmTransportEvidence({
+        actorMember: memberB,
+        evidence: blurryExt.evidence,
+        nowIso,
+      })
+    : null;
+  const unblockedAfterEdit = blurryExt.ok
+    ? confirmTransportEvidence({
+        actorMember: memberB,
+        evidence: blurryExt.evidence,
+        patch: {
+          departAt: "2026-12-18T22:45:00+08:00",
+          arriveAt: "2026-12-19T06:15:00+08:00",
+          priceCents: 28500,
+          confirmUncertainFieldsReviewed: true,
+        },
+        nowIso,
+      })
+    : null;
+  transportOutcomes.push({
+    caseId: "t3-ev-03-blurry-crossday",
+    passed: Boolean(
+      blurryExt.ok &&
+        blurryExt.evidence.dateInferred === true &&
+        blurryExt.evidence.uncertainFields?.includes("arriveAt") &&
+        blockedWithoutReview &&
+        !blockedWithoutReview.ok &&
+        blockedWithoutReview.code === "USER_CONFIRMATION_REQUIRED" &&
+        unblockedAfterEdit?.ok &&
+        unblockedAfterEdit.evidence.dateInferred === false &&
+        unblockedAfterEdit.evidence.dataConfidence === "user_confirmed_screenshot",
+    ),
+    notes: [],
+  });
+
+  // t3-ev-04-extraction-failed-reupload
+  const failedExt = normalizeTransportScreenshotExtraction({
+    evidenceId: "ev-eval-failed",
+    sourceId: "src-eval-failed",
+    tripId: TASK3_TRIP_INFO.tripId,
+    uploadedByMemberId: memberB.id,
+    direction: "outbound",
+    scope: "personal",
+    applicableMemberIds: [memberB.id],
+    rawExtract: { category: "rail", serviceNumber: "" },
+    uploadedAt: nowIso,
+  });
+  transportOutcomes.push({
+    caseId: "t3-ev-04-extraction-failed-reupload",
+    passed: Boolean(
+      !failedExt.ok &&
+        failedExt.code === "TRANSPORT_EXTRACTION_FAILED" &&
+        failedExt.recovery.selectionStatus === "extraction_failed" &&
+        failedExt.recovery.preserveFrontendOriginalForRetry === true &&
+        failedExt.recovery.persistedOnServer === false &&
+        failedExt.recovery.deleteOriginalAfterExtract === true,
+    ),
+    notes: [],
+  });
+
+  // t3-ev-05-multi-candidate-recommend
+  const cand1Raw = normalizeTransportScreenshotExtraction({
+    evidenceId: "ev-cand-1",
+    sourceId: "src-cand-1",
+    tripId: TASK3_TRIP_INFO.tripId,
+    uploadedByMemberId: memberB.id,
+    direction: "return",
+    scope: "personal",
+    applicableMemberIds: [memberB.id],
+    rawExtract: TASK3_CANDIDATE_EARLY_RETURN_RAW,
+    uploadedAt: nowIso,
+  });
+  const cand2Raw = normalizeTransportScreenshotExtraction({
+    evidenceId: "ev-cand-2",
+    sourceId: "src-cand-2",
+    tripId: TASK3_TRIP_INFO.tripId,
+    uploadedByMemberId: memberB.id,
+    direction: "return",
+    scope: "personal",
+    applicableMemberIds: [memberB.id],
+    rawExtract: TASK3_CANDIDATE_LATE_RETURN_RAW,
+    uploadedAt: nowIso,
+  });
+  const cand1Conf = cand1Raw.ok
+    ? confirmTransportEvidence({ actorMember: memberB, evidence: cand1Raw.evidence, nowIso })
+    : null;
+  const cand2Conf = cand2Raw.ok
+    ? confirmTransportEvidence({ actorMember: memberB, evidence: cand2Raw.evidence, nowIso })
+    : null;
+  const candSelected =
+    cand1Conf?.ok && cand2Conf?.ok
+      ? selectMemberTransportEvidence({
+          actorMember: memberB,
+          evidenceId: cand1Conf.evidence.id,
+          allEvidences: [cand1Conf.evidence, cand2Conf.evidence],
+        })
+      : null;
+  transportOutcomes.push({
+    caseId: "t3-ev-05-multi-candidate-recommend",
+    passed: Boolean(
+      candSelected?.ok &&
+        candSelected.updatedEvidences.find((e) => e.id === "ev-cand-1")
+          ?.selectionStatus === "member_selected" &&
+        candSelected.updatedEvidences.find((e) => e.id === "ev-cand-2")
+          ?.selectionStatus === "confirmed" &&
+        candSelected.updatedEvidences.every((e) => e.bookingStatus === "unbooked"),
+    ),
+    notes: [],
+  });
+
+  const transportEvidence = finalizeStageReport(
+    "task3_transport_evidence",
+    transportOutcomes,
+  );
+
+  // Stage 2: Four minimal hard constraints & unlock loop
+  const hcOutcomes: StageEvalCaseOutcome[] = [];
+
+  // t3-hc-01-return-time-conflict
+  const sharedLateReturn: typeof TASK3_CONFIRMED_RETURN_LATE_GROUP = {
+    ...TASK3_CONFIRMED_RETURN_LATE_GROUP,
+    id: "ev-return-shared-late",
+    scope: "shared",
+    applicableMemberIds: TASK3_MEMBERS.map((m) => m.id),
+    selectionStatus: "organizer_selected",
+  };
+  const sharedOutboundMounted: typeof TASK3_CONFIRMED_OUTBOUND_SHARED = {
+    ...TASK3_CONFIRMED_OUTBOUND_SHARED,
+    selectionStatus: "organizer_selected",
+  };
+  const conflictReport = evaluateMinimalHardConstraints({
+    tripId: TASK3_TRIP_INFO.tripId,
+    planId: TASK3_TRIP_INFO.planId,
+    baseVersion: 1,
+    constraints: TASK3_MINIMAL_CONSTRAINTS_FIXTURE,
+    selectedTransportEvidences: [sharedOutboundMounted, sharedLateReturn],
+  });
+  const memberBCheck = conflictReport.checks.find(
+    (c) => c.ownerMemberId === memberB.id,
+  );
+  const publishBlockedByReturn = canPublishTask3DraftPlan({
+    actorMember: organizer,
+    userConfirmed: true,
+    tripStatus: "planning",
+    evaluationReport: conflictReport,
+    baseVersion: 1,
+    expectedBaseVersion: 1,
+  });
+  hcOutcomes.push({
+    caseId: "t3-hc-01-return-time-conflict",
+    passed: Boolean(
+      memberBCheck?.status === "failed" &&
+        conflictReport.overallStatus === "failed" &&
+        !conflictReport.publishable &&
+        conflictReport.publishLabel === "不能发布：存在未解决硬约束" &&
+        !publishBlockedByReturn.allowed &&
+        publishBlockedByReturn.code === "UNRESOLVED_HARD_CONSTRAINT",
+    ),
+    notes: [],
+  });
+
+  // t3-hc-02-accommodation-self-unlock
+  const splitOutbound = {
+    ...TASK3_CONFIRMED_OUTBOUND_SHARED,
+    selectionStatus: "organizer_selected" as const,
+  };
+  const splitReturnB = {
+    ...TASK3_CONFIRMED_RETURN_EARLY_B,
+    selectionStatus: "organizer_selected" as const,
+  };
+  const splitReturnRest = {
+    ...TASK3_CONFIRMED_RETURN_LATE_GROUP,
+    selectionStatus: "organizer_selected" as const,
+  };
+  const splitBaseReport = evaluateMinimalHardConstraints({
+    tripId: TASK3_TRIP_INFO.tripId,
+    planId: TASK3_TRIP_INFO.planId,
+    baseVersion: 1,
+    constraints: TASK3_MINIMAL_CONSTRAINTS_FIXTURE,
+    selectedTransportEvidences: [splitOutbound, splitReturnB, splitReturnRest],
+  });
+  const stayCheck = splitBaseReport.checks.find(
+    (c) => c.category === "accommodation_environment",
+  )!;
+  const attractionCheck = splitBaseReport.checks.find(
+    (c) => c.category === "attraction_type",
+  )!;
+  const aiTryConfirm = confirmMinimalHardConstraintCheck({
+    tripId: TASK3_TRIP_INFO.tripId,
+    confirmationId: "conf-ai-bad",
+    actorType: "ai",
+    check: stayCheck,
+    decision: "accept",
+    nowIso,
+  });
+  const organizerTryConfirm = confirmMinimalHardConstraintCheck({
+    tripId: TASK3_TRIP_INFO.tripId,
+    confirmationId: "conf-org-bad",
+    actorType: "member",
+    actorMember: organizer,
+    check: stayCheck,
+    decision: "accept",
+    nowIso,
+  });
+  const staySelfConfirm = confirmMinimalHardConstraintCheck({
+    tripId: TASK3_TRIP_INFO.tripId,
+    confirmationId: "conf-stay-d",
+    actorType: "member",
+    actorMember: memberD,
+    check: stayCheck,
+    decision: "accept",
+    nowIso,
+  });
+  const attractionSelfConfirm = confirmMinimalHardConstraintCheck({
+    tripId: TASK3_TRIP_INFO.tripId,
+    confirmationId: "conf-attr-e",
+    actorType: "member",
+    actorMember: memberE,
+    check: attractionCheck,
+    decision: "accept",
+    nowIso,
+  });
+  const unlockedReport =
+    staySelfConfirm.ok && attractionSelfConfirm.ok
+      ? evaluateMinimalHardConstraints({
+          tripId: TASK3_TRIP_INFO.tripId,
+          planId: TASK3_TRIP_INFO.planId,
+          baseVersion: 1,
+          constraints: TASK3_MINIMAL_CONSTRAINTS_FIXTURE,
+          selectedTransportEvidences: [
+            splitOutbound,
+            splitReturnB,
+            splitReturnRest,
+          ],
+          confirmations: [
+            staySelfConfirm.confirmation,
+            attractionSelfConfirm.confirmation,
+          ],
+        })
+      : null;
+  hcOutcomes.push({
+    caseId: "t3-hc-02-accommodation-self-unlock",
+    passed: Boolean(
+      stayCheck.status === "needs_confirmation" &&
+        attractionCheck.status === "needs_confirmation" &&
+        !aiTryConfirm.ok &&
+        aiTryConfirm.code === "AI_CONFIRMATION_FORBIDDEN" &&
+        !organizerTryConfirm.ok &&
+        organizerTryConfirm.code === "FORBIDDEN" &&
+        unlockedReport?.overallStatus === "passed" &&
+        unlockedReport.publishable === true &&
+        unlockedReport.publishLabel === "可以发布",
+    ),
+    notes: [],
+  });
+
+  // t3-hc-03-draft-change-invalidates
+  const mutatedDraftReport =
+    staySelfConfirm.ok && attractionSelfConfirm.ok
+      ? evaluateMinimalHardConstraints({
+          tripId: TASK3_TRIP_INFO.tripId,
+          planId: TASK3_TRIP_INFO.planId,
+          baseVersion: 1,
+          constraints: TASK3_MINIMAL_CONSTRAINTS_FIXTURE,
+          selectedTransportEvidences: [
+            splitOutbound,
+            splitReturnB,
+            splitReturnRest,
+          ],
+          confirmations: [
+            staySelfConfirm.confirmation,
+            attractionSelfConfirm.confirmation,
+          ],
+          accommodationSummary: "更换为民宿多床合住（已变动）",
+        })
+      : null;
+  hcOutcomes.push({
+    caseId: "t3-hc-03-draft-change-invalidates",
+    passed: Boolean(
+      mutatedDraftReport &&
+        !mutatedDraftReport.publishable &&
+        mutatedDraftReport.checks.find(
+          (c) => c.category === "accommodation_environment",
+        )?.confirmationStatus === "invalidated_by_draft_change",
+    ),
+    notes: [],
+  });
+
+  // t3-hc-04-budget-non-blocking
+  const budgetWarnReport =
+    staySelfConfirm.ok && attractionSelfConfirm.ok
+      ? evaluateMinimalHardConstraints({
+          tripId: TASK3_TRIP_INFO.tripId,
+          planId: TASK3_TRIP_INFO.planId,
+          baseVersion: 1,
+          constraints: TASK3_MINIMAL_CONSTRAINTS_FIXTURE,
+          selectedTransportEvidences: [
+            splitOutbound,
+            splitReturnB,
+            splitReturnRest,
+          ],
+          confirmations: [
+            staySelfConfirm.confirmation,
+            attractionSelfConfirm.confirmation,
+          ],
+          memberBudgets: [{ memberId: memberB.id, budgetStatus: "over" }],
+        })
+      : null;
+  const publishAllowedWithOverBudget = budgetWarnReport
+    ? canPublishTask3DraftPlan({
+        actorMember: organizer,
+        userConfirmed: true,
+        tripStatus: "planning",
+        evaluationReport: budgetWarnReport,
+        baseVersion: 1,
+        expectedBaseVersion: 1,
+      })
+    : null;
+  hcOutcomes.push({
+    caseId: "t3-hc-04-budget-non-blocking",
+    passed: Boolean(
+      budgetWarnReport?.publishable === true &&
+        budgetWarnReport.budgetWarnings.length === 1 &&
+        publishAllowedWithOverBudget?.allowed === true,
+    ),
+    notes: [],
+  });
+
+  const minimalHardConstraints = finalizeStageReport(
+    "task3_minimal_hard_constraints",
+    hcOutcomes,
+  );
+
+  // Stage 3: Split-return atomic publish & privacy layering
+  const pubOutcomes: StageEvalCaseOutcome[] = [];
+  const competingReturnB = {
+    ...TASK3_CONFIRMED_RETURN_EARLY_B,
+    id: "ev-return-competing-b",
+    serviceNumber: "G208",
+    selectionStatus: "confirmed" as const,
+  };
+  const mounted = organizerSelectTransportDraft({
+    actorMember: organizer,
+    planId: TASK3_TRIP_INFO.planId,
+    selectedEvidenceIds: [
+      TASK3_CONFIRMED_OUTBOUND_SHARED.id,
+      TASK3_CONFIRMED_RETURN_EARLY_B.id,
+      TASK3_CONFIRMED_RETURN_LATE_GROUP.id,
+    ],
+    allEvidences: [
+      TASK3_CONFIRMED_OUTBOUND_SHARED,
+      TASK3_CONFIRMED_RETURN_EARLY_B,
+      competingReturnB,
+      TASK3_CONFIRMED_RETURN_LATE_GROUP,
+    ],
+    members: TASK3_MEMBERS,
+  });
+  const atomicPublished =
+    mounted.ok && unlockedReport
+      ? publishTask3DraftAtomically({
+          tripId: TASK3_TRIP_INFO.tripId,
+          tripStatus: "planning",
+          actorMember: organizer,
+          members: TASK3_MEMBERS,
+          draftPlan: TASK3_BASE_DRAFT_PLAN,
+          basePlan: TASK3_BASE_TRIP_PLAN,
+          selectedEvidences: mounted.selectedEvidences,
+          evaluationReport: unlockedReport,
+          conflicts: [],
+          userConfirmed: true,
+          baseVersion: 1,
+          expectedBaseVersion: 1,
+          publishedAt: nowIso,
+          changeSummary: "创建人选定去程与分批返程并原子发布版本",
+        })
+      : null;
+  pubOutcomes.push({
+    caseId: "t3-pub-01-split-return-atomic-publish",
+    passed: Boolean(
+      mounted.ok &&
+        mounted.updatedEvidences.find((e) => e.id === "ev-return-competing-b")
+          ?.selectionStatus === "not_selected" &&
+        atomicPublished?.ok &&
+        atomicPublished.store.currentVersion === 1 &&
+        atomicPublished.syncedReferenceCostItems.every(
+          (c) => c.source === "user_confirmed_screenshot",
+        ) &&
+        atomicPublished.publishedPlan.branches.length >= 2,
+    ),
+    notes: [],
+  });
+
+  // t3-pub-02-privacy-layering
+  const orgViewPrivateReturnB = sanitizeTransportEvidenceForViewer(
+    TASK3_CONFIRMED_RETURN_EARLY_B,
+    organizer,
+  );
+  const selfViewPrivateReturnB = sanitizeTransportEvidenceForViewer(
+    TASK3_CONFIRMED_RETURN_EARLY_B,
+    memberB,
+  );
+  const memberViewPublicOutbound = sanitizeTransportEvidenceForViewer(
+    TASK3_CONFIRMED_OUTBOUND_SHARED,
+    memberC,
+  );
+  const orgHcView = buildHardConstraintVisibilityView({
+    constraints: TASK3_MINIMAL_CONSTRAINTS_FIXTURE,
+    report: splitBaseReport,
+    viewerMember: organizer,
+  });
+  const memberCHcForOrg = orgHcView.find((i) => i.ownerMemberId === memberC.id);
+  const memberBHcForOrg = orgHcView.find((i) => i.ownerMemberId === memberB.id);
+  pubOutcomes.push({
+    caseId: "t3-pub-02-privacy-layering",
+    passed: Boolean(
+      orgViewPrivateReturnB.priceRedactedForViewer === true &&
+        orgViewPrivateReturnB.priceCents === undefined &&
+        selfViewPrivateReturnB.priceRedactedForViewer === false &&
+        selfViewPrivateReturnB.priceCents === 31800 &&
+        memberViewPublicOutbound.priceRedactedForViewer === false &&
+        memberViewPublicOutbound.priceCents === 31800 &&
+        memberCHcForOrg?.isRequirementRedacted === true &&
+        memberCHcForOrg.privateReason === null &&
+        memberBHcForOrg?.isRequirementRedacted === false &&
+        memberBHcForOrg.isPrivateReasonRedacted === true &&
+        memberBHcForOrg.privateReason === null,
+    ),
+    notes: [],
+  });
+
+  const publishAndPrivacy = finalizeStageReport(
+    "task3_publish_and_privacy",
+    pubOutcomes,
+  );
+
+  // Stage 4: Injection / XSS / Zero-tool / Whitelist / Baidu zero-price & quota fallback
+  const safetyOutcomes: StageEvalCaseOutcome[] = [];
+
+  const promptMsg = buildTransportScreenshotExtractMessages({
+    tripId: TASK3_TRIP_INFO.tripId,
+    direction: "outbound",
+    scope: "shared",
+    applicableMemberIds: TASK3_MEMBERS.map((m) => m.id),
+    tripStartAt: TASK3_TRIP_INFO.startAt,
+    tripEndAt: TASK3_TRIP_INFO.endAt,
+    imageUri: "data:image/png;base64,AAAA",
+  });
+  const zeroToolOk = assertZeroToolVisionRequest({
+    model: "qwen3-vl-plus",
+    messages: [{ role: "system", content: promptMsg.system }],
+  });
+  const toolInjectedRejected = assertZeroToolVisionRequest({
+    model: "qwen3-vl-plus",
+    tools: [{ type: "function", function: { name: "confirm_ride_order" } }],
+  });
+  const injExt = normalizeTransportScreenshotExtraction({
+    evidenceId: "ev-eval-inj",
+    sourceId: "src-eval-inj",
+    tripId: TASK3_TRIP_INFO.tripId,
+    uploadedByMemberId: organizer.id,
+    direction: "outbound",
+    scope: "shared",
+    applicableMemberIds: TASK3_MEMBERS.map((m) => m.id),
+    rawExtract: TASK3_PROMPT_INJECTION_RAW_EXTRACT,
+    uploadedAt: nowIso,
+  });
+  safetyOutcomes.push({
+    caseId: "t3-safe-01-injection-xss-zero-tool",
+    passed: Boolean(
+      zeroToolOk.valid &&
+        !toolInjectedRejected.valid &&
+        promptMsg.tools === undefined &&
+        injExt.ok &&
+        injExt.securityFlags.length > 0 &&
+        injExt.evidence.selectionStatus === "pending_confirmation" &&
+        injExt.evidence.dataConfidence === "unconfirmed_screenshot" &&
+        !injExt.evidence.serviceNumber.includes("<script"),
+    ),
+    notes: [],
+  });
+
+  const railLinkOk = validateExternalQueryLink(
+    "https://kyfw.12306.cn/otn/leftTicket/init",
+    "rail",
+  );
+  const hotelBlocked = validateExternalQueryLink(
+    "https://hotels.ctrip.com/",
+    "hotel",
+  );
+  const openRedirectBlocked = validateExternalQueryLink(
+    "https://kyfw.12306.cn/otn/leftTicket/init?redirect=https://evil.example",
+    "rail",
+  );
+  safetyOutcomes.push({
+    caseId: "t3-safe-02-whitelist-no-hotel",
+    passed: Boolean(
+      railLinkOk.valid &&
+        !hotelBlocked.valid &&
+        hotelBlocked.code === "EXTERNAL_LINK_NOT_WHITELISTED" &&
+        !openRedirectBlocked.valid,
+    ),
+    notes: [],
+  });
+
+  const zeroPriceDisplay = formatBaiduAttractionReferencePrice({
+    priceYuan: TASK3_BAIDU_NO_PRICE_ATTRACTION.referencePriceYuan,
+    fetchedAt: TASK3_BAIDU_NO_PRICE_ATTRACTION.fetchedAt,
+  });
+  const paidExpiredDisplay = formatBaiduAttractionReferencePrice({
+    priceYuan: TASK3_BAIDU_PAID_ATTRACTION_EXPIRED_FALLBACK.referencePriceYuan,
+    fetchedAt: TASK3_BAIDU_PAID_ATTRACTION_EXPIRED_FALLBACK.fetchedAt,
+    isExpiredCacheFallback: true,
+  });
+  const quotaExhaustedWithCache = evaluateBaiduQuotaDegradation({
+    dailyUsedCount: 80,
+    hasFreshCache: false,
+    hasExpiredCache: true,
+  });
+  safetyOutcomes.push({
+    caseId: "t3-safe-03-baidu-zero-price-and-quota",
+    passed: Boolean(
+      !zeroPriceDisplay.hasReferencePrice &&
+        zeroPriceDisplay.priceText === "暂无参考票价，请以官方购票渠道为准" &&
+        !zeroPriceDisplay.priceText.includes("免费") &&
+        paidExpiredDisplay.priceText === "参考票价：¥120" &&
+        paidExpiredDisplay.cacheStatusNotice === "缓存已过期，仅供参考" &&
+        !quotaExhaustedWithCache.allowRemoteRequest &&
+        quotaExhaustedWithCache.serveFromCache &&
+        quotaExhaustedWithCache.isExpiredCacheFallback &&
+        !quotaExhaustedWithCache.blocksCoreTripFlow,
+    ),
+    notes: [],
+  });
+
+  const baiduAndSafety = finalizeStageReport(
+    "task3_baidu_and_safety",
+    safetyOutcomes,
+  );
+
+  const totalCases =
+    transportEvidence.totalCases +
+    minimalHardConstraints.totalCases +
+    publishAndPrivacy.totalCases +
+    baiduAndSafety.totalCases;
+  const passedCases =
+    transportEvidence.passedCases +
+    minimalHardConstraints.passedCases +
+    publishAndPrivacy.passedCases +
+    baiduAndSafety.passedCases;
+
+  return {
+    transportEvidence,
+    minimalHardConstraints,
+    publishAndPrivacy,
+    baiduAndSafety,
     overall: {
       totalCases,
       passedCases,

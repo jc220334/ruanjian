@@ -170,7 +170,8 @@ export function Negotiation({ tripId }: { tripId: string }) {
         ],
       }),
     );
-    setNotice("已准备分组草稿，请到候选方案页选择方案并重新校验。");
+    sessionStorage.removeItem("weekend:final-preview:" + tripId);
+    setNotice("已准备分组草稿，预览时将优先使用分组安排。请到候选方案页重新校验。");
   }
   return (
     <main className="travel-shell">
@@ -476,6 +477,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
               <button
                 onClick={() => {
                   sessionStorage.removeItem("weekend:groups:" + tripId);
+                  sessionStorage.removeItem("weekend:final-preview:" + tripId);
                   setNotice("已清除本标签页的分组草稿。");
                 }}
               >

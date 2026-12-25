@@ -1,19 +1,26 @@
 import { z } from "zod";
 
 import {
+  buildGeneratePlansMessages,
   DraftPlanSchema,
   generateStructured,
+  rankDraftPlans,
   readTextProviderConfigFromEnv,
-  renderSchemaForPrompt,
+  validateThreePlanLineup,
   type AiRun,
+  type ConflictItem,
+  type DraftPlan,
+  type Member,
   type PromptMessages,
   type TextProviderConfig,
+  type WorkspaceSignal,
 } from "@/ai";
 import { prisma } from "@/lib/db";
 import { demoPlans } from "@/lib/mock-data/five-person-trip";
 
 import type { PlanAgentContext } from "./plan-context";
 import { createMockToolHandlers } from "./mock-tool-providers";
+import { buildItinerarySchedule } from "./itinerary-planning";
 import { runToolLoop, type ToolLoopResult } from "./tool-loop";
 
 const PlansOutputSchema = z
@@ -21,13 +28,13 @@ const PlansOutputSchema = z
     plans: z.array(DraftPlanSchema).length(3),
   })
   .superRefine((value, context) => {
-    const types = value.plans.map((plan) => plan.type);
-    for (const expected of ["safe", "experience", "budget"] as const) {
-      if (!types.includes(expected)) {
+    const lineup = validateThreePlanLineup(value.plans);
+    if (!lineup.valid) {
+      for (const message of lineup.errors) {
         context.addIssue({
           code: "custom",
           path: ["plans"],
-          message: `缺少${expected}方案`,
+          message,
         });
       }
     }
@@ -35,44 +42,176 @@ const PlansOutputSchema = z
 
 type PlansOutput = z.infer<typeof PlansOutputSchema>;
 
+function recommendedVisitOrder(
+  context: PlanAgentContext,
+  profile: PlansOutput["plans"][number]["type"],
+): string[] {
+  return buildItinerarySchedule({
+    places: context.selectedPlaces,
+    startAt: context.startAt,
+    endAt: context.endAt,
+    profile,
+    travelerCount: context.members.length,
+    lodging: context.lodging,
+  }).visitOrder;
+}
+
+function attachVisitOrders(
+  plans: PlansOutput["plans"],
+  context: PlanAgentContext,
+): PlansOutput["plans"] {
+  if (context.selectedPlaces.length === 0) {
+    return plans.map((plan) => {
+      const rest = { ...plan };
+      delete rest.visitOrder;
+      return rest;
+    });
+  }
+
+  return plans.map((plan) => {
+    const recommended = recommendedVisitOrder(context, plan.type);
+    const byName = new Map(
+      context.selectedPlaces.map((place) => [
+        place.name.trim().toLocaleLowerCase("zh-CN"),
+        place.name,
+      ]),
+    );
+    const seen = new Set<string>();
+    const visitOrder: string[] = [];
+
+    for (const requestedName of plan.visitOrder ?? []) {
+      const actualName = byName.get(
+        requestedName.trim().toLocaleLowerCase("zh-CN"),
+      );
+      if (!actualName || seen.has(actualName)) continue;
+      seen.add(actualName);
+      visitOrder.push(actualName);
+    }
+    for (const fallbackName of recommended) {
+      if (seen.has(fallbackName)) continue;
+      seen.add(fallbackName);
+      visitOrder.push(fallbackName);
+    }
+
+    return { ...plan, visitOrder };
+  });
+}
+
+function toSignalKind(kind: string): WorkspaceSignal["kind"] {
+  switch (kind) {
+    case "availability":
+    case "hard_constraint":
+    case "preference":
+    case "budget":
+    case "inspiration":
+    case "commitment":
+    case "question":
+      return kind;
+    default:
+      return "preference";
+  }
+}
+
+function toHardness(hardness: string): WorkspaceSignal["hardness"] {
+  return hardness === "hard" || hardness === "soft" ? hardness : "unknown";
+}
+
+function toConflictSeverity(severity: string): ConflictItem["severity"] {
+  return severity === "blocking" ? "blocking" : "warning";
+}
+
+function toResolutionStatus(status: string): ConflictItem["resolutionStatus"] {
+  return status === "resolved" ||
+    status === "partially_resolved" ||
+    status === "declined"
+    ? status
+    : "unresolved";
+}
+
+function scoreAndRankPlans(
+  plans: DraftPlan[],
+  context: PlanAgentContext,
+): DraftPlan[] {
+  const members: Member[] = context.members.map((member) => ({
+    id: member.id,
+    name: member.name,
+    role: member.role === "organizer" ? "organizer" : "member",
+    maxBudgetCents: null,
+  }));
+  const confirmedSignals: WorkspaceSignal[] = context.confirmedSignals.map(
+    (signal) => ({
+      id: signal.id,
+      memberId: signal.memberId,
+      kind: toSignalKind(signal.kind),
+      hardness: toHardness(signal.hardness),
+      status: "confirmed",
+      content: signal.content,
+      source: {
+        type: "form",
+        label: "已确认共识信号",
+      },
+    }),
+  );
+  const conflicts: ConflictItem[] = context.conflicts.map((conflict) => ({
+    id: conflict.id,
+    severity: toConflictSeverity(conflict.severity),
+    title: conflict.title,
+    description: conflict.title,
+    memberIds: members.length > 0 ? [members[0].id] : ["unknown"],
+    resolutionStatus: toResolutionStatus(conflict.resolutionStatus),
+    confirmedByMemberIds: [],
+    declinedByMemberIds: [],
+  }));
+  return rankDraftPlans(plans, { members, confirmedSignals, conflicts });
+}
+
 function buildPlanPrompt(
   context: PlanAgentContext,
   toolLoop: ToolLoopResult,
 ): PromptMessages {
-  const rendered = renderSchemaForPrompt("DraftPlan");
-
-  return {
-    version: `b-plan-tools-v1+${rendered.schemaHash}`,
-    schemaName: "DraftPlan",
-    schemaHash: rendered.schemaHash,
-    system: `你是旅行方案生成代理。仅根据已确认约束和工具观察生成安全、体验、预算三个方案。
-不得编造实时价格；所有工具结果都是Mock时，dataConfidence必须为mock。
-不得违反硬约束，不得选择方案或发布版本，不得调用支付、退订、叫车确认等副作用操作。
-输出必须是一个JSON对象，格式为{"plans":[safe, experience, budget]}，每个方案严格符合以下DraftPlan Schema：
-${rendered.renderedJsonSchema}`,
-    user: JSON.stringify({
-      trip: {
-        tripId: context.tripId,
-        origin: context.origin,
-        destination: context.destination,
-        startAt: context.startAt,
-        endAt: context.endAt,
-      },
-      members: context.members,
+  return buildGeneratePlansMessages({
+    tripId: context.tripId,
+    origin: context.origin,
+    destination: context.destination,
+    startAt: context.startAt,
+    endAt: context.endAt,
+    memberSummariesJson: JSON.stringify(context.members),
+    confirmedSignalsJson: JSON.stringify({
       confirmedSignals: context.confirmedSignals,
       agreed: context.agreed,
       conflicts: context.conflicts,
-      toolObservations: toolLoop.observations,
+    }),
+    selectedPlacesJson:
+      context.selectedPlaces.length > 0
+        ? JSON.stringify(context.selectedPlaces)
+        : undefined,
+    lodgingJson: context.lodging
+      ? JSON.stringify(context.lodging)
+      : undefined,
+    toolObservationsJson: JSON.stringify({
+      observations: toolLoop.observations,
       warnings: toolLoop.warnings,
     }),
-  };
+    outputEnvelope: "plans_object",
+  });
 }
 
-function mockConfig(config: TextProviderConfig): TextProviderConfig {
+function mockConfig(
+  config: TextProviderConfig,
+  context: PlanAgentContext,
+): TextProviderConfig {
+  const contextualPlans = JSON.parse(
+    JSON.stringify(demoPlans)
+      .replaceAll("近郊古镇", context.destination)
+      .replaceAll("青岛", context.destination)
+      .replaceAll("秦皇岛", context.destination),
+  ) as typeof demoPlans;
   return {
     ...config,
     mode: "mock",
-    mockResponder: () => ({ plans: demoPlans }),
+    mockResponder: () => ({
+      plans: attachVisitOrders(contextualPlans, context),
+    }),
   };
 }
 
@@ -132,7 +271,11 @@ export async function generatePlansWithTools(params: {
   const config: TextProviderConfig =
     params.config ??
     readTextProviderConfigFromEnv(process.env);
-  const handlers = createMockToolHandlers(params.context);
+  const handlers = createMockToolHandlers(params.context, {
+    liveWeather:
+      config.mode === "live" &&
+      process.env.WEATHER_PROVIDER_MODE === "live",
+  });
   let usedFallback = false;
   let toolLoop: ToolLoopResult;
 
@@ -148,7 +291,7 @@ export async function generatePlansWithTools(params: {
     toolLoop = await runToolLoop({
       context: params.context,
       handlers,
-      config: mockConfig(config),
+      config: mockConfig(config, params.context),
       fetchFn: config.fetchFn,
     });
     toolLoop.warnings.push(
@@ -158,7 +301,7 @@ export async function generatePlansWithTools(params: {
 
   const messages = buildPlanPrompt(params.context, toolLoop);
   const finalConfig =
-    config.mode === "mock" ? mockConfig(config) : config;
+    config.mode === "mock" ? mockConfig(config, params.context) : config;
   let finalResult = await generateStructured({
     messages,
     schemaName: "DraftPlan",
@@ -172,7 +315,7 @@ export async function generatePlansWithTools(params: {
       messages,
       schemaName: "DraftPlan",
       schema: PlansOutputSchema,
-      config: mockConfig(config),
+      config: mockConfig(config, params.context),
     });
   }
 
@@ -212,9 +355,13 @@ export async function generatePlansWithTools(params: {
     throw new Error(finalResult.errorMessage);
   }
 
+  const plansWithOrder = attachVisitOrders(
+    finalResult.parsed.plans,
+    params.context,
+  );
   return {
     context: params.context,
-    plans: finalResult.parsed.plans,
+    plans: scoreAndRankPlans(plansWithOrder, params.context),
     toolLoop,
     aiRun,
     execution: {

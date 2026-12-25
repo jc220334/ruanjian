@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+
+<html class="light" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>周末共创 · 整理共识</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary": "#005c53",
+            "surface-dim": "#d7dbda",
+            "secondary-container": "#fc9174",
+            "surface-bright": "#f6faf9",
+            "on-secondary-fixed": "#3c0800",
+            "primary-fixed": "#9cf2e8",
+            "on-error": "#ffffff",
+            "on-tertiary-container": "#94fdec",
+            "on-primary-fixed": "#00201d",
+            "primary-container": "#0f766e",
+            "secondary-fixed-dim": "#ffb4a1",
+            "secondary": "#9a442d",
+            "on-primary-container": "#a3faef",
+            "on-tertiary": "#ffffff",
+            "error-container": "#ffdad6",
+            "on-error-container": "#93000a",
+            "on-tertiary-fixed-variant": "#005048",
+            "surface": "#f6faf9",
+            "surface-container-high": "#e5e9e8",
+            "on-secondary-container": "#742814",
+            "secondary-fixed": "#ffdbd2",
+            "on-tertiary-fixed": "#00201c",
+            "tertiary-fixed": "#8cf5e4",
+            "tertiary-fixed-dim": "#6fd8c8",
+            "surface-container-low": "#f0f4f3",
+            "tertiary-container": "#00776b",
+            "on-primary-fixed-variant": "#00504a",
+            "on-secondary-fixed-variant": "#7c2e19",
+            "error": "#ba1a1a",
+            "surface-tint": "#006a63",
+            "surface-container": "#ebefee",
+            "on-primary": "#ffffff",
+            "on-secondary": "#ffffff",
+            "outline-variant": "#bdc9c6",
+            "outline": "#6e7977",
+            "surface-container-lowest": "#ffffff",
+            "surface-variant": "#dfe3e2",
+            "on-surface": "#181c1c",
+            "inverse-primary": "#80d5cb",
+            "primary-fixed-dim": "#80d5cb",
+            "on-background": "#181c1c",
+            "inverse-on-surface": "#edf2f1",
+            "inverse-surface": "#2c3131",
+            "background": "#f6faf9",
+            "surface-container-highest": "#dfe3e2",
+            "on-surface-variant": "#3e4947",
+            "primary": "#005c55"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Outfit"
+            ],
+            "display": [
+              "Outfit"
+            ],
+            "body": [
+              "Plus Jakarta Sans"
+            ],
+            "label": [
+              "Outfit"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    }
+    h1, h2, h3, h4, .font-headline {
+      font-family: 'Outfit', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .coastal-shadow {
+      box-shadow: 0 8px 28px -12px rgba(19, 42, 46, 0.08);
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface antialiased min-h-screen flex flex-col">
+<!-- 1. Unified Sticky Top Navigation Bar -->
+<header class="sticky top-0 w-full z-50 bg-surface-container-lowest/85 backdrop-blur-md shadow-sm">
+<div class="max-w-7xl mx-auto px-6 md:px-8 h-16 flex items-center justify-between gap-4">
+<!-- Left: Brand Logo + Mode Pill -->
+<div class="flex items-center gap-3 shrink-0">
+<a class="flex items-center gap-2.5 group" href="#">
+<div class="w-8 h-8 rounded-xl bg-primary-container text-on-primary flex items-center justify-center shadow-sm">
+<span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">waves</span>
+</div>
+<span class="font-headline text-xl font-extrabold tracking-tight text-on-surface">周末共创</span>
+</a>
+<span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-container-low text-on-surface-variant border border-outline-variant/60">
+          成员空间
+        </span>
+</div>
+<!-- Center: Horizontal 3-Step Pill Stepper -->
+<nav aria-label="规划步骤" class="hidden md:flex items-center bg-surface-container-low p-1 rounded-full border border-outline-variant/50">
+<a class="px-4 py-1.5 rounded-full text-sm bg-surface-container-lowest text-primary font-bold shadow-sm transition-all" href="#">
+          1 整理共识
+        </a>
+<a class="px-4 py-1.5 rounded-full text-sm text-on-surface-variant hover:text-on-surface font-medium transition-colors duration-200" href="#">
+          2 比较方案
+        </a>
+<a class="px-4 py-1.5 rounded-full text-sm text-on-surface-variant hover:text-on-surface font-medium transition-colors duration-200" href="#">
+          3 共享行程
+        </a>
+</nav>
+<!-- Right: Compact Secondary Tool Links -->
+<div class="flex items-center gap-1 sm:gap-2 shrink-0">
+<a class="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-base">wb_sunny</span>
+<span>地点与天气</span>
+</a>
+<a class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-base">chat_bubble_outline</span>
+<span>群聊与截图</span>
+</a>
+<a class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-base">route</span>
+<span class="hidden sm:inline">行中变化</span>
+</a>
+</div>
+</div>
+</header>
+<!-- 2. Slim Horizontal Identity Utility Ribbon -->
+<div class="bg-surface-container-low border-b border-outline-variant/50">
+<div class="max-w-7xl mx-auto px-6 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+<div class="flex items-center gap-4">
+<div class="relative inline-flex items-center">
+<label class="sr-only" for="member-select">当前成员</label>
+<select class="appearance-none bg-surface-container-lowest border border-outline-variant rounded-lg pl-3 pr-8 py-1 text-xs sm:text-sm font-medium text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer" id="member-select">
+<option selected="">当前成员：小张 · 发起人</option>
+<option>当前成员：小王 · 摄影担当</option>
+<option>当前成员：小李 · 预算管家</option>
+<option>当前成员：小陈 · 美食向导</option>
+<option>当前成员：小周 · 司机</option>
+</select>
+<span class="material-symbols-outlined text-base text-on-surface-variant pointer-events-none absolute right-2">expand_more</span>
+</div>
+<div class="hidden sm:flex items-center gap-1.5 text-on-surface-variant">
+<span class="w-2 h-2 rounded-full bg-tertiary"></span>
+<span>已同步 · 刚刚</span>
+</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-lowest border border-outline-variant/70 text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors active:scale-95" id="sync-btn" type="button">
+<span class="material-symbols-outlined text-sm">sync</span>
+<span>同步最新状态</span>
+</button>
+<button class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors" type="button">
+<span>退出</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Main Content Canvas -->
+<main class="flex-1 max-w-7xl w-full mx-auto px-6 md:px-8 py-8 space-y-6">
+<!-- 3. Page Header -->
+<section class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+<div class="space-y-1.5">
+<h1 class="font-headline text-3xl md:text-4xl font-bold tracking-tight text-on-surface">
+          把每个人的期待放到一起
+        </h1>
+<p class="text-sm md:text-base text-on-surface-variant">
+          五人周末旅行 · 12 月 5—6 日 · 北京出发
+        </p>
+</div>
+<div class="flex items-center gap-3 shrink-0">
+<button class="px-4 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm font-semibold text-on-surface hover:bg-surface-container-low transition-colors active:scale-95" type="button">
+          新建旅行
+        </button>
+<a class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-container text-on-primary text-sm font-semibold shadow-sm hover:bg-primary transition-colors active:scale-95" href="#">
+<span>比较旅行方案</span>
+<span class="material-symbols-outlined text-base">arrow_forward</span>
+</a>
+</div>
+</section>
+<!-- 4. Trip Overview Summary Bar -->
+<section class="bg-surface-container-lowest rounded-xl border border-outline-variant/60 p-4 md:p-5 coastal-shadow flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+<div class="flex flex-wrap items-center gap-5">
+<!-- 5 Member Avatar Circles -->
+<div class="flex items-center">
+<div class="flex -space-x-2">
+<div class="w-9 h-9 rounded-full bg-primary-container text-on-primary flex items-center justify-center text-sm font-bold ring-2 ring-surface-container-lowest" title="小张">张</div>
+<div class="w-9 h-9 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center text-sm font-bold ring-2 ring-surface-container-lowest" title="小王">王</div>
+<div class="w-9 h-9 rounded-full bg-tertiary-fixed text-on-tertiary-fixed flex items-center justify-center text-sm font-bold ring-2 ring-surface-container-lowest" title="小李">李</div>
+<div class="w-9 h-9 rounded-full bg-primary-fixed text-on-primary-fixed flex items-center justify-center text-sm font-bold ring-2 ring-surface-container-lowest" title="小陈">陈</div>
+<div class="w-9 h-9 rounded-full bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center text-sm font-bold ring-2 ring-surface-container-lowest" title="小周">周</div>
+</div>
+<span class="ml-3 text-xs font-medium text-on-surface-variant">5 位成员已加入</span>
+</div>
+<div class="h-6 w-px bg-outline-variant/60 hidden sm:block"></div>
+<!-- 3 Tabular Metric Chips -->
+<div class="flex flex-wrap items-center gap-2.5 tabular-nums">
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary-fixed/50 text-on-primary-fixed-variant">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            3 已达成共识
+          </span>
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-secondary-fixed/70 text-on-secondary-fixed-variant">
+<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+            2 待协调冲突
+          </span>
+<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-surface-container-low text-on-surface-variant border border-outline-variant/50">
+            6 原始需求
+          </span>
+</div>
+</div>
+<!-- Quick Action Buttons -->
+<div class="flex items-center gap-2.5 shrink-0">
+<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container-low border border-outline-variant/70 text-xs font-semibold text-on-surface hover:bg-surface-container transition-colors active:scale-95" id="copy-invite-btn" type="button">
+<span class="material-symbols-outlined text-base">link</span>
+<span>复制演示邀请</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-container-low border border-outline-variant/70 text-xs font-semibold text-on-surface hover:bg-surface-container transition-colors active:scale-95" type="button">
+<span class="material-symbols-outlined text-base">add_photo_alternate</span>
+<span>导入群聊与截图</span>
+</button>
+</div>
+</section>
+<!-- 5. Primary 12-Column Content Grid -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+<!-- Left Column (5 columns): "我们的共识" -->
+<section class="lg:col-span-5 bg-surface-container-lowest rounded-xl border border-outline-variant/60 p-6 coastal-shadow space-y-6">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-lg bg-primary-fixed/60 text-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">verified</span>
+</div>
+<h2 class="font-headline text-lg font-bold text-on-surface">我们的共识</h2>
+</div>
+<span class="text-xs font-medium text-on-surface-variant tabular-nums">3 项已锁定</span>
+</div>
+<!-- Checkmark List of Agreed Items -->
+<ul class="space-y-3">
+<li class="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/40">
+<span class="material-symbols-outlined text-primary text-xl shrink-0 mt-0.5" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<div>
+<p class="text-sm font-semibold text-on-surface">周六 14:00 共同出发</p>
+<p class="text-xs text-on-surface-variant mt-0.5">北京朝阳站集合，避开早高峰与周五晚加班</p>
+</div>
+</li>
+<li class="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/40">
+<span class="material-symbols-outlined text-primary text-xl shrink-0 mt-0.5" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<div>
+<p class="text-sm font-semibold text-on-surface">海滨度假村连住一晚</p>
+<p class="text-xs text-on-surface-variant mt-0.5">含双早及海景露台，步行 5 分钟可达沙滩</p>
+</div>
+</li>
+<li class="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/40">
+<span class="material-symbols-outlined text-primary text-xl shrink-0 mt-0.5" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<div>
+<p class="text-sm font-semibold text-on-surface">透明分摊按段计费</p>
+<p class="text-xs text-on-surface-variant mt-0.5">住宿交通均摊，个人分支项目独立记账</p>
+</div>
+</li>
+</ul>
+<!-- Open Questions Section: "仍需澄清" -->
+<div class="pt-4 border-t border-outline-variant/60 space-y-3">
+<div class="flex items-center justify-between">
+<h3 class="text-xs font-bold tracking-wide text-on-surface-variant flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-secondary">help_outline</span>
+<span>仍需澄清</span>
+</h3>
+<span class="text-xs text-on-surface-variant tabular-nums">2 项待补充</span>
+</div>
+<div class="space-y-2">
+<div class="p-3 rounded-xl bg-surface border border-dashed border-outline-variant text-xs text-on-surface-variant flex items-center justify-between gap-2">
+<span>小陈周六上午是否能赶上统一拼车？</span>
+<span class="text-primary font-semibold shrink-0 cursor-pointer hover:underline">去确认</span>
+</div>
+<div class="p-3 rounded-xl bg-surface border border-dashed border-outline-variant text-xs text-on-surface-variant flex items-center justify-between gap-2">
+<span>海鲜晚餐是否有忌口或过敏成员？</span>
+<span class="text-primary font-semibold shrink-0 cursor-pointer hover:underline">去确认</span>
+</div>
+</div>
+</div>
+</section>
+<!-- Right Column (7 columns): "需要一起决定" -->
+<section class="lg:col-span-7 bg-surface-container-lowest rounded-xl border border-outline-variant/60 p-6 coastal-shadow space-y-5">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-lg bg-secondary-fixed/70 text-secondary flex items-center justify-center">
+<span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' 1;">balance</span>
+</div>
+<h2 class="font-headline text-lg font-bold text-on-surface">需要一起决定</h2>
+</div>
+<span class="text-xs font-medium text-on-surface-variant tabular-nums">2 项待协商</span>
+</div>
+<div class="space-y-4">
+<!-- Conflict Sub-card 1 -->
+<div class="rounded-xl border border-outline-variant/70 bg-surface p-5 space-y-4">
+<div class="flex flex-wrap items-start justify-between gap-2">
+<div class="space-y-1">
+<div class="flex items-center gap-2.5">
+<h3 class="font-headline text-base font-bold text-on-surface">周日返程时间分歧</h3>
+<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-fixed text-on-secondary-fixed-variant">
+                    待协商
+                  </span>
+</div>
+<p class="text-xs text-on-surface-variant">
+                  涉及成员：<span class="font-medium text-on-surface">小周（希望 16:00 前返京）</span> · <span class="font-medium text-on-surface">小王（希望拍完日落 18:30 返程）</span>
+</p>
+</div>
+</div>
+<!-- System Recommendation Note -->
+<div class="p-3.5 rounded-xl bg-primary-fixed/30 border border-primary/20 flex items-start gap-2.5">
+<span class="material-symbols-outlined text-primary text-lg shrink-0 mt-0.5">auto_awesome</span>
+<div class="text-xs text-on-surface leading-relaxed">
+<span class="font-bold text-primary">系统协调建议：</span>
+                建议采用「主队 16:00 统一返程 + 小王周日傍晚单独乘坐 18:45 高铁返京」的分支方案，既不耽误小周周一早会，也满足日落拍摄需求。
+              </div>
+</div>
+<!-- Action Buttons -->
+<div class="flex flex-wrap items-center gap-2.5 pt-1">
+<button class="decision-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors active:scale-95" onclick="handleDecision(this, 'accepted')" type="button">
+<span class="material-symbols-outlined text-sm">thumb_up</span>
+<span>我接受这个安排</span>
+</button>
+<button class="decision-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors active:scale-95" onclick="handleDecision(this, 'declined')" type="button">
+<span class="material-symbols-outlined text-sm">schedule</span>
+<span>我暂不接受</span>
+</button>
+</div>
+</div>
+<!-- Conflict Sub-card 2 -->
+<div class="rounded-xl border border-outline-variant/70 bg-surface p-5 space-y-4">
+<div class="flex flex-wrap items-start justify-between gap-2">
+<div class="space-y-1">
+<div class="flex items-center gap-2.5">
+<h3 class="font-headline text-base font-bold text-on-surface">预算区间协调</h3>
+<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-fixed text-on-secondary-fixed-variant">
+                    待协商
+                  </span>
+</div>
+<p class="text-xs text-on-surface-variant">
+                  涉及成员：<span class="font-medium text-on-surface">小李（人均上限 ¥1,000）</span> · <span class="font-medium text-on-surface">小张（海景房+海鲜大餐约 ¥1,350）</span>
+</p>
+</div>
+</div>
+<!-- System Recommendation Note -->
+<div class="p-3.5 rounded-xl bg-primary-fixed/30 border border-primary/20 flex items-start gap-2.5">
+<span class="material-symbols-outlined text-primary text-lg shrink-0 mt-0.5">auto_awesome</span>
+<div class="text-xs text-on-surface leading-relaxed">
+<span class="font-bold text-primary">系统协调建议：</span>
+                将周六晚餐调整为本地渔村平价海鲜排档（人均节省 ¥220），保留海景度假村住宿，整体人均控制在 ¥1,080 左右。
+              </div>
+</div>
+<!-- Action Buttons -->
+<div class="flex flex-wrap items-center gap-2.5 pt-1">
+<button class="decision-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary transition-colors active:scale-95" onclick="handleDecision(this, 'accepted')" type="button">
+<span class="material-symbols-outlined text-sm">thumb_up</span>
+<span>我接受这个安排</span>
+</button>
+<button class="decision-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors active:scale-95" onclick="handleDecision(this, 'declined')" type="button">
+<span class="material-symbols-outlined text-sm">schedule</span>
+<span>我暂不接受</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Bottom Full-Width Panel (12 columns): "每个想法，都有出处" -->
+<section class="lg:col-span-12 bg-surface-container-lowest rounded-xl border border-outline-variant/60 p-6 coastal-shadow space-y-5">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+<div class="flex items-center gap-2.5">
+<div class="w-8 h-8 rounded-lg bg-surface-container-low text-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-lg">forum</span>
+</div>
+<div>
+<h2 class="font-headline text-lg font-bold text-on-surface">每个想法，都有出处</h2>
+</div>
+</div>
+<p class="text-xs text-on-surface-variant">从群聊与截图中自动提取的 6 条原始需求</p>
+</div>
+<!-- 2-Column Grid of Member Signal Cards -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+<!-- Signal Card 1: 小张 -->
+<div class="rounded-xl border border-outline-variant/60 bg-surface p-4 space-y-3 flex flex-col justify-between">
+<div class="space-y-2.5">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="w-7 h-7 rounded-full bg-primary-container text-on-primary text-xs font-bold flex items-center justify-center">张</span>
+<span class="text-sm font-bold text-on-surface">小张</span>
+</div>
+<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant">
+                  硬约束 · 已确认
+                </span>
+</div>
+<p class="text-sm text-on-surface font-medium">
+                周六上午需要处理线上发布，14:00 后才能从北京出发。
+              </p>
+<!-- Expandable Quote Block -->
+<div>
+<button class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline" onclick="toggleQuote(this)" type="button">
+<span class="material-symbols-outlined text-sm">format_quote</span>
+<span>查看群聊原文</span>
+<span class="material-symbols-outlined text-sm quote-chevron transition-transform">expand_more</span>
+</button>
+<div class="hidden mt-2 p-3 rounded-lg bg-surface-container-low border-l-2 border-primary text-xs text-on-surface-variant italic">
+                  “周六上午公司有个小版本要盯一下，大概两点能忙完，咱们下午两点的车正好！” — 11月28日 21:14
+                </div>
+</div>
+</div>
+<div class="flex items-center gap-2 pt-2 border-t border-outline-variant/40">
+<button class="px-3 py-1 rounded-lg text-xs font-semibold bg-surface-container-lowest border border-outline-variant text-primary hover:bg-primary-fixed/30 transition-colors" type="button">确认</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button">编辑</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors" type="button">忽略</button>
+</div>
+</div>
+<!-- Signal Card 2: 小周 -->
+<div class="rounded-xl border border-outline-variant/60 bg-surface p-4 space-y-3 flex flex-col justify-between">
+<div class="space-y-2.5">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="w-7 h-7 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-bold flex items-center justify-center">周</span>
+<span class="text-sm font-bold text-on-surface">小周</span>
+</div>
+<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-fixed text-on-secondary-fixed-variant">
+                  硬约束 · 待协调
+                </span>
+</div>
+<p class="text-sm text-on-surface font-medium">
+                周一早上 9 点有部门例会，周日必须在 16:00 前启程回京。
+              </p>
+<div>
+<button class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline" onclick="toggleQuote(this)" type="button">
+<span class="material-symbols-outlined text-sm">format_quote</span>
+<span>查看群聊原文</span>
+<span class="material-symbols-outlined text-sm quote-chevron transition-transform">expand_more</span>
+</button>
+<div class="hidden mt-2 p-3 rounded-lg bg-surface-container-low border-l-2 border-secondary text-xs text-on-surface-variant italic">
+                  “我周一一大早要汇报，周日下午四点前得上高速或者高铁，不然太赶了。” — 11月28日 21:20
+                </div>
+</div>
+</div>
+<div class="flex items-center gap-2 pt-2 border-t border-outline-variant/40">
+<button class="px-3 py-1 rounded-lg text-xs font-semibold bg-surface-container-lowest border border-outline-variant text-primary hover:bg-primary-fixed/30 transition-colors" type="button">确认</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button">编辑</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors" type="button">忽略</button>
+</div>
+</div>
+<!-- Signal Card 3: 小王 -->
+<div class="rounded-xl border border-outline-variant/60 bg-surface p-4 space-y-3 flex flex-col justify-between">
+<div class="space-y-2.5">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="w-7 h-7 rounded-full bg-secondary-container text-on-secondary-container text-xs font-bold flex items-center justify-center">王</span>
+<span class="text-sm font-bold text-on-surface">小王</span>
+</div>
+<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-secondary-fixed text-on-secondary-fixed-variant">
+                  偏好 · 待协调
+                </span>
+</div>
+<p class="text-sm text-on-surface font-medium">
+                想带相机拍周日海边日落，希望留到 18:00 之后再返程。
+              </p>
+<div>
+<button class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline" onclick="toggleQuote(this)" type="button">
+<span class="material-symbols-outlined text-sm">format_quote</span>
+<span>查看群聊原文</span>
+<span class="material-symbols-outlined text-sm quote-chevron transition-transform">expand_more</span>
+</button>
+<div class="hidden mt-2 p-3 rounded-lg bg-surface-container-low border-l-2 border-secondary text-xs text-on-surface-variant italic">
+                  “我看天气预报周日傍晚是晴天，海边日落肯定绝美，我想拍完再坐晚班高铁回去！” — 11月29日 09:05
+                </div>
+</div>
+</div>
+<div class="flex items-center gap-2 pt-2 border-t border-outline-variant/40">
+<button class="px-3 py-1 rounded-lg text-xs font-semibold bg-surface-container-lowest border border-outline-variant text-primary hover:bg-primary-fixed/30 transition-colors" type="button">确认</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button">编辑</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors" type="button">忽略</button>
+</div>
+</div>
+<!-- Signal Card 4: 小陈 -->
+<div class="rounded-xl border border-outline-variant/60 bg-surface p-4 space-y-3 flex flex-col justify-between">
+<div class="space-y-2.5">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-2">
+<span class="w-7 h-7 rounded-full bg-primary-fixed text-on-primary-fixed text-xs font-bold flex items-center justify-center">陈</span>
+<span class="text-sm font-bold text-on-surface">小陈</span>
+</div>
+<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-fixed/60 text-on-primary-fixed-variant">
+                  偏好 · 已确认
+                </span>
+</div>
+<p class="text-sm text-on-surface font-medium">
+                推荐住阿那亚附近海滨度假村，步行可达沙滩且早餐口碑好。
+              </p>
+<div>
+<button class="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline" onclick="toggleQuote(this)" type="button">
+<span class="material-symbols-outlined text-sm">format_quote</span>
+<span>查看群聊原文</span>
+<span class="material-symbols-outlined text-sm quote-chevron transition-transform">expand_more</span>
+</button>
+<div class="hidden mt-2 p-3 rounded-lg bg-surface-container-low border-l-2 border-primary text-xs text-on-surface-variant italic">
+                  “上次去的那家海滨度假村超舒服，阳台直接看海，早餐也很丰盛，咱们连住一晚吧。” — 11月29日 12:30
+                </div>
+</div>
+</div>
+<div class="flex items-center gap-2 pt-2 border-t border-outline-variant/40">
+<button class="px-3 py-1 rounded-lg text-xs font-semibold bg-surface-container-lowest border border-outline-variant text-primary hover:bg-primary-fixed/30 transition-colors" type="button">确认</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container-low transition-colors" type="button">编辑</button>
+<button class="px-3 py-1 rounded-lg text-xs font-medium text-on-surface-variant hover:text-error hover:bg-error-container/30 transition-colors" type="button">忽略</button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+<!-- Footer -->
+<footer class="w-full bg-surface-container-low border-t border-outline-variant mt-12">
+<div class="max-w-7xl mx-auto px-6 md:px-8 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
+<div class="font-body text-sm text-on-surface-variant">
+        © 2025 周末共创 · Coastal Daylight
+      </div>
+<div class="flex items-center gap-6 font-body text-sm">
+<a class="text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">关于我们</a>
+<a class="text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">使用条款</a>
+<a class="text-on-surface-variant hover:text-primary transition-colors duration-200" href="#">隐私政策</a>
+</div>
+</div>
+</footer>
+<!-- Interactive Micro-interactions -->
+<script>
+    function toggleQuote(btn) {
+      const quoteBox = btn.nextElementSibling;
+      const chevron = btn.querySelector('.quote-chevron');
+      quoteBox.classList.toggle('hidden');
+      chevron.classList.toggle('rotate-180');
+    }
+
+    function handleDecision(btn, type) {
+      const container = btn.parentElement;
+      const buttons = container.querySelectorAll('.decision-btn');
+      buttons.forEach(b => {
+        b.classList.remove('ring-2', 'ring-primary', 'ring-secondary');
+      });
+      if (type === 'accepted') {
+        btn.classList.add('ring-2', 'ring-primary');
+        btn.innerHTML = '<span class="material-symbols-outlined text-sm">check</span><span>已接受此安排</span>';
+      } else {
+        btn.classList.add('ring-2', 'ring-secondary');
+        btn.innerHTML = '<span class="material-symbols-outlined text-sm">close</span><span>已标记暂不接受</span>';
+      }
+    }
+
+    document.getElementById('copy-invite-btn')?.addEventListener('click', function() {
+      const span = this.querySelector('span:last-child');
+      const originalText = span.textContent;
+      span.textContent = '已复制邀请链接';
+      setTimeout(() => {
+        span.textContent = originalText;
+      }, 2000);
+    });
+  </script>
+</body></html>

@@ -293,7 +293,13 @@ function buildDefaultSharedSegments(input: FinalizePlanInput): SharedSegment[] {
 
 function defaultSourceKindForConfidence(
   confidence: DataConfidence,
-): "mock_adapter" | "heuristic_estimate" | "provider_cache" | "verified_live_api" {
+):
+  | "mock_adapter"
+  | "heuristic_estimate"
+  | "provider_cache"
+  | "verified_live_api"
+  | "user_confirmed_screenshot"
+  | "baidu_reference" {
   switch (confidence) {
     case "mock":
       return "mock_adapter";
@@ -301,6 +307,10 @@ function defaultSourceKindForConfidence(
       return "provider_cache";
     case "live":
       return "verified_live_api";
+    case "user_confirmed_screenshot":
+      return "user_confirmed_screenshot";
+    case "baidu_reference":
+      return "baidu_reference";
     case "estimated":
       return "heuristic_estimate";
   }

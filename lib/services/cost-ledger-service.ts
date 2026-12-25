@@ -3,12 +3,17 @@ import { z } from "zod";
 import {
   buildBudgetVisibilityView,
   computeCostLedger,
+  computeCostSettlement,
   type CostItem as ContractCostItem,
   type Member as ContractMember,
 } from "@/ai";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
-import { isDatabaseMode } from "@/lib/db-services/trip-service";
+import {
+  isDatabaseMode,
+  parseWorkspaceJson,
+} from "@/lib/db-services/trip-service";
+import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import {
   demoMembers,
 } from "@/lib/mock-data/five-person-trip";
@@ -115,6 +120,7 @@ function buildLedgerResponse(params: {
   members: LedgerMember[];
   viewer: LedgerMember;
   items: CostItem[];
+  settledTransferKeys?: string[];
 }): CostLedgerResponse {
   const ledger = computeCostLedger({
     members: params.members.map(toContractMember),
@@ -133,6 +139,14 @@ function buildLedgerResponse(params: {
       item.participantIds.includes(params.viewer.id),
   );
 
+  const settlement = computeCostSettlement({
+    members: params.members.map(toContractMember),
+    costItems: params.items.map((item) => ({
+      ...toContractCostItem(item),
+      status: item.status,
+    })),
+  });
+
   return {
     tripId: params.tripId,
     isDemo: params.isDemo,
@@ -140,7 +154,24 @@ function buildLedgerResponse(params: {
     teamTotalCents: ledger.totals.teamTotalCents,
     memberBudgets,
     overBudgetMemberIds: ledger.overBudgetMemberIds,
+    settlement,
+    settledTransferKeys: params.settledTransferKeys ?? [],
   };
+}
+
+async function loadSettledTransferKeys(tripId: string): Promise<string[]> {
+  if (!isDatabaseMode() || isDemoTrip(tripId)) {
+    return getMockStore().settledTransferKeys ?? [];
+  }
+  const trip = await prisma.trip.findUnique({
+    where: { id: tripId },
+    select: { workspaceJson: true },
+  });
+  if (!trip) return [];
+  const stored = parseWorkspaceJson(trip.workspaceJson);
+  return Array.isArray(stored.settledTransferKeys)
+    ? stored.settledTransferKeys
+    : [];
 }
 
 function validateCostInput(
@@ -199,12 +230,13 @@ function validateCostInput(
 
   if (
     input.scope === "shared" &&
-    actor.role !== "organizer"
+    actor.role !== "organizer" &&
+    input.payerId !== actor.id
   ) {
     throw new MockServiceError(
       403,
       "FORBIDDEN",
-      "只有发起人可以添加共同费用",
+      "普通成员仅可记录由本人垫付的共同费用",
     );
   }
 
@@ -278,6 +310,7 @@ export async function getCostLedger(
       members,
       viewer,
       items: state.costItems,
+      settledTransferKeys: state.settledTransferKeys,
     });
   }
 
@@ -287,16 +320,20 @@ export async function getCostLedger(
   if (!viewer) {
     throw new MockServiceError(403, "FORBIDDEN", "当前成员不在旅行中");
   }
-  const rows = await prisma.costItem.findMany({
-    where: { tripId },
-    orderBy: { createdAt: "asc" },
-  });
+  const [rows, settledTransferKeys] = await Promise.all([
+    prisma.costItem.findMany({
+      where: { tripId },
+      orderBy: { createdAt: "asc" },
+    }),
+    loadSettledTransferKeys(tripId),
+  ]);
   return buildLedgerResponse({
     tripId,
     isDemo: false,
     members,
     viewer,
     items: rows.map(toCostItem),
+    settledTransferKeys,
   });
 }
 
@@ -359,6 +396,7 @@ export async function createCostItem(
       status: valid.status,
     },
   });
+  notifyTripLiveSync(tripId);
   const item = toCostItem(record);
   return {
     item,
@@ -465,6 +503,7 @@ export async function updateCostItem(
     },
   });
   const item = toCostItem(record);
+  notifyTripLiveSync(tripId);
   return {
     item,
     ledger: buildLedgerResponse({
@@ -486,13 +525,18 @@ function assertCostMutationPermission(
   item: CostItem,
   actor: LedgerMember,
 ) {
-  if (item.scope === "shared" && actor.role === "organizer") return;
+  if (
+    item.scope === "shared" &&
+    (actor.role === "organizer" || item.payerId === actor.id)
+  ) {
+    return;
+  }
 
   if (item.scope === "shared") {
     throw new MockServiceError(
       403,
       "FORBIDDEN",
-      "普通成员不能修改共同费用",
+      "普通成员只能修改自己垫付的共同费用",
     );
   }
 
@@ -551,6 +595,7 @@ export async function deleteCostItem(
   }
   assertCostMutationPermission(toCostItem(existingRow), actor);
   await prisma.costItem.delete({ where: { id: costId } });
+  notifyTripLiveSync(tripId);
   return buildLedgerResponse({
     tripId,
     isDemo: false,
@@ -562,5 +607,135 @@ export async function deleteCostItem(
         orderBy: { createdAt: "asc" },
       })
     ).map(toCostItem),
+    settledTransferKeys: await loadSettledTransferKeys(tripId),
+  });
+}
+
+const toggleSettlementSchema = z.object({
+  transferKey: z.string().trim().min(3).max(200),
+  settled: z.boolean(),
+});
+
+export async function toggleSettlementTransfer(params: {
+  request: Request;
+  tripId: string;
+  body: unknown;
+}): Promise<CostLedgerResponse> {
+  const parsed = toggleSettlementSchema.safeParse(params.body);
+  if (!parsed.success) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      parsed.error.issues[0]?.message ?? "结算状态参数不合法",
+    );
+  }
+  const { transferKey, settled } = parsed.data;
+  const match = transferKey.match(/^([^->]+)->([^:]+):(\d+)$/);
+  if (!match) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "transferKey 格式应为 fromId->toId:amountCents",
+      "transferKey",
+    );
+  }
+  const [, fromMemberId, toMemberId] = match;
+
+  if (!isDatabaseMode() || isDemoTrip(params.tripId)) {
+    if (!isDemoTrip(params.tripId)) {
+      throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
+    }
+    const actor = requireMockMember(getRequestMemberId(params.request));
+    if (
+      actor.role !== "organizer" &&
+      actor.id !== fromMemberId &&
+      actor.id !== toMemberId
+    ) {
+      throw new MockServiceError(
+        403,
+        "FORBIDDEN",
+        "只有发起人或转账双方可以标记结清状态",
+      );
+    }
+    const state = getMockStore();
+    const keySet = new Set(state.settledTransferKeys ?? []);
+    if (settled) keySet.add(transferKey);
+    else keySet.delete(transferKey);
+    state.settledTransferKeys = Array.from(keySet);
+    const members = demoMembers.map((member) => ({
+      id: member.id,
+      name: member.name,
+      role: member.role,
+      maxBudgetCents: member.maxBudgetCents ?? null,
+    }));
+    return buildLedgerResponse({
+      tripId: params.tripId,
+      isDemo: true,
+      members,
+      viewer: actor,
+      items: state.costItems,
+      settledTransferKeys: state.settledTransferKeys,
+    });
+  }
+
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  const members = await loadDatabaseMembers(params.tripId);
+  const actor = members.find((member) => member.id === context.member.id);
+  if (!actor) {
+    throw new MockServiceError(403, "FORBIDDEN", "当前成员不在旅行中");
+  }
+  if (
+    actor.role !== "organizer" &&
+    actor.id !== fromMemberId &&
+    actor.id !== toMemberId
+  ) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人或转账双方可以标记结清状态",
+    );
+  }
+
+  const nextKeys = await prisma.$transaction(async (tx) => {
+    const trip = await tx.trip.findUnique({
+      where: { id: params.tripId },
+      select: { workspaceJson: true },
+    });
+    if (!trip) {
+      throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
+    }
+    const stored = parseWorkspaceJson(trip.workspaceJson);
+    const keySet = new Set(
+      Array.isArray(stored.settledTransferKeys)
+        ? stored.settledTransferKeys
+        : [],
+    );
+    if (settled) keySet.add(transferKey);
+    else keySet.delete(transferKey);
+    const updatedKeys = Array.from(keySet);
+    await tx.trip.update({
+      where: { id: params.tripId },
+      data: {
+        workspaceJson: JSON.stringify({
+          ...stored,
+          settledTransferKeys: updatedKeys,
+        }),
+      },
+    });
+    return updatedKeys;
+  });
+
+  notifyTripLiveSync(params.tripId);
+  const rows = await prisma.costItem.findMany({
+    where: { tripId: params.tripId },
+    orderBy: { createdAt: "asc" },
+  });
+  return buildLedgerResponse({
+    tripId: params.tripId,
+    isDemo: false,
+    members,
+    viewer: actor,
+    items: rows.map(toCostItem),
+    settledTransferKeys: nextKeys,
   });
 }

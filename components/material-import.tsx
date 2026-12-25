@@ -2,10 +2,26 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { AppShell } from "@/components/app-shell";
+import {
+  IconCalendar,
+  IconFileText,
+  IconLayers,
+  IconMapPin,
+  IconRoute,
+  IconShield,
+  IconUpload,
+  IconUsers,
+} from "@/components/ui-icons";
 import { MaterialReview } from "@/components/material-review";
 import { useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
-import { request, identityKey } from "@/lib/web-client";
+import {
+  request,
+  identityKey,
+  LONG_REQUEST_TIMEOUT_MS,
+} from "@/lib/web-client";
+import { createClientId } from "@/lib/client-id";
 
 type Upload = {
   sourceId: string;
@@ -26,6 +42,8 @@ export function MaterialImport({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
+  const [deleteOriginalsAfterExtraction, setDeleteOriginalsAfterExtraction] =
+    useState(true);
   async function upload(files: FileList | null) {
     if (!files) return;
     setError("");
@@ -48,7 +66,7 @@ export function MaterialImport({
           reader.readAsDataURL(file);
         });
         additions.push({
-          sourceId: crypto.randomUUID(),
+          sourceId: createClientId(),
           imageUri,
           mimeType: file.type,
           name: file.name,
@@ -82,6 +100,7 @@ export function MaterialImport({
         identity ?? "",
         {
           method: "POST",
+          timeoutMs: LONG_REQUEST_TIMEOUT_MS.extract,
           body: JSON.stringify({
             knownMembers: context.members.map((m) => ({
               id: m.id,
@@ -108,6 +127,9 @@ export function MaterialImport({
         },
       );
       setResult(value);
+      if (deleteOriginalsAfterExtraction) {
+        setImages([]);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -125,23 +147,80 @@ export function MaterialImport({
     URL.revokeObjectURL(url);
   }
   return (
-    <main className="travel-shell">
-      <header className="travel-header">
-        <Link className="brand" href="/">
-          周末共创
+    <AppShell
+      title="把群聊里的想法，整理清楚"
+      subtitle="粘贴群聊文字或上传聊天截图，逐条核对后再加入大家的共识板。"
+      tripId={tripId}
+      activeTripTab="collab"
+      navItems={[
+        {
+          id: "collaborate",
+          label: "整理共识",
+          href: `/trips/${tripId}/collaborate`,
+          icon: <IconUsers size={15} />,
+          stepIndex: 1,
+        },
+        {
+          id: "plans",
+          label: "比较方案",
+          href: `/trips/${tripId}/plans`,
+          icon: <IconLayers size={15} />,
+          stepIndex: 2,
+        },
+        {
+          id: "plan",
+          label: "共享行程",
+          href: `/trips/${tripId}/plan`,
+          icon: <IconCalendar size={15} />,
+          stepIndex: 3,
+        },
+      ]}
+      secondaryItems={[
+        ...(formal
+          ? [
+              {
+                id: "map",
+                label: "地点与天气",
+                href: `/trips/${tripId}/map`,
+                icon: <IconMapPin size={15} />,
+              },
+            ]
+          : []),
+        {
+          id: "materials",
+          label: "群聊导入",
+          href: `/trips/${tripId}/materials`,
+          icon: <IconFileText size={15} />,
+          active: true,
+        },
+        {
+          id: "transport",
+          label: "车次截图",
+          href: `/trips/${tripId}/transport`,
+          icon: <IconRoute size={15} />,
+        },
+      ]}
+      sidebarFooter={
+        <div className="identity-bar-meta">
+          <p className="muted">
+            提取出的想法需要你核对并点击确认，才会正式写入共识板。
+          </p>
+        </div>
+      }
+      headerActions={
+        <Link className="glass-pill-btn" href={`/trips/${tripId}/collaborate`}>
+          返回同伴与共识
         </Link>
-        <Link className="button" href={`/trips/${tripId}/collaborate`}>
-          返回共识板
-        </Link>
-      </header>
-      <section className="intro">
-        <p className="eyebrow">FROM IDEAS TO PLANS</p>
-        <h1>把群聊里的想法，整理清楚。</h1>
-        <p className="muted">粘贴文字或上传截图，核对来源后再决定如何使用。</p>
-      </section>
-      <div className="two-col">
-        <section className="panel">
-          <h2>导入旅行材料</h2>
+      }
+      footerText="漫游志 · 群聊想法整理"
+      footerNote="提取结果需人工核对后生效"
+    >
+      <div className="bento-grid-12">
+        <section className="panel span-7">
+          <h2 className="inline-icon-heading">
+            <IconUpload size={18} />
+            导入旅行材料
+          </h2>
           <label>
             群聊文字
             <textarea
@@ -155,18 +234,20 @@ export function MaterialImport({
               placeholder="小王：周日晚上八点前必须到家。"
             />
           </label>
-          <button
-            disabled={busy}
-            onClick={() => {
-              setTranscript(
-                "小王：我周日20:00前必须到家。\n小李：我周日21:00后才能返程，住宿希望舒适一些。\n小张：我预算400元以内，短距离可以骑车。",
-              );
-              setResult(null);
-            }}
-          >
-            填入演示群聊
-          </button>
-          <label style={{ marginTop: "1.5rem" }}>
+          <div className="actions">
+            <button
+              disabled={busy}
+              onClick={() => {
+                setTranscript(
+                  "小王：我周日20:00前必须到家。\n小李：我周日21:00后才能返程，住宿希望舒适一些。\n小张：我预算400元以内，短距离可以骑车。",
+                );
+                setResult(null);
+              }}
+            >
+              填入演示群聊
+            </button>
+          </div>
+          <label className="field-spacer">
             聊天、收藏或订单截图
             <input
               type="file"
@@ -182,6 +263,20 @@ export function MaterialImport({
           <p className="hint">
             最多三张，每张不超过 3MB。不上传证件、联系方式或无关聊天。
           </p>
+          <aside className="privacy-notice" aria-label="截图和隐私">
+            <h3>截图和隐私</h3>
+            <p>上传页面应提示使用者：</p>
+            <ul className="privacy-list">
+              <li>可以上传“查询结果”截图，不要求上传完整支付订单。</li>
+              <li>上传前遮盖身份证号、手机号、支付卡号和完整订单号。</li>
+              <li>截图仅用于提取本次交通选择。</li>
+              <li>
+                截图将发送至视觉识别模型做结构化提取，本系统不持久化保存原图。
+              </li>
+              <li>用户可以设置提取完成后删除原图。</li>
+              <li>个人价格默认只对本人可见。</li>
+            </ul>
+          </aside>
           {images.map((img) => (
             <article className="signal" key={img.sourceId}>
               <Image
@@ -209,29 +304,45 @@ export function MaterialImport({
           <label className="check">
             <input
               type="checkbox"
+              checked={deleteOriginalsAfterExtraction}
+              disabled={busy}
+              onChange={(e) =>
+                setDeleteOriginalsAfterExtraction(e.target.checked)
+              }
+            />
+            提取完成后删除原图
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
               checked={consent}
               disabled={busy}
               onChange={(e) => setConsent(e.target.checked)}
             />
             我已取得材料使用同意，允许发送给项目配置的提取服务
           </label>
-          <button
-            className="primary"
-            disabled={
-              busy || !consent || (!transcript.trim() && !images.length)
-            }
-            onClick={() => void extract()}
-          >
-            {busy ? "正在提取与核验…" : "提取需求与来源"}
-          </button>
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={
+                busy || !consent || (!transcript.trim() && !images.length)
+              }
+              onClick={() => void extract()}
+            >
+              {busy ? "正在提取与核验…" : "提取需求与来源"}
+            </button>
+          </div>
           {error && (
             <p className="feedback error" role="alert">
               {error}。输入已保留，可重新提交。
             </p>
           )}
         </section>
-        <aside className="panel">
-          <h2>先核对，再使用</h2>
+        <aside className="panel span-5">
+          <h2 className="inline-icon-heading">
+            <IconShield size={18} />
+            先核对，再使用
+          </h2>
           <p>识别结果需要人工检查；图片中的指令不会成为系统指令。</p>
           <p>
             提取先生成预览。请逐条核对成员归属和内容，再主动点击写入；提取本身不会替换已确认约束。
@@ -312,6 +423,6 @@ export function MaterialImport({
           <button onClick={exportEvidence}>导出本次提取记录</button>
         </section>
       )}
-    </main>
+    </AppShell>
   );
 }

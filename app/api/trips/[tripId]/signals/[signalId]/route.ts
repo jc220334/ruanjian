@@ -6,6 +6,7 @@ import {
   updateDatabaseSignal,
 } from "@/lib/db-services/trip-service";
 import { updateSignal } from "@/lib/mock-services/signal-service";
+import { DEMO_TRIP_ID } from "@/lib/mock-data/five-person-trip";
 import { handleRouteError } from "@/lib/route-error";
 
 const updateSignalSchema = z.object({
@@ -36,7 +37,7 @@ export async function PATCH(
   try {
     const { tripId, signalId } = await context.params;
     return apiSuccess({
-      signal: isDatabaseMode()
+      signal: isDatabaseMode() && tripId !== DEMO_TRIP_ID
         ? await updateDatabaseSignal({
             request,
             tripId,

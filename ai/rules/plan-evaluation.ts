@@ -127,6 +127,8 @@ export function enforceQuoteConfidenceGuard(
     | "weather_forecast"
     | "official_deeplink"
     | "screenshot_ocr"
+    | "user_confirmed_screenshot"
+    | "baidu_reference"
     | "user_oral"
     | "heuristic_estimate"
     | "mock_adapter"
@@ -137,6 +139,24 @@ export function enforceQuoteConfidenceGuard(
     return {
       allowed: false,
       reason: `数据源类型为 ${sourceKind} 时禁止标注为 "live" 实时报价`,
+    };
+  }
+  if (
+    sourceKind === "user_confirmed_screenshot" &&
+    claimedConfidence !== "user_confirmed_screenshot"
+  ) {
+    return {
+      allowed: false,
+      reason: `数据源类型为 user_confirmed_screenshot 时必须标注为 "user_confirmed_screenshot"，禁止标注为 "${claimedConfidence}"`,
+    };
+  }
+  if (
+    sourceKind === "baidu_reference" &&
+    claimedConfidence !== "baidu_reference"
+  ) {
+    return {
+      allowed: false,
+      reason: `数据源类型为 baidu_reference 时必须标注为 "baidu_reference"，禁止标注为 "${claimedConfidence}"`,
     };
   }
   if (

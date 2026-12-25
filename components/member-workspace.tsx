@@ -1,9 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { LiveChanges } from "@/components/live-changes";
-import { FinalDraftEditor } from "@/components/final-draft-editor";
-import type { FinalizePlanResult } from "@/ai";
 import {
   useCallback,
   useEffect,
@@ -12,17 +9,56 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { request, RequestError, dateTime, money } from "@/lib/web-client";
+import { AppShell } from "@/components/app-shell";
+import { MemberAuthEmptyState } from "@/components/workspace/MemberAuthEmptyState";
+import { TripCollaborateView } from "@/components/workspace/TripCollaborateView";
+import {
+  TripCreateComposer,
+  type DestinationRecommendation,
+} from "@/components/workspace/TripCreateComposer";
+import { TripFinalView } from "@/components/workspace/TripFinalView";
+import { TripJoinView } from "@/components/workspace/TripJoinView";
+import {
+  TripPlansView,
+  type FinalPreviewData,
+} from "@/components/workspace/TripPlansView";
+import {
+  IconCalendar,
+  IconCopy,
+  IconFileText,
+  IconLayers,
+  IconLogOut,
+  IconMapPin,
+  IconRefresh,
+  IconRoute,
+  IconShield,
+  IconUsers,
+  IconZap,
+} from "@/components/ui-icons";
+import { createClientId } from "@/lib/client-id";
+import {
+  copyText,
+  dateTime,
+  LONG_REQUEST_TIMEOUT_MS,
+  request,
+  RequestError,
+} from "@/lib/web-client";
 import type {
+  ConstraintHardness,
+  CostLedgerResponse,
+  FinalTripPlan,
   InvitePreview,
   MemberSession,
-  TripWorkspaceV04,
-  PlanList,
-  FinalTripPlan,
   MemberSignal,
+  OrganizerInviteLink,
+  PlanList,
+  PlanVoteStance,
+  PlanVoteSummary,
+  TripWorkspaceV04,
 } from "@/types/trip";
 
 type View = "new" | "join" | "collaborate" | "plans" | "plan" | "live";
+
 type Version = {
   id: string;
   planId: string;
@@ -30,11 +66,155 @@ type Version = {
   status: string;
   publishedByMemberId: string;
   publishedAt: string;
+  snapshot?: FinalTripPlan;
 };
-// This client never sends the demo identity header. Identity is resolved by the server Cookie.
+
 const api = <T,>(path: string, init?: RequestInit & { timeoutMs?: number }) =>
   request<T>(path, "", init);
 const inviteKey = (id: string) => `weekend:invite:${id}`;
+const recoveryKey = (id: string) => `weekend:recovery:${id}`;
+const previewDraftKey = (id: string) => `weekend:final-preview:${id}`;
+const groupDraftKey = (id: string) => `weekend:groups:${id}`;
+
+const VOTE_STANCE_LABELS: Record<PlanVoteStance, string> = {
+  love: "很想体验",
+  acceptable: "可以接受",
+  reluctant: "勉强接受",
+  reject: "无法接受",
+};
+
+function savePreviewDraft(
+  tripId: string,
+  selected: { id: string; version: number },
+  finalPreview: FinalPreviewData,
+) {
+  try {
+    sessionStorage.setItem(
+      previewDraftKey(tripId),
+      JSON.stringify({ selected, finalPreview }),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadPreviewDraft(tripId: string): {
+  selected: { id: string; version: number };
+  finalPreview: FinalPreviewData;
+} | null {
+  try {
+    const raw = sessionStorage.getItem(previewDraftKey(tripId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      selected?: { id?: unknown; version?: unknown };
+      finalPreview?: FinalPreviewData;
+    };
+    if (
+      typeof parsed?.selected?.id === "string" &&
+      typeof parsed?.selected?.version === "number" &&
+      parsed?.finalPreview?.finalizationId
+    ) {
+      return {
+        selected: { id: parsed.selected.id, version: parsed.selected.version },
+        finalPreview: parsed.finalPreview,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearPreviewDraft(tripId: string, clearGroups = false) {
+  try {
+    sessionStorage.removeItem(previewDraftKey(tripId));
+    if (clearGroups) sessionStorage.removeItem(groupDraftKey(tripId));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function finalizationDraft(tripId: string, version: number) {
+  // A prepared group itinerary has its own meeting time and activity branches.
+  let draft: {
+    version: number;
+    sharedSegments: unknown[];
+    branches: unknown[];
+  };
+  try {
+    const raw = sessionStorage.getItem(groupDraftKey(tripId));
+    if (!raw) return { selectedPlaces: parseSelectedPlacesDraft(tripId) };
+    draft = JSON.parse(raw);
+  } catch {
+    clearPreviewDraft(tripId, true);
+    throw new RequestError(400, "INVALID_REQUEST", "无法读取分组草稿，请重新准备分组。");
+  }
+  if (
+    draft?.version !== version || version !== 0 ||
+    !Array.isArray(draft.sharedSegments) || !Array.isArray(draft.branches)
+  ) {
+    clearPreviewDraft(tripId, true);
+    throw new RequestError(
+      409,
+      "VERSION_CONFLICT",
+      "分组草稿已过期，请刷新后重新确认行程。",
+    );
+  }
+  return { sharedSegments: draft.sharedSegments, branches: draft.branches };
+}
+
+function parseSelectedPlacesDraft(tripId: string) {
+  try {
+    const raw = sessionStorage.getItem(`weekend:places:${tripId}`);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>).name === "string" &&
+          String((item as Record<string, unknown>).name).trim().length > 0 &&
+          typeof (item as Record<string, unknown>).latitude === "number" &&
+          Number.isFinite((item as Record<string, unknown>).latitude) &&
+          typeof (item as Record<string, unknown>).longitude === "number" &&
+          Number.isFinite((item as Record<string, unknown>).longitude),
+      )
+      .slice(0, 12)
+      .map((item) => {
+        const optionalText = (value: unknown, maxLength: number) =>
+          typeof value === "string" && value.trim()
+            ? value.trim().slice(0, maxLength)
+            : undefined;
+        const id = optionalText(item.id, 120);
+        const city = optionalText(item.city, 40);
+        const category = optionalText(item.category, 120);
+        const openingHours = optionalText(item.openingHours, 300);
+        const ticketPriceCents =
+          typeof item.ticketPriceCents === "number" &&
+          Number.isFinite(item.ticketPriceCents) &&
+          item.ticketPriceCents >= 0
+            ? Math.min(100_000_000, Math.round(item.ticketPriceCents))
+            : undefined;
+        return {
+          ...(id ? { id } : {}),
+          name: String(item.name).trim().slice(0, 120),
+          address: String(item.address ?? "")
+            .trim()
+            .slice(0, 300),
+          ...(city ? { city } : {}),
+          ...(category ? { category } : {}),
+          latitude: Number(item.latitude),
+          longitude: Number(item.longitude),
+          ...(openingHours ? { openingHours } : {}),
+          ...(ticketPriceCents !== undefined ? { ticketPriceCents } : {}),
+        };
+      });
+  } catch {
+    return [];
+  }
+}
 
 export function MemberWorkspace({
   view,
@@ -44,9 +224,14 @@ export function MemberWorkspace({
   tripId?: string;
 }) {
   const router = useRouter();
-  const inviteToken = useSearchParams().get("invite") ?? "";
+  const searchParams = useSearchParams();
+  const inviteToken = searchParams.get("invite") ?? "";
+  const templateParam = searchParams.get("template") ?? "";
+  const destinationParam = searchParams.get("destination") ?? "";
+  const tabParam = searchParams.get("tab") ?? "";
   const root = `/trips/${encodeURIComponent(tripId)}`;
   const prefix = `/api/trips/${encodeURIComponent(tripId)}`;
+
   const [member, setMember] = useState<MemberSession | null>(null);
   const [workspace, setWorkspace] = useState<TripWorkspaceV04 | null>(null);
   const [plans, setPlans] = useState<PlanList | null>(null);
@@ -54,103 +239,277 @@ export function MemberWorkspace({
   const [versions, setVersions] = useState<Version[]>([]);
   const [preview, setPreview] = useState<InvitePreview | null>(null);
   const [invite, setInvite] = useState("");
+  const [inviteUrl, setInviteUrl] = useState("");
+
+  const [originDraft, setOriginDraft] = useState("北京");
+  const [destinationDraft, setDestinationDraft] = useState(destinationParam);
+  const [countDraft, setCountDraft] = useState(5);
+  const [createBudgetDraft, setCreateBudgetDraft] = useState("");
+  const [preferencesDraft, setPreferencesDraft] = useState("");
+  const [constraintDraft, setConstraintDraft] = useState("");
+  const [destinationRecommendations, setDestinationRecommendations] =
+    useState<DestinationRecommendation[]>([]);
+  const [destinationRecommendationSummary, setDestinationRecommendationSummary] =
+    useState("");
+  const [destinationRecommendationError, setDestinationRecommendationError] =
+    useState("");
+  const [invalidRecommendationFields, setInvalidRecommendationFields] =
+    useState<string[]>([]);
+  const [destinationRecommendationBusy, setDestinationRecommendationBusy] =
+    useState(false);
+  const destinationInputRef = useRef<HTMLInputElement | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<RequestError | null>(null);
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<MemberSignal | null>(null);
   const [draft, setDraft] = useState("");
+  const [editingHardness, setEditingHardness] =
+    useState<ConstraintHardness>("soft");
+  const [newConstraint, setNewConstraint] = useState("");
+  const [newConstraintHardness, setNewConstraintHardness] =
+    useState<ConstraintHardness>("soft");
+  const [budgetDraft, setBudgetDraft] = useState("");
+  const [myBudgetCents, setMyBudgetCents] = useState<number | null | undefined>(
+    undefined,
+  );
   const [selected, setSelected] = useState<{
     id: string;
     version: number;
   } | null>(null);
   const [mine, setMine] = useState(false);
   const [previewDirty, setPreviewDirty] = useState(false);
-  const [finalPreview, setFinalPreview] = useState<
-    | (Extract<FinalizePlanResult, { ok: true }> & {
-        previewNotice: string;
-        finalizationId: string;
-      })
-    | null
-  >(null);
+  const [finalPreview, setFinalPreview] = useState<FinalPreviewData | null>(
+    null,
+  );
   const [generationNotes, setGenerationNotes] = useState<string[]>([]);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryInput, setRecoveryInput] = useState("");
+  const [memberActionConfirm, setMemberActionConfirm] = useState<{
+    type: "remove" | "transfer" | "leave";
+    memberId: string;
+    memberName: string;
+  } | null>(null);
+  const [rejectPlanId, setRejectPlanId] = useState<string | null>(null);
+  const [rejectReasonDraft, setRejectReasonDraft] = useState("");
+  const [syncStatus, setSyncStatus] = useState<
+    "connecting" | "connected" | "polling" | "offline"
+  >("polling");
+
   const generation = useRef(0);
-  const load = useCallback(async () => {
-    const sequence = ++generation.current;
-    setLoading(true);
-    setError(null);
-    try {
-      if (view === "new") return;
-      if (view === "join") {
-        const token = inviteToken;
-        if (!token)
-          throw new RequestError(
-            410,
-            "INVITE_EXPIRED",
-            "邀请链接不完整，请向发起人索取新链接。",
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  const load = useCallback(
+    async (showLoading = true) => {
+      const sequence = ++generation.current;
+      if (showLoading) setLoading(true);
+      setError(null);
+      try {
+        if (view === "new") return;
+        if (view === "join") {
+          const token = inviteToken;
+          if (!token)
+            throw new RequestError(
+              410,
+              "INVITE_EXPIRED",
+              "邀请链接不完整，请向发起人索取新链接。",
+            );
+          const value = await api<InvitePreview>(
+            `${prefix}/invitations/${encodeURIComponent(token)}`,
           );
-        const value = await api<InvitePreview>(
-          `${prefix}/invitations/${encodeURIComponent(token)}`,
+          if (sequence !== generation.current) return;
+          setInvite(token);
+          setPreview(value);
+          try {
+            await api<{ member: MemberSession }>(
+              `/api/session?tripId=${encodeURIComponent(tripId)}`,
+            );
+            if (sequence === generation.current)
+              router.replace(`${root}/collaborate`);
+          } catch (e) {
+            if (!(e instanceof RequestError) || e.status !== 401) throw e;
+          }
+          return;
+        }
+        const session = await api<{ member: MemberSession }>(
+          `/api/session?tripId=${encodeURIComponent(tripId)}`,
         );
+        const w = await api<TripWorkspaceV04>(`${prefix}/workspace`);
         if (sequence !== generation.current) return;
-        setInvite(token);
-        setPreview(value);
+        setMember(session.member);
+        setWorkspace(w);
         try {
-          await api<{ member: MemberSession }>(
-            `/api/session?tripId=${encodeURIComponent(tripId)}`,
-          );
-          if (sequence === generation.current)
-            router.replace(`${root}/collaborate`);
-        } catch (e) {
-          if (!(e instanceof RequestError) || e.status !== 401) throw e;
+          const savedRecovery =
+            sessionStorage.getItem(recoveryKey(tripId)) ?? "";
+          if (savedRecovery) {
+            setRecoveryCode(savedRecovery);
+          }
+        } catch {
+          // ignore storage read error
         }
-        return;
-      }
-      const session = await api<{ member: MemberSession }>(
-        `/api/session?tripId=${encodeURIComponent(tripId)}`,
-      );
-      const w = await api<TripWorkspaceV04>(`${prefix}/workspace`);
-      if (sequence !== generation.current) return;
-      setMember(session.member);
-      setWorkspace(w);
-      if (view === "plans") {
-        const value = await api<PlanList>(`${prefix}/plans`);
-        if (sequence === generation.current) setPlans(value);
-      }
-      if (view === "plan" || view === "live") {
-        const [value, history] = await Promise.all([
-          api<FinalTripPlan>(`${prefix}/final`),
-          api<{ versions: Version[] }>(`${prefix}/versions`),
-        ]);
+        if (view === "collaborate") {
+          try {
+            const ledger = await api<CostLedgerResponse>(`${prefix}/costs`);
+            if (sequence === generation.current) {
+              const mineBudget = ledger.memberBudgets.find(
+                (b) => b.memberId === session.member.memberId,
+              );
+              const nextCents = mineBudget ? mineBudget.maxBudgetCents : null;
+              setMyBudgetCents(nextCents);
+              if (showLoading) {
+                setBudgetDraft(
+                  nextCents !== null ? String(nextCents / 100) : "",
+                );
+              }
+            }
+          } catch {
+            // 静默降级
+          }
+        }
+        if (view === "plans") {
+          const value = await api<PlanList>(`${prefix}/plans`);
+          if (sequence === generation.current) {
+            setPlans(value);
+            if (session.member.role === "organizer") {
+              const cached = loadPreviewDraft(tripId);
+              if (
+                cached &&
+                cached.selected.version === w.sharedState.currentVersion &&
+                value.plans.some((p) => p.id === cached.selected.id) &&
+                Boolean(cached.finalPreview?.finalizationId)
+              ) {
+                setSelected(cached.selected);
+                setFinalPreview(cached.finalPreview);
+                setPreviewDirty(false);
+              } else {
+                clearPreviewDraft(tripId);
+              }
+            }
+          }
+        }
+        if (view === "plan" || view === "live") {
+          const [value, history] = await Promise.all([
+            api<FinalTripPlan>(`${prefix}/final`),
+            api<{ versions: Version[] }>(`${prefix}/versions`),
+          ]);
+          if (sequence === generation.current) {
+            setFinal(value);
+            setVersions(history.versions);
+          }
+        }
+      } catch (e) {
         if (sequence === generation.current) {
-          setFinal(value);
-          setVersions(history.versions);
+          setError(e as RequestError);
+          if ((e as RequestError).status === 401) {
+            setMember(null);
+            setWorkspace(null);
+            setPlans(null);
+            setFinal(null);
+            setVersions([]);
+            setMyBudgetCents(undefined);
+          }
         }
+      } finally {
+        if (sequence === generation.current) setLoading(false);
       }
-    } catch (e) {
-      if (sequence === generation.current) {
-        setError(e as RequestError);
-        if ((e as RequestError).status === 401) {
-          setMember(null);
-          setWorkspace(null);
-          setPlans(null);
-          setFinal(null);
-          setVersions([]);
-        }
-      }
-    } finally {
-      if (sequence === generation.current) setLoading(false);
-    }
-  }, [view, tripId, root, prefix, router, inviteToken]);
+    },
+    [view, tripId, root, prefix, router, inviteToken],
+  );
+
   useEffect(() => {
     const sequence = generation;
-    // Synchronize the current route with the authenticated server session.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     return () => {
       sequence.current++;
     };
   }, [load]);
+
+  useEffect(() => {
+    if (!member || view === "new" || view === "join") return;
+
+    let disposed = false;
+    let source: EventSource | null = null;
+    let pollingTimer: ReturnType<typeof setInterval> | undefined;
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let receivedRevision = false;
+
+    const refresh = () => {
+      if (
+        disposed ||
+        busyRef.current ||
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        if (disposed || busyRef.current) return;
+        void load(false);
+      }, 250);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const onFocus = () => refresh();
+    const startPollingFallback = () => {
+      if (!pollingTimer) {
+        pollingTimer = setInterval(refresh, 30_000);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+
+    if (workspace?.trip.isDemo || typeof EventSource === "undefined") {
+      queueMicrotask(() => {
+        if (!disposed) setSyncStatus("polling");
+      });
+      startPollingFallback();
+    } else {
+      queueMicrotask(() => {
+        if (!disposed) setSyncStatus("connecting");
+      });
+      source = new EventSource(
+        `${prefix}/events?tripId=${encodeURIComponent(tripId)}`,
+      );
+      source.addEventListener("shared-state", () => {
+        if (disposed) return;
+        if (pollingTimer) {
+          clearInterval(pollingTimer);
+          pollingTimer = undefined;
+        }
+        setSyncStatus("connected");
+        if (receivedRevision) {
+          setNotice("同伴更新了行程安排，页面已同步最新内容。");
+          refresh();
+        }
+        receivedRevision = true;
+      });
+      source.addEventListener("sync-error", () => {
+        if (!disposed) setSyncStatus("offline");
+        startPollingFallback();
+      });
+      source.onerror = () => {
+        if (!disposed) setSyncStatus("offline");
+        startPollingFallback();
+      };
+    }
+
+    return () => {
+      disposed = true;
+      source?.close();
+      if (pollingTimer) clearInterval(pollingTimer);
+      if (refreshTimer) clearTimeout(refreshTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [load, member, prefix, tripId, view, workspace?.trip.isDemo]);
+
   async function act(task: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -162,103 +521,409 @@ export function MemberWorkspace({
       setError(e as RequestError);
       if ((e as RequestError).status === 401) {
         generation.current++;
+        clearPreviewDraft(tripId, true);
         setMember(null);
         setWorkspace(null);
         setPlans(null);
         setFinal(null);
         setVersions([]);
         setSelected(null);
+        setFinalPreview(null);
         setEditing(null);
+        setMyBudgetCents(undefined);
       }
     } finally {
       setBusy(false);
     }
   }
+
   const name = (id: string | null) =>
     (id ? workspace?.members.find((m) => m.id === id)?.name : null) ??
-    "团队成员";
+    "同伴";
   const names = (ids: string[]) => ids.map(name).join("、");
+  const readable = (text: string) =>
+    (workspace?.members ?? []).reduce(
+      (value, m) => value.split(m.id).join(m.name),
+      text,
+    );
   const organizer = member?.role === "organizer";
+  const pendingOwnSignals =
+    member && workspace
+      ? workspace.signals.filter(
+          (s) => s.memberId === member.memberId && s.status === "pending",
+        )
+      : [];
+  const pendingOwnConflicts =
+    member && workspace
+      ? workspace.consensus.conflicts.filter(
+          (c) =>
+            c.memberIds.includes(member.memberId) &&
+            !c.confirmedByMemberIds.includes(member.memberId) &&
+            !c.declinedByMemberIds.includes(member.memberId),
+        )
+      : [];
+
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     await act(async () => {
-      const start = String(f.get("start")),
-        end = String(f.get("end"));
+      const start = String(f.get("start"));
+      const end = String(f.get("end"));
       if (end <= start)
         throw new RequestError(
           400,
           "INVALID_DATE_RANGE",
           "返程时间必须晚于出发时间。",
         );
+      const organizerName = String(f.get("name") ?? "").trim();
+      const constraintText = String(f.get("constraint") ?? "").trim();
       const result = await api<{
         tripId: string;
         shareToken: string;
+        recoveryCode?: string;
         nextPage: string;
       }>("/api/trips", {
         method: "POST",
         body: JSON.stringify({
-          title: f.get("title"),
-          origin: f.get("origin"),
-          destinationPreference: f.get("destination"),
+          title: String(f.get("title") ?? "").trim(),
+          origin: String(f.get("origin") ?? "").trim(),
+          destinationPreference:
+            String(f.get("destination") ?? "").trim() || undefined,
           expectedMemberCount: Number(f.get("count")),
           startAt: `${start}:00+08:00`,
           endAt: `${end}:00+08:00`,
           organizer: {
-            name: f.get("name"),
-            ...(String(f.get("budget"))
+            name: organizerName,
+            ...(String(f.get("age") ?? "").trim()
+              ? { age: Number(f.get("age")) }
+              : {}),
+            ...(String(f.get("budget") ?? "").trim()
               ? { maxBudgetCents: Math.round(Number(f.get("budget")) * 100) }
               : {}),
           },
-          sharedPreferences: String(f.get("preferences"))
+          sharedPreferences: String(f.get("preferences") ?? "")
             .split(/[，,、]/)
+            .map((s) => s.trim())
             .filter(Boolean),
-          initialConstraints: String(f.get("constraint")).trim()
+          initialConstraints: constraintText
             ? [
                 {
-                  memberName: f.get("name"),
-                  content: f.get("constraint"),
+                  memberName: organizerName,
+                  content: constraintText,
                   hardness: "hard",
                 },
               ]
             : [],
         }),
       });
-      // Only the invitation is retained locally; the member credential stays in HttpOnly Cookie.
       sessionStorage.setItem(inviteKey(result.tripId), result.shareToken);
+      if (result.recoveryCode) {
+        sessionStorage.setItem(
+          recoveryKey(result.tripId),
+          result.recoveryCode,
+        );
+      }
       router.push(result.nextPage);
     });
   }
+
+  async function recommendDestination(form: HTMLFormElement | null) {
+    if (!form || destinationRecommendationBusy) return;
+    const values = new FormData(form);
+    const origin = String(values.get("origin") ?? "").trim();
+    const start = String(values.get("start") ?? "");
+    const end = String(values.get("end") ?? "");
+    const members = Number(values.get("count") ?? 0);
+    const budget = Number(values.get("budget") ?? 0);
+    if (!origin || !start || !end || members < 1) {
+      const missing = [
+        ...(!origin ? ["origin"] : []),
+        ...(!start ? ["start"] : []),
+        ...(!end ? ["end"] : []),
+        ...(members < 1 ? ["count"] : []),
+      ];
+      setInvalidRecommendationFields(missing);
+      setDestinationRecommendationError(
+        "请先填好出发地、出行日期和人数，我就能帮你推荐城市。",
+      );
+      requestAnimationFrame(() => {
+        const field = form.querySelector<HTMLInputElement>(
+          `[name="${missing[0]}"]`,
+        );
+        field?.scrollIntoView({ behavior: "smooth", block: "center" });
+        field?.focus();
+      });
+      return;
+    }
+    setInvalidRecommendationFields([]);
+    setDestinationRecommendationBusy(true);
+    setDestinationRecommendationError("");
+    setDestinationRecommendationSummary("");
+    try {
+      const result = await request<{
+        summary: string;
+        destinations: DestinationRecommendation[];
+      }>("/api/destination-recommendations", "", {
+        method: "POST",
+        timeoutMs: LONG_REQUEST_TIMEOUT_MS.plans,
+        body: JSON.stringify({
+          origin,
+          startAt: `${start}:00+08:00`,
+          endAt: `${end}:00+08:00`,
+          expectedMemberCount: members,
+          ...(budget > 0
+            ? { perPersonBudgetCents: Math.round(budget * 100) }
+            : {}),
+          preferences: String(values.get("preferences") ?? "")
+            .split(/[、,，;；\s]+/)
+            .map((item) => item.trim())
+            .filter(Boolean),
+          hardConstraint: String(values.get("constraint") ?? "").trim(),
+        }),
+      });
+      setDestinationRecommendations(result.destinations);
+      setDestinationRecommendationSummary(result.summary);
+    } catch (recommendationError) {
+      setDestinationRecommendationError(
+        (recommendationError as Error).message,
+      );
+    } finally {
+      setDestinationRecommendationBusy(false);
+    }
+  }
+
+  function clearRecommendationField(nameKey: string) {
+    const next = invalidRecommendationFields.filter((item) => item !== nameKey);
+    setInvalidRecommendationFields(next);
+    if (next.length === 0) {
+      setDestinationRecommendationError("");
+    }
+  }
+
   async function join(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const rawBudget = String(f.get("budget") ?? "").trim();
+    const budgetYuan = rawBudget ? Number(rawBudget) : null;
+    const participationMode = String(f.get("participationMode") ?? "").trim();
     await act(async () => {
-      const result = await api<{ nextPage: string }>(`${prefix}/members`, {
-        method: "POST",
-        body: JSON.stringify({
-          shareToken: invite,
-          name: String(f.get("name")).trim(),
-        }),
-      });
+      const result = await api<{ recoveryCode?: string; nextPage: string }>(
+        `${prefix}/members`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            shareToken: invite,
+            name: String(f.get("name")).trim(),
+            ...(String(f.get("age") ?? "").trim()
+              ? { age: Number(f.get("age")) }
+              : {}),
+            ...(budgetYuan !== null && Number.isFinite(budgetYuan) && budgetYuan >= 0
+              ? { maxBudgetCents: Math.round(budgetYuan * 100) }
+              : {}),
+            ...(participationMode === "active" ||
+            participationMode === "follow_group" ||
+            participationMode === "delegated"
+              ? { participationMode }
+              : {}),
+          }),
+        },
+      );
+      if (result.recoveryCode) {
+        sessionStorage.setItem(recoveryKey(tripId), result.recoveryCode);
+      }
       router.push(result.nextPage);
     });
   }
+
+  async function recover(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!recoveryInput.trim()) return;
+    await act(async () => {
+      const result = await api<{ nextPage: string }>(
+        `${prefix}/session/recover`,
+        {
+          method: "POST",
+          body: JSON.stringify({ recoveryCode: recoveryInput.trim() }),
+        },
+      );
+      setRecoveryInput("");
+      if (view === "join") {
+        router.replace(result.nextPage);
+      } else {
+        await load();
+        setNotice("已找回原成员身份。");
+      }
+    });
+  }
+
+  async function rotateRecoveryCode() {
+    await act(async () => {
+      const result = await api<{ recoveryCode: string }>(
+        `${prefix}/session/recovery-code`,
+        { method: "POST" },
+      );
+      setRecoveryCode(result.recoveryCode);
+      try {
+        sessionStorage.setItem(recoveryKey(tripId), result.recoveryCode);
+      } catch {
+        // ignore storage quota errors
+      }
+      const copied = await copyText(result.recoveryCode);
+      setNotice(
+        copied
+          ? "已生成并复制身份恢复码，建议发给自己保存。"
+          : "已生成新的身份恢复码，请复制保存。",
+      );
+    });
+  }
+
   async function logout() {
     await act(async () => {
-      await api("/api/session", { method: "DELETE" });
+      await api(`/api/session?tripId=${encodeURIComponent(tripId)}`, {
+        method: "DELETE",
+      });
       generation.current++;
       sessionStorage.removeItem(inviteKey(tripId));
+      sessionStorage.removeItem(recoveryKey(tripId));
+      clearPreviewDraft(tripId, true);
+      setRecoveryCode("");
       setMember(null);
       setWorkspace(null);
       setPlans(null);
       setFinal(null);
       setVersions([]);
       setSelected(null);
+      setFinalPreview(null);
       setEditing(null);
       setDraft("");
-      setNotice("已退出成员身份。请使用邀请链接重新加入。");
+      setMyBudgetCents(undefined);
+      setNotice("已退出本次旅行的身份。可使用恢复码或邀请链接重新进入。");
     });
   }
+
+  async function confirmAllPendingSignals(pendingSignals: MemberSignal[]) {
+    if (!pendingSignals.length) return;
+    await act(async () => {
+      for (const s of pendingSignals) {
+        await api(`${prefix}/signals/${encodeURIComponent(s.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ action: "confirm" }),
+        });
+      }
+      await load();
+      setNotice(`已一键确认 ${pendingSignals.length} 条个人需求。`);
+    });
+  }
+
+  async function executeMemberAction() {
+    if (!memberActionConfirm) return;
+    const target = memberActionConfirm;
+    await act(async () => {
+      if (target.type === "transfer") {
+        await api(
+          `${prefix}/members/${encodeURIComponent(target.memberId)}/transfer`,
+          { method: "POST" },
+        );
+        setMemberActionConfirm(null);
+        await load();
+        setNotice(`已将发起人权限转让给 ${target.memberName}。`);
+        return;
+      }
+      const result = await api<{ selfLeft: boolean }>(
+        `${prefix}/members/${encodeURIComponent(target.memberId)}`,
+        { method: "DELETE" },
+      );
+      setMemberActionConfirm(null);
+      if (result.selfLeft) {
+        sessionStorage.removeItem(inviteKey(tripId));
+        sessionStorage.removeItem(recoveryKey(tripId));
+        clearPreviewDraft(tripId, true);
+        router.push("/");
+        return;
+      }
+      await load();
+      setNotice(`已移除成员 ${target.memberName}。`);
+    });
+  }
+
+  async function votePlan(
+    planId: string,
+    stance: PlanVoteStance,
+    comment?: string,
+    onBehalfOfMemberId?: string,
+  ) {
+    await act(async () => {
+      const res = await api<{ summary: PlanVoteSummary }>(
+        `${prefix}/plans/${encodeURIComponent(planId)}/vote`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            stance,
+            ...(comment?.trim() ? { comment: comment.trim() } : {}),
+            ...(onBehalfOfMemberId ? { onBehalfOfMemberId } : {}),
+          }),
+        },
+      );
+      setPlans((prev) =>
+        prev
+          ? {
+              ...prev,
+              votesByPlanId: {
+                ...(prev.votesByPlanId ?? {}),
+                [planId]: res.summary,
+              },
+            }
+          : prev,
+      );
+      setRejectPlanId(null);
+      setRejectReasonDraft("");
+      setNotice(
+        onBehalfOfMemberId
+          ? `已代「${name(onBehalfOfMemberId)}」表态：${VOTE_STANCE_LABELS[stance]}。`
+          : `已记录你的表态：${VOTE_STANCE_LABELS[stance]}（可随时撤销反悔）。`,
+      );
+    });
+  }
+
+  async function revokeVotePlan(planId: string, targetMemberId?: string) {
+    await act(async () => {
+      const query = targetMemberId
+        ? `?memberId=${encodeURIComponent(targetMemberId)}`
+        : "";
+      const res = await api<{ summary: PlanVoteSummary }>(
+        `${prefix}/plans/${encodeURIComponent(planId)}/vote${query}`,
+        { method: "DELETE" },
+      );
+      setPlans((prev) =>
+        prev
+          ? {
+              ...prev,
+              votesByPlanId: {
+                ...(prev.votesByPlanId ?? {}),
+                [planId]: res.summary,
+              },
+            }
+          : prev,
+      );
+      setNotice(
+        targetMemberId
+          ? `已撤销代「${name(targetMemberId)}」的表态。`
+          : "已撤销你的表态，可以重新选择。",
+      );
+    });
+  }
+
+  async function setRecommendedPlanChoice(planId: string) {
+    await act(async () => {
+      await api(`${prefix}/governance/recommended-plan`, {
+        method: "PUT",
+        body: JSON.stringify({ planId }),
+      });
+      await load(false);
+      setNotice("已设为发起人主推方案，同伴打开即可一键采纳。");
+    });
+  }
+
   async function updateSignal(
     signal: MemberSignal,
     action: "confirm" | "edit" | "reject",
@@ -269,15 +934,127 @@ export function MemberWorkspace({
         body: JSON.stringify({
           action,
           ...(action === "edit"
-            ? { content: draft, hardness: signal.hardness }
+            ? { content: draft, hardness: editingHardness }
             : {}),
           ...(action === "reject" ? { reason: "本人否定这条理解" } : {}),
         }),
       });
       setEditing(null);
-      await load();
+      await load(false);
     });
   }
+
+  async function addOwnConstraint(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!member || !workspace || !newConstraint.trim()) return;
+    await act(async () => {
+      const sourceId = `member-input-${createClientId()}`;
+      await api(`${prefix}/materials/apply`, {
+        method: "POST",
+        body: JSON.stringify({
+          idempotencyKey: `member-constraint-${createClientId()}`,
+          expectedWorkspaceUpdatedAt: workspace.sharedState.lastUpdatedAt,
+          retainRawMedia: false,
+          decisions: [
+            {
+              candidateId: `candidate-${createClientId()}`,
+              action: "confirm",
+              targetMemberId: member.memberId,
+              kind:
+                newConstraintHardness === "hard"
+                  ? "hard_constraint"
+                  : "preference",
+              polarity: "neutral",
+              hardness: newConstraintHardness,
+              content: newConstraint.trim(),
+              confidence: 1,
+              source: {
+                type: "member_input",
+                label: "成员自行填写",
+                quote: newConstraint.trim(),
+                sourceId,
+              },
+              evidence: [{ sourceId, quote: newConstraint.trim() }],
+              securityFlags: [],
+            },
+          ],
+        }),
+      });
+      setNewConstraint("");
+      setNotice("已保存你的要求，并重新检查了大家的共识。");
+      await load(false);
+    });
+  }
+
+  async function updateOwnBudget(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!member || !workspace) return;
+    const raw = budgetDraft.trim();
+    const yuan = raw ? Number(raw) : null;
+    if (yuan !== null && (!Number.isFinite(yuan) || yuan < 0)) {
+      setError(
+        new RequestError(400, "VALIDATION_ERROR", "预算请填写不小于 0 的金额。"),
+      );
+      return;
+    }
+    await act(async () => {
+      const sourceId = `member-budget-${createClientId()}`;
+      const content =
+        yuan === null
+          ? "本人暂不设置个人预算上限"
+          : "本人已更新个人预算上限（具体金额仅本人可见）";
+      const applied = await api<{
+        updatedMemberBudgets?: Array<{
+          memberId: string;
+          maxBudgetCents: number | null;
+        }>;
+      }>(`${prefix}/materials/apply`, {
+        method: "POST",
+        body: JSON.stringify({
+          idempotencyKey: `member-budget-${createClientId()}`,
+          expectedWorkspaceUpdatedAt: workspace.sharedState.lastUpdatedAt,
+          retainRawMedia: false,
+          decisions: [
+            {
+              candidateId: `candidate-${createClientId()}`,
+              action: "confirm",
+              targetMemberId: member.memberId,
+              kind: "budget",
+              polarity: "neutral",
+              hardness: "soft",
+              content,
+              budgetMaxCents: yuan === null ? null : Math.round(yuan * 100),
+              confidence: 1,
+              source: {
+                type: "member_input",
+                label: "成员自行填写",
+                quote: content,
+                sourceId,
+              },
+              evidence: [{ sourceId, quote: content }],
+              securityFlags: [],
+            },
+          ],
+        }),
+      });
+      const updated = applied.updatedMemberBudgets?.find(
+        (b) => b.memberId === member.memberId,
+      );
+      if (updated) {
+        setMyBudgetCents(updated.maxBudgetCents);
+        setBudgetDraft(
+          updated.maxBudgetCents !== null
+            ? String(updated.maxBudgetCents / 100)
+            : "",
+        );
+      } else {
+        setBudgetDraft("");
+      }
+      setNotice("已更新你的预算上限。");
+      await load(false);
+    });
+  }
+
   async function publish() {
     if (!selected || !member) return;
     await act(async () => {
@@ -293,793 +1070,658 @@ export function MemberWorkspace({
           }),
         },
       );
+      clearPreviewDraft(tripId, true);
       setSelected(null);
+      setFinalPreview(null);
       router.push(result.nextPage);
     });
   }
 
+  const isAuthEmptyState =
+    view !== "new" && view !== "join" && !member && !loading;
+  const hideTripTabs = view === "new" || view === "join" || isAuthEmptyState;
+
+  const pageTitle =
+    view === "new"
+      ? "发起一次周末同行"
+      : view === "join"
+        ? "加入这段共同的旅程"
+        : isAuthEmptyState
+          ? "需要成员身份才能查看"
+          : (workspace?.trip.title ?? "多人旅行协作");
+
+  const pageSubtitle = workspace
+    ? `${workspace.trip.origin}出发 · ${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`
+    : view === "new"
+      ? "填好路线、时间和同伴偏好，大家一起来定怎么玩。"
+      : "使用邀请链接加入后即可和同伴同步行程。";
+
+  const navItems = hideTripTabs
+    ? []
+    : [
+        {
+          id: "collaborate",
+          label: "共识",
+          href: `${root}/collaborate`,
+          icon: <IconUsers size={15} />,
+          active: view === "collaborate",
+          stepIndex: 1,
+        },
+        {
+          id: "plans",
+          label: "方案",
+          href: `${root}/plans`,
+          icon: <IconLayers size={15} />,
+          active: view === "plans",
+          stepIndex: 2,
+        },
+        {
+          id: "plan",
+          label: "行程",
+          href: `${root}/plan`,
+          icon: <IconCalendar size={15} />,
+          active: view === "plan",
+          stepIndex: 3,
+        },
+      ];
+
+  const errorHeading = error
+    ? error.code === "VERSION_CONFLICT"
+      ? "行程已有新版本"
+      : error.status === 401
+        ? "成员身份已失效"
+        : error.status === 403
+          ? "当前成员无权进行此操作"
+          : error.status === 410
+            ? "邀请链接已失效"
+            : "操作未完成"
+    : "";
+
   return (
-    <div className="travel-shell">
-      <header className="travel-header">
-        <Link className="brand" href="/">
-          周末共创<small>共同计划，保留各自的节奏</small>
-        </Link>
-        <span className="demo-badge">成员空间 · 报价以数据来源为准</span>
-        <Link className="button" href="/trips/new">
-          新建旅行
-        </Link>
-      </header>
-      <main className="travel-main">
-        <section className="intro">
-          <p className="eyebrow">WEEKEND, TOGETHER</p>
-          <h1>
-            {view === "new"
-              ? "一起出发，从一个想法开始。"
-              : view === "join"
-                ? "加入这段共同的旅程。"
-                : (workspace?.trip.title ?? "旅行协作空间")}
-          </h1>
-          <p className="muted">
-            {workspace
-              ? `${workspace.trip.origin}出发 · ${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`
-              : "使用成员会话保存旅行进度，邀请链接只用于加入。"}
-          </p>
-        </section>
-        {member && (
-          <section className="identity-bar">
-            <strong>
-              当前成员：{member.name} · {organizer ? "发起人" : "普通成员"}
-            </strong>
-            <button disabled={busy} onClick={() => void logout()}>
-              退出成员身份
-            </button>
-            <button disabled={busy} onClick={() => void load()}>
-              同步最新状态
-            </button>
-          </section>
-        )}
-        {view !== "new" && view !== "join" && (
-          <nav className="steps">
-            <Link href={`${root}/collaborate`}>整理共识</Link>
-            <Link href={`${root}/plans`}>比较方案</Link>
-            <Link href={`${root}/plan`}>共享行程</Link>
-          </nav>
-        )}
-        {error && (
-          <section className="feedback error" role="alert">
-            <h2>
-              {error.code === "VERSION_CONFLICT"
-                ? "方案已被更新"
-                : error.status === 401
-                  ? "成员身份已失效"
-                  : error.status === 403
-                    ? "无权进行此操作"
-                    : error.status === 410
-                      ? "邀请已失效"
-                      : "操作未完成"}
-            </h2>
-            <p>{error.message}</p>
-            <div className="actions">
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setSelected(null);
-                  void load();
-                }}
-              >
-                加载最新状态
-              </button>
-              {error.code === "UNRESOLVED_HARD_CONSTRAINT" && (
-                <Link className="button" href={`${root}/collaborate`}>
-                  返回共识板
-                </Link>
+    <AppShell
+      title={pageTitle}
+      subtitle={pageSubtitle}
+      tripId={view !== "new" && view !== "join" ? tripId : undefined}
+      tripTitle={workspace?.trip.title}
+      destinationName={workspace?.trip.destinationPreference ?? undefined}
+      activeTripTab={
+        tabParam === "ledger"
+          ? "ledger"
+          : "collab"
+      }
+      hideTripTabs={hideTripTabs}
+      hideStageHeader={Boolean(
+        member &&
+          workspace &&
+          (view === "collaborate" ||
+            view === "plans" ||
+            view === "plan" ||
+            view === "live"),
+      )}
+      navItems={navItems}
+      secondaryItems={
+        !hideTripTabs && member
+          ? [
+              {
+                id: "map",
+                label: "地点与天气",
+                href: `${root}/map`,
+                icon: <IconMapPin size={15} />,
+              },
+              {
+                id: "materials",
+                label: "群聊导入",
+                href: `${root}/materials`,
+                icon: <IconFileText size={15} />,
+              },
+              {
+                id: "transport",
+                label: "车次截图",
+                href: `${root}/transport`,
+                icon: <IconRoute size={15} />,
+              },
+              {
+                id: "live",
+                label: "行中调整",
+                href: `${root}/live`,
+                icon: <IconZap size={15} />,
+                active: view === "live",
+              },
+            ]
+          : undefined
+      }
+      sidebarFooter={
+        member ? (
+          <details className="collab-member-menu">
+            <summary className="collab-member-trigger">
+              <span
+                className={`collab-member-dot ${syncStatus === "offline" ? "offline" : ""}`}
+                aria-hidden="true"
+              />
+              <span>
+                {member.name} · {organizer ? "发起人" : "同伴"}
+              </span>
+              {recoveryCode && (
+                <span className="collab-recovery-alert-dot">恢复码</span>
               )}
-              {error.code === "PLAN_NOT_SELECTED" && (
-                <Link className="button" href={`${root}/plans`}>
-                  前往方案页
-                </Link>
-              )}
-              <button onClick={() => setError(null)}>关闭提示，保留输入</button>
-              <Link className="button" href="/">
-                返回首页
-              </Link>
-            </div>
-            <p className="hint">
-              不会自动重提发布请求。身份失效时，请打开发起人提供的邀请链接。
-            </p>
-          </section>
-        )}
-        {notice && (
-          <p role="status" className="feedback">
-            {notice}
-          </p>
-        )}
-        {view === "new" ? (
-          <form className="panel narrow" onSubmit={create}>
-            <h2>创建旅行</h2>
-            <div className="form-grid">
-              <label className="full">
-                旅行名称
-                <input
-                  name="title"
-                  required
-                  maxLength={80}
-                  placeholder="朋友周末游"
-                />
-              </label>
-              <label>
-                出发地
-                <input name="origin" required defaultValue="北京" />
-              </label>
-              <label>
-                目的地偏好
-                <input name="destination" placeholder="不确定也可以" />
-              </label>
-              <label>
-                出发时间（北京时间）
-                <input type="datetime-local" name="start" required />
-              </label>
-              <label>
-                返程上限（北京时间）
-                <input type="datetime-local" name="end" required />
-              </label>
-              <label>
-                人数
-                <input
-                  type="number"
-                  name="count"
-                  min={1}
-                  max={50}
-                  defaultValue={5}
-                  required
-                />
-              </label>
-              <label>
-                你的昵称
-                <input name="name" maxLength={20} required />
-              </label>
-              <label>
-                个人预算（元，仅本人可见）
-                <input name="budget" type="number" min={0} step="0.01" />
-              </label>
-              <label>
-                共同偏好
-                <input name="preferences" placeholder="看海、拍照" />
-              </label>
-              <label className="full">
-                本人不可妥协的要求
-                <input
-                  name="constraint"
-                  placeholder="例如：周日20点前必须到家"
-                />
-              </label>
-            </div>
-            <button className="primary" disabled={busy}>
-              {busy ? "正在创建…" : "创建旅行并进入共识板"}
-            </button>
-          </form>
-        ) : loading ? (
-          <section className="panel loading" role="status">
-            正在核对成员身份与最新状态…
-          </section>
-        ) : view === "join" ? (
-          preview && (
-            <form className="panel narrow" onSubmit={join}>
-              <h2>{preview.title}</h2>
-              <p>
-                {dateTime(preview.startAt)} — {dateTime(preview.endAt)}
+            </summary>
+            <div className="collab-member-panel">
+              <p className="hint" style={{ margin: 0, padding: 0 }}>
+                已加入本次旅行 ·{" "}
+                {syncStatus === "connected"
+                  ? "实时同步中"
+                  : syncStatus === "connecting"
+                    ? "连接中"
+                    : syncStatus === "offline"
+                      ? "连接恢复中"
+                      : "自动刷新"}
               </p>
-              <p>发起人：{preview.organizerName}</p>
-              <label>
-                你的昵称
-                <input
-                  name="name"
-                  minLength={1}
-                  maxLength={20}
-                  required
-                  autoComplete="nickname"
-                />
-              </label>
-              <p className="hint">
-                加入前不展示成员预算、约束和候选方案。已有有效身份会直接进入共识板。
-              </p>
-              <button className="primary" disabled={busy}>
-                {busy ? "正在加入…" : "加入旅行"}
-              </button>
-            </form>
-          )
-        ) : !member ? (
-          <section className="panel">
-            <h2>使用邀请链接加入</h2>
-            <p>
-              请向发起人获取这次旅行的邀请链接。这里不会自动创建或模拟成员身份。
-            </p>
-          </section>
-        ) : (
-          <>
-            {workspace && (
-              <section className="panel">
-                <div className="section-title">
-                  <h2>
-                    {workspace.sharedState.currentVersion
-                      ? `当前发布版本 v${workspace.sharedState.currentVersion}`
-                      : "尚未发布"}
-                  </h2>
-                  <span>{workspace.members.length} 位成员</span>
+              {recoveryCode && (
+                <div className="collab-member-recovery-box" role="status">
+                  <div>
+                    恢复码：<code>{recoveryCode}</code>
+                  </div>
+                  <p style={{ margin: 0, color: "var(--ink-secondary)" }}>
+                    建议保存，换设备或清缓存后可用它找回原成员身份。
+                  </p>
+                  <div className="actions" style={{ marginTop: 0 }}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void copyText(recoveryCode).then((ok) =>
+                          setNotice(
+                            ok ? "恢复码已复制。" : "请手动复制上方恢复码。",
+                          ),
+                        )
+                      }
+                    >
+                      <IconCopy size={14} />
+                      复制
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecoveryCode("");
+                        try {
+                          sessionStorage.removeItem(recoveryKey(tripId));
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                    >
+                      已保存
+                    </button>
+                  </div>
                 </div>
-                <p>
+              )}
+              <div className="collab-member-panel-actions">
+                <button disabled={busy} onClick={() => void load()}>
+                  <IconRefresh size={14} />
+                  刷新状态
+                </button>
+                <button disabled={busy} onClick={() => void rotateRecoveryCode()}>
+                  <IconShield size={14} />
+                  重新生成恢复码
+                </button>
+                <button disabled={busy} onClick={() => void logout()}>
+                  <IconLogOut size={14} />
+                  退出身份
+                </button>
+              </div>
+            </div>
+          </details>
+        ) : undefined
+      }
+      headerActions={
+        final && (view === "plan" || view === "live") ? (
+          <button
+            type="button"
+            className="glass-pill-btn"
+            onClick={() => setMine(!mine)}
+          >
+            {mine ? "查看全部行程" : "只看我的行程"}
+          </button>
+        ) : undefined
+      }
+      footerText="漫游志 · 多人周末行程协作"
+      footerNote="所有价格与车次均以官方购票平台为准，不产生自动扣款"
+    >
+      {/* 401 在 !member 空状态页中直接内联提示，不与空状态卡片抢注意力 */}
+      {error && !(isAuthEmptyState && error.status === 401) && (
+        <section className="feedback error" role="alert">
+          <h2>{errorHeading}</h2>
+          {error.message && error.message.trim() !== errorHeading.trim() && (
+            <p>{error.message}</p>
+          )}
+          <div className="actions">
+            <button
+              disabled={busy}
+              onClick={() => {
+                setSelected(null);
+                void load();
+              }}
+            >
+              重新加载
+            </button>
+            {error.code === "UNRESOLVED_HARD_CONSTRAINT" && (
+              <Link className="button" href={`${root}/collaborate`}>
+                返回同伴与共识
+              </Link>
+            )}
+            {error.code === "PLAN_NOT_SELECTED" && (
+              <Link className="button" href={`${root}/plans`}>
+                去选定方案
+              </Link>
+            )}
+            <button onClick={() => setError(null)}>关闭提示</button>
+          </div>
+        </section>
+      )}
+
+      {notice && (
+        <p role="status" className="feedback">
+          {notice}
+        </p>
+      )}
+
+      {view === "new" ? (
+        <TripCreateComposer
+          destinationParam={destinationParam}
+          templateParam={templateParam}
+          originDraft={originDraft}
+          onOriginChange={setOriginDraft}
+          destinationDraft={destinationDraft}
+          onDestinationChange={setDestinationDraft}
+          countDraft={countDraft}
+          onCountChange={setCountDraft}
+          createBudgetDraft={createBudgetDraft}
+          onCreateBudgetChange={setCreateBudgetDraft}
+          preferencesDraft={preferencesDraft}
+          onPreferencesChange={setPreferencesDraft}
+          constraintDraft={constraintDraft}
+          onConstraintChange={setConstraintDraft}
+          destinationInputRef={destinationInputRef}
+          invalidRecommendationFields={invalidRecommendationFields}
+          onClearRecommendationField={clearRecommendationField}
+          destinationRecommendationError={destinationRecommendationError}
+          destinationRecommendationBusy={destinationRecommendationBusy}
+          destinationRecommendations={destinationRecommendations}
+          destinationRecommendationSummary={destinationRecommendationSummary}
+          busy={busy}
+          onCreate={create}
+          onRecommendDestination={recommendDestination}
+          onSelectRecommendedCity={(city) => {
+            setDestinationDraft(city);
+            setNotice(`已选择目的地「${city}」，填好旅行名称和昵称就可以创建了。`);
+            requestAnimationFrame(() => {
+              destinationInputRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "center",
+              });
+              destinationInputRef.current?.focus();
+            });
+          }}
+        />
+      ) : loading && !workspace ? (
+        <section className="panel loading" role="status">
+          正在打开行程，请稍候…
+        </section>
+      ) : view === "join" ? (
+        <TripJoinView
+          preview={preview}
+          busy={busy}
+          recoveryInput={recoveryInput}
+          onRecoveryInputChange={setRecoveryInput}
+          onJoin={join}
+          onRecover={recover}
+        />
+      ) : !member ? (
+        <MemberAuthEmptyState
+          recoveryInput={recoveryInput}
+          onRecoveryInputChange={setRecoveryInput}
+          onRecover={recover}
+          busy={busy}
+          inlineError={
+            error?.status === 401
+              ? error.message && error.message !== "成员身份已失效"
+                ? error.message
+                : null
+              : error?.message
+          }
+        />
+      ) : (
+        <>
+          {workspace && view !== "collaborate" && (
+            <section className="bento-summary-bar">
+              <div>
+                <strong>
+                  {workspace.sharedState.currentVersion
+                    ? `当前发布版本 v${workspace.sharedState.currentVersion}`
+                    : "筹备中 · 尚未发布方案"}
+                </strong>
+                <p className="hint" style={{ padding: 0, margin: "0.2rem 0 0" }}>
                   {workspace.sharedState.publishedByMemberId
                     ? `发布人：${name(workspace.sharedState.publishedByMemberId)}`
-                    : "待发起人发布方案"}
-                  {workspace.sharedState.publishedAt
-                    ? ` · ${dateTime(workspace.sharedState.publishedAt)}`
-                    : ""}
+                    : "大家确定好即可发布"}
+                  {" · "}最后更新：{dateTime(workspace.sharedState.lastUpdatedAt)}
                 </p>
-                <p className="muted">
-                  最后更新：{dateTime(workspace.sharedState.lastUpdatedAt)} ·
-                  待确认成员：
-                  {names(workspace.sharedState.pendingConflictMemberIds) ||
-                    "无"}{" "}
-                  · 未解阻塞冲突：
-                  {workspace.sharedState.unresolvedBlockingConflictIds.length}
-                </p>
+              </div>
+              <div className="metric-chips">
+                <div className="metric-chip">
+                  <IconUsers size={15} />
+                  <strong>{workspace.members.length}</strong>
+                  <span>位同伴</span>
+                </div>
+                <div className="metric-chip">
+                  <IconShield size={15} />
+                  <strong>
+                    {workspace.sharedState.unresolvedBlockingConflictIds.length}
+                  </strong>
+                  <span>待协调冲突</span>
+                </div>
+              </div>
+              {organizer && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      let invitation = await api<OrganizerInviteLink>(
+                        `${prefix}/invitation`,
+                      );
+                      if (
+                        invitation.status !== "active" ||
+                        !invitation.invitePath
+                      ) {
+                        invitation = await api<OrganizerInviteLink>(
+                          `${prefix}/invitation`,
+                          { method: "POST" },
+                        );
+                      }
+                      const absoluteInvite = `${location.origin}${invitation.invitePath}`;
+                      setInviteUrl(absoluteInvite);
+                      const copied = await copyText(absoluteInvite);
+                      setNotice(
+                        copied
+                          ? "邀请链接已复制，可以直接发给同行朋友。"
+                          : "邀请链接已生成，请在下方复制。",
+                      );
+                    })
+                  }
+                >
+                  <IconCopy size={15} />
+                  复制邀请链接
+                </button>
+              )}
+              {inviteUrl && (
+                <label className="full">
+                  邀请链接
+                  <input
+                    readOnly
+                    value={inviteUrl}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                </label>
+              )}
+            </section>
+          )}
+
+          {workspace && view === "collaborate" && (
+            <>
+              <TripCollaborateView
+                root={root}
+                workspace={workspace}
+                member={member}
+                organizer={organizer}
+                busy={busy}
+                myBudgetCents={myBudgetCents}
+                budgetDraft={budgetDraft}
+                onBudgetDraftChange={setBudgetDraft}
+                onUpdateOwnBudget={updateOwnBudget}
+                newConstraint={newConstraint}
+                onNewConstraintChange={setNewConstraint}
+                newConstraintHardness={newConstraintHardness}
+                onNewConstraintHardnessChange={setNewConstraintHardness}
+                onAddOwnConstraint={addOwnConstraint}
+                pendingOwnSignals={pendingOwnSignals}
+                pendingOwnConflicts={pendingOwnConflicts}
+                onConfirmAllPendingSignals={confirmAllPendingSignals}
+                onConfirmConflict={async (conflictId, decision) => {
+                  await act(async () => {
+                    await api(`${prefix}/conflicts/${conflictId}/confirm`, {
+                      method: "POST",
+                      body: JSON.stringify({
+                        memberId: member.memberId,
+                        decision,
+                      }),
+                    });
+                    await load();
+                  });
+                }}
+                onUpdateSignal={updateSignal}
+                editing={editing}
+                draft={draft}
+                editingHardness={editingHardness}
+                onStartEditSignal={(s) => {
+                  setEditing(s);
+                  setDraft(s.content);
+                  setEditingHardness(s.hardness);
+                }}
+                onCancelEditSignal={() => setEditing(null)}
+                onDraftChange={setDraft}
+                onEditingHardnessChange={setEditingHardness}
+                memberActionConfirm={memberActionConfirm}
+                onSetMemberActionConfirm={setMemberActionConfirm}
+                onExecuteMemberAction={executeMemberAction}
+                onReloadWorkspace={() => load(false)}
+                name={name}
+                names={names}
+              />
+
+              <section className="bento-summary-bar" style={{ marginTop: "1.15rem" }}>
+                <div>
+                  <strong>
+                    {workspace.sharedState.currentVersion
+                      ? `当前发布版本 v${workspace.sharedState.currentVersion}`
+                      : "筹备中 · 尚未发布方案"}
+                  </strong>
+                  <p className="hint" style={{ padding: 0, margin: "0.2rem 0 0" }}>
+                    {workspace.sharedState.publishedByMemberId
+                      ? `发布人：${name(workspace.sharedState.publishedByMemberId)}`
+                      : "大家确定好即可发布"}
+                    {" · "}最后更新：{dateTime(workspace.sharedState.lastUpdatedAt)}
+                  </p>
+                </div>
+                <div className="metric-chips">
+                  <div className="metric-chip">
+                    <IconUsers size={15} />
+                    <strong>{workspace.members.length}</strong>
+                    <span>位同伴</span>
+                  </div>
+                  <div className="metric-chip">
+                    <IconShield size={15} />
+                    <strong>
+                      {workspace.sharedState.unresolvedBlockingConflictIds.length}
+                    </strong>
+                    <span>待协调冲突</span>
+                  </div>
+                </div>
                 {organizer && (
                   <button
                     disabled={busy}
                     onClick={() =>
                       void act(async () => {
-                        const invitation = await api<{ invitePath: string }>(
+                        let invitation = await api<OrganizerInviteLink>(
                           `${prefix}/invitation`,
                         );
-                        await navigator.clipboard.writeText(
-                          `${location.origin}${invitation.invitePath}`,
+                        if (
+                          invitation.status !== "active" ||
+                          !invitation.invitePath
+                        ) {
+                          invitation = await api<OrganizerInviteLink>(
+                            `${prefix}/invitation`,
+                            { method: "POST" },
+                          );
+                        }
+                        const absoluteInvite = `${location.origin}${invitation.invitePath}`;
+                        setInviteUrl(absoluteInvite);
+                        const copied = await copyText(absoluteInvite);
+                        setNotice(
+                          copied
+                            ? "邀请链接已复制，可以直接发给同行朋友。"
+                            : "邀请链接已生成，请在下方复制。",
                         );
-                        setNotice("邀请链接已复制。");
                       })
                     }
                   >
+                    <IconCopy size={15} />
                     复制邀请链接
                   </button>
                 )}
-              </section>
-            )}
-            {workspace && view === "collaborate" && (
-              <>
-                <section className="panel">
-                  <h2>我们的共识</h2>
-                  <Link className="button" href={`${root}/negotiation`}>私密协商与公平决策</Link>
-                  <Link className="button" href={`${root}/map`}>
-                    搜索地点与选择行程草稿
-                  </Link>
-                  {workspace.consensus.agreed.map((v) => (
-                    <p key={v}>✓ {v}</p>
-                  ))}
-                  <h3>待澄清</h3>
-                  {workspace.consensus.unknowns.length ? (
-                    workspace.consensus.unknowns.map((v) => (
-                      <p key={v.id}>{v.question}</p>
-                    ))
-                  ) : (
-                    <p>暂无待澄清事项。</p>
-                  )}
-                  <Link className="button" href={`${root}/materials`}>
-                    导入群聊与截图
-                  </Link>
-                  <p className="hint">
-                    提取结果需要成员逐条确认后写入此共识板。
-                  </p>
-                </section>
-                <section className="panel">
-                  <h2>冲突与确认</h2>
-                  {!workspace.consensus.conflicts.length && <p>暂无冲突。</p>}
-                  {workspace.consensus.conflicts.map((c) => (
-                    <article className="conflict" key={c.id}>
-                      <h3>
-                        {c.title} · {c.resolutionStatus}
-                      </h3>
-                      <p>{c.description}</p>
-                      <p>
-                        已确认：{names(c.confirmedByMemberIds) || "暂无"}
-                        ；已拒绝：{names(c.declinedByMemberIds) || "暂无"}
-                      </p>
-                      {c.memberIds.includes(member.memberId) && (
-                        <div className="actions">
-                          {(["accept", "decline"] as const).map((decision) => (
-                            <button
-                              key={decision}
-                              disabled={busy}
-                              onClick={() =>
-                                void act(async () => {
-                                  await api(
-                                    `${prefix}/conflicts/${c.id}/confirm`,
-                                    {
-                                      method: "POST",
-                                      body: JSON.stringify({
-                                        memberId: member.memberId,
-                                        decision,
-                                      }),
-                                    },
-                                  );
-                                  await load();
-                                })
-                              }
-                            >
-                              {decision === "accept"
-                                ? "我接受这个安排"
-                                : "我暂不接受"}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </article>
-                  ))}
-                </section>
-                <section className="panel">
-                  <h2>成员需求与来源</h2>
-                  {!workspace.signals.length && (
-                    <p>暂未录入需求，可先从材料导入页核对提取结果。</p>
-                  )}
-                  {workspace.signals.map((s) => (
-                    <article className="signal" key={s.id}>
-                      <h3>
-                        {name(s.memberId)} ·{" "}
-                        {s.hardness === "hard" ? "硬约束" : "偏好"} · {s.status}
-                      </h3>
-                      <p>{s.content}</p>
-                      <details>
-                        <summary>查看来源</summary>
-                        <blockquote>
-                          {s.source.quote ?? s.source.label}
-                        </blockquote>
-                      </details>
-                      {s.memberId === member.memberId && (
-                        <div className="actions">
-                          <button
-                            disabled={busy}
-                            onClick={() => void updateSignal(s, "confirm")}
-                          >
-                            确认
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() => {
-                              setEditing(s);
-                              setDraft(s.content);
-                            }}
-                          >
-                            修改
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() => void updateSignal(s, "reject")}
-                          >
-                            理解有误
-                          </button>
-                        </div>
-                      )}
-                      {editing?.id === s.id && (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void updateSignal(s, "edit");
-                          }}
-                        >
-                          <label>
-                            纠正内容
-                            <textarea
-                              value={draft}
-                              onChange={(e) => setDraft(e.target.value)}
-                              required
-                              maxLength={1000}
-                            />
-                          </label>
-                          <button disabled={busy || !draft.trim()}>
-                            保存修改
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setEditing(null)}
-                          >
-                            取消
-                          </button>
-                        </form>
-                      )}
-                    </article>
-                  ))}
-                </section>
-              </>
-            )}
-            {view === "plans" && plans && (
-              <>
-                {organizer && (
-                  <section className="panel">
-                    <h2>AI 生成候选方案</h2>
-                    <p>
-                      根据已确认需求和工具结果生成三种取舍。完成后保存到候选列表，不自动发布。
-                    </p>
-                    <button
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          setSelected(null);
-                          setFinalPreview(null);
-                          const response = await api<{
-                            warnings: string[];
-                            savedToCandidates: boolean;
-                            execution: {
-                              providerMode: string;
-                              usedFallback: boolean;
-                            };
-                            toolObservations: { toolName: string }[];
-                          }>(`${prefix}/ai/plans/generate`, {
-                            method: "POST",
-                            timeoutMs: 120000,
-                          });
-                          setGenerationNotes([
-                            `生成模式：${response.execution.providerMode}${response.execution.usedFallback ? " · 已降级" : ""}`,
-                            `工具查询记录：${response.toolObservations.length} 条`,
-                            ...response.toolObservations.map(
-                              (o) =>
-                                `已查询：${({ search_transport: "交通方案", search_hotels: "住宿方案", get_weather: "天气参考", check_attraction: "景点开放信息", quote_ride: "用车估算", quote_transport: "交通报价参考" } as Record<string, string>)[o.toolName] ?? "旅行参考信息"}`,
-                            ),
-                            ...response.warnings,
-                          ]);
-                          await load();
-                          setNotice(
-                            response.savedToCandidates
-                              ? "三套候选方案已保存，请逐项核对来源和取舍。"
-                              : "结果未保存，请刷新或重试。",
-                          );
-                        })
-                      }
-                    >
-                      {busy
-                        ? "正在理解需求与查询工具，请稍候…"
-                        : "生成三套方案"}
-                    </button>
-                    {generationNotes.map((v, i) => (
-                      <p className="hint" key={i}>
-                        {v}
-                      </p>
-                    ))}
-                  </section>
-                )}
-                <div className="plans-grid">
-                  {plans.plans.map((p) => (
-                    <article className="panel plan-card" key={p.id}>
-                      <span className="eyebrow">候选方案 · {p.title}</span>
-                      <h2>{p.destination}</h2>
-                      <p>{p.summary}</p>
-                      <p className="price">
-                        {money(p.estimatedTotalCostCents)}
-                      </p>
-                      <p>
-                        报价来源：{p.dataConfidence} · {p.durationText}
-                      </p>
-                      {p.tradeoffs.map((v) => (
-                        <p key={v}>{v}</p>
-                      ))}
-                      {p.memberCosts.map((c) => (
-                        <div className="cost-row" key={c.memberId}>
-                          <span>{name(c.memberId)}</span>
-                          <strong>{money(c.estimatedCostCents)}</strong>
-                        </div>
-                      ))}
-                      <details>
-                        <summary>风险与未知项</summary>
-                        {[...p.risks, ...p.unknowns].map((v) => (
-                          <p key={v}>{v}</p>
-                        ))}
-                      </details>
-                      <button
-                        className="primary"
-                        disabled={
-                          busy ||
-                          !organizer ||
-                          p.hardConstraintStatus === "failed"
-                        }
-                        onClick={() =>
-                          void act(async () => {
-                            const version =
-                              workspace!.sharedState.currentVersion;
-                            const raw = sessionStorage.getItem(
-                              `weekend:places:${tripId}`,
-                            );
-                            const groupRaw = sessionStorage.getItem(`weekend:groups:${tripId}`);
-                            const groupDraft = groupRaw ? JSON.parse(groupRaw) as {version:number; sharedSegments:unknown[]; branches:unknown[]} : null;
-                            if (groupDraft && groupDraft.version !== version)
-                              throw new RequestError(409,"VERSION_CONFLICT","分组草稿基于旧版本，请重新准备分组。");
-                            const r = await api<
-                              Extract<FinalizePlanResult, { ok: true }> & {
-                                previewNotice: string;
-                                finalizationId: string;
-                              }
-                            >(`${prefix}/plans/${p.id}/finalize`, {
-                              method: "POST",
-                              body: JSON.stringify({
-                                baseVersion: version,
-                                selectedPlaces: !groupDraft && raw ? JSON.parse(raw) : [],
-                                ...(groupDraft ? {sharedSegments:groupDraft.sharedSegments,branches:groupDraft.branches} : {}),
-                              }),
-                            });
-                            setFinalPreview(r);
-                            setPreviewDirty(false);
-                            setSelected({ id: p.id, version });
-                          })
-                        }
-                      >
-                        生成最终行程预览
-                      </button>
-                    </article>
-                  ))}
-                </div>
-                {!plans.plans.length && (
-                  <section className="panel">
-                    <h2>暂无已保存的候选方案</h2>
-                    <p>当前还没有可发布的方案，请等待方案准备完成后刷新。</p>
-                  </section>
-                )}
-              </>
-            )}
-            {selected && (
-              <section className="panel">
-                <h2>核对最终行程，再确认发布</h2>
-                {finalPreview && (
-                  <>
-                    <p className="hint">{finalPreview.previewNotice}</p>
-                    <p>
-                      预计总费用：
-                      {money(finalPreview.confirmationSummary.teamTotalCents)} ·
-                      本人费用：
-                      {money(
-                        finalPreview.confirmationSummary
-                          .viewerMemberCostCents ?? 0,
-                      )}
-                    </p>
-                    {finalPreview.finalPlan.sharedSegments.map((v) => (
-                      <p key={v.id}>
-                        {v.title} · {dateTime(v.startAt)} — {dateTime(v.endAt)}
-                      </p>
-                    ))}
-                    {finalPreview.finalPlan.branches.map((v) => (
-                      <p key={v.id}>
-                        个人分支：{v.title} · {names(v.participantIds)}
-                      </p>
-                    ))}
-                    {finalPreview.finalPlan.costItems.map((v) => (
-                      <p key={v.id}>
-                        {v.title} · {money(v.amountCents)} · {v.source} ·{" "}
-                        {names(v.participantIds)}
-                      </p>
-                    ))}
-                    {finalPreview.confirmationSummary.blockingReasons.map(
-                      (v) => (
-                        <p role="alert" key={v}>
-                          {v}
-                        </p>
-                      ),
-                    )}
-                    {!finalPreview.publishable && (
-                      <Link className="button" href={`${root}/collaborate`}>
-                        返回共识板处理阻塞项
-                      </Link>
-                    )}
-                    <details>
-                      <summary>核对风险、任务和价格来源</summary>
-                      {finalPreview.finalPlan.risks.map((r) => (
-                        <p key={r.id}>
-                          {r.title}：{r.description}
-                        </p>
-                      ))}
-                      {finalPreview.finalPlan.tasks.map((t) => (
-                        <p key={t.id}>
-                          {t.title} · {name(t.ownerMemberId)} ·{" "}
-                          {dateTime(t.dueAt)}
-                        </p>
-                      ))}
-                      {finalPreview.confirmationSummary.itemsRequiringOfficialRecheck.map(
-                        (i) => (
-                          <p key={i.costItemId}>
-                            {i.title}：{i.recheckReason}
-                          </p>
-                        ),
-                      )}
-                    </details>
-                    <p>{finalPreview.confirmationSummary.noAutoChargeNotice}</p>
-                    <FinalDraftEditor
-                      key={finalPreview.finalizationId}
-                      preview={finalPreview}
-                      workspace={workspace!}
-                      baseVersion={selected.version}
-                      onDirty={() => setPreviewDirty(true)}
-                      onSaved={(value) => {
-                        setFinalPreview(value);
-                        setPreviewDirty(false);
-                      }}
+                {inviteUrl && (
+                  <label className="full">
+                    邀请链接
+                    <input
+                      readOnly
+                      value={inviteUrl}
+                      onFocus={(event) => event.currentTarget.select()}
                     />
-                    {previewDirty && (
-                      <p role="status">
-                        有未保存的行程修改，请先保存并重新校验。
-                      </p>
-                    )}
-                  </>
+                  </label>
                 )}
-
-                <p>
-                  基于版本 v{selected.version}。仅发布行程，不购票、支付或派车。
-                </p>
-                <div className="actions">
-                  <button disabled={busy} onClick={() => setSelected(null)}>
-                    取消
-                  </button>
-                  <button
-                    className="primary"
-                    disabled={
-                      busy ||
-                      previewDirty ||
-                      !finalPreview?.publishable ||
-                      error?.code === "VERSION_CONFLICT"
-                    }
-                    onClick={() => void publish()}
-                  >
-                    确认发布
-                  </button>
-                </div>
               </section>
-            )}
-            {final && (view === "plan" || view === "live") && (
-              <>
-                <section className="panel">
-                  <h2>
-                    {final.title} · 当前版本 v{final.version}
-                  </h2>
-                  <p className="price">
-                    {money(final.totals.teamTotalCents)}
-                    <small>团队预计费用 · 各费用来源见明细</small>
-                  </p>
-                  <button onClick={() => setMine(!mine)}>
-                    {mine ? "查看共享行程" : "只看我的行程"}
-                  </button>
-                  <div className="timeline">
-                    {[
-                      ...final.sharedSegments.map((s) => ({
-                        ...s,
-                        detail: s.location,
-                      })),
-                      ...final.branches,
-                    ]
-                      .filter(
-                        (s) =>
-                          !mine || s.participantIds.includes(member.memberId),
-                      )
-                      .sort((a, b) => a.startAt.localeCompare(b.startAt))
-                      .map((s) => (
-                        <article className="timeline-item" key={s.id}>
-                          <time>
-                            {dateTime(s.startAt)} — {dateTime(s.endAt)}
-                          </time>
-                          <h3>{s.title}</h3>
-                          <p>
-                            {s.detail} · {names(s.participantIds)}
-                          </p>
-                        </article>
-                      ))}
-                  </div>
-                </section>
-                <section className="panel">
-                  <h2>费用明细</h2>
-                  {final.costItems
-                    .filter(
-                      (c) =>
-                        !mine || c.participantIds.includes(member.memberId),
-                    )
-                    .map((c) => (
-                      <div className="cost-row" key={c.id}>
-                        <span>
-                          {c.title} · {c.source} · {names(c.participantIds)}
-                          {c.quotedAt && (
-                            <> · 数据时间 {dateTime(c.quotedAt)}</>
-                          )}
-                          {c.provenance?.requiresUserRecheck && (
-                            <small>
-                              {" "}
-                              ·{" "}
-                              {c.provenance.recheckReason ?? "请到官方渠道复核"}
-                            </small>
-                          )}
-                        </span>
-                        <strong>{money(c.amountCents)}</strong>
-                      </div>
-                    ))}
-                  <h3>成员预计费用</h3>
-                  {final.totals.memberTotals
-                    .filter((c) => !mine || c.memberId === member.memberId)
-                    .map((c) => (
-                      <p key={c.memberId}>
-                        {name(c.memberId)}：{money(c.costCents)}
-                      </p>
-                    ))}
-                </section>
-                <section className="panel">
-                  <h2>任务与风险</h2>
-                  {final.tasks.map((t) => (
-                    <p key={t.id}>
-                      {t.title} · {name(t.ownerMemberId)} · {dateTime(t.dueAt)}
-                    </p>
-                  ))}
-                  {final.risks.map((r) => (
-                    <p key={r.id}>
-                      {r.title}：{r.description}
-                    </p>
-                  ))}
-                </section>
-                <section className="panel">
-                  <h2>核价与预订入口</h2>
-                  <p className="hint">
-                    以下为官方入口，需自行查询日期、班次和库存。行程估算未核验为实时价格；本站不会自动生成已支付订单。
-                  </p>
-                  <div className="actions">
-                    <a
-                      className="button"
-                      href="https://www.12306.cn/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      铁路 12306 官方网站
-                    </a>
-                    <a
-                      className="button"
-                      href="https://map.baidu.com/"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      百度地图核对路线
-                    </a>
-                  </div>
-                </section>
-                <Link className="button" href={`${root}/live`}>
-                  行中变化与我的通知
-                </Link>
-                {view === "live" && workspace && (
-                  <LiveChanges
-                    tripId={tripId}
-                    member={member}
-                    workspace={workspace}
-                    plan={final}
-                    onPublished={load}
-                  />
-                )}
-                <section className="panel">
-                  <h2>版本记录 · 只读</h2>
-                  {versions.map((v) => (
-                    <article key={v.id} className="task">
-                      <h3>
-                        v{v.version}
-                        {v.version === final.version
-                          ? " · 当前版本"
-                          : " · 历史版本"}
-                      </h3>
-                      <p>
-                        发布人：{name(v.publishedByMemberId)} ·{" "}
-                        {dateTime(v.publishedAt)}
-                      </p>
-                      <p className="muted">方案标识：{v.planId}</p>
-                    </article>
-                  ))}
-                  <p className="hint">
-                    当前仅支持查看发布记录，历史内容对比和回滚暂不可用。
-                  </p>
-                </section>
-              </>
-            )}
-          </>
-        )}
-      </main>
-      <footer className="travel-footer">
-        周末共创 · 成员空间
-        <span>报价按来源标注，发布行程不会产生真实订单。</span>
-      </footer>
-    </div>
+            </>
+          )}
+
+          {workspace && view === "plans" && (
+            <TripPlansView
+              root={root}
+              workspace={workspace}
+              plans={plans}
+              organizer={organizer}
+              busy={busy}
+              generationNotes={generationNotes}
+              onGeneratePlans={async () => {
+                await act(async () => {
+                  clearPreviewDraft(tripId);
+                  setSelected(null);
+                  setFinalPreview(null);
+                  const selectedPlaces = parseSelectedPlacesDraft(tripId);
+                  const selectedRegion =
+                    sessionStorage.getItem(
+                      `weekend:places-region:${tripId}`,
+                    ) ?? "";
+                  const response = await api<{
+                    warnings: string[];
+                    savedToCandidates: boolean;
+                    execution: {
+                      providerMode: string;
+                      usedFallback: boolean;
+                    };
+                    toolObservations: { toolName: string }[];
+                  }>(`${prefix}/ai/plans/generate`, {
+                    method: "POST",
+                    timeoutMs: LONG_REQUEST_TIMEOUT_MS.plans,
+                    body: JSON.stringify({
+                      selectedRegion,
+                      selectedPlaces,
+                    }),
+                  });
+                  setGenerationNotes([
+                    ...(selectedRegion
+                      ? [`目的地：${selectedRegion}`]
+                      : []),
+                    ...(selectedPlaces.length
+                      ? [
+                          `已纳入地图自选景点 ${selectedPlaces.length} 个`,
+                          "已按开放时间、路程与顺路顺序重新排程",
+                        ]
+                      : []),
+                    ...response.warnings,
+                  ]);
+                  await load(false);
+                  setNotice(
+                    response.savedToCandidates
+                      ? "三套候选方案已生成，可以和同伴投票对比。"
+                      : "生成未完成，请重试。",
+                  );
+                });
+              }}
+              rejectPlanId={rejectPlanId}
+              rejectReasonDraft={rejectReasonDraft}
+              onStartReject={(planId, existingReason) => {
+                setRejectPlanId(planId);
+                setRejectReasonDraft(existingReason);
+              }}
+              onCancelReject={() => setRejectPlanId(null)}
+              onRejectReasonChange={setRejectReasonDraft}
+              onVotePlan={votePlan}
+              onRevokeVotePlan={revokeVotePlan}
+              onProxyVotePlan={(planId, targetMemberId, stance) =>
+                votePlan(planId, stance, undefined, targetMemberId)
+              }
+              onSetRecommendedPlan={setRecommendedPlanChoice}
+              viewerMemberId={member.memberId}
+              selected={selected}
+              finalPreview={finalPreview}
+              previewDirty={previewDirty}
+              versionConflict={error?.code === "VERSION_CONFLICT"}
+              onFinalizePlan={async (planId) => {
+                await act(async () => {
+                  const version = workspace.sharedState.currentVersion;
+                  const r = await api<FinalPreviewData>(
+                    `${prefix}/plans/${planId}/finalize`,
+                    {
+                      method: "POST",
+                      body: JSON.stringify({
+                        baseVersion: version,
+                        ...finalizationDraft(tripId, version),
+                      }),
+                    },
+                  );
+                  const nextSelected = { id: planId, version };
+                  setFinalPreview(r);
+                  setPreviewDirty(false);
+                  setSelected(nextSelected);
+                  savePreviewDraft(tripId, nextSelected, r);
+                });
+              }}
+              onDirtyPreview={() => setPreviewDirty(true)}
+              onSavedPreview={(value) => {
+                setFinalPreview(value);
+                setPreviewDirty(false);
+                if (selected) savePreviewDraft(tripId, selected, value);
+              }}
+              onCancelPreview={() => {
+                clearPreviewDraft(tripId);
+                setSelected(null);
+                setFinalPreview(null);
+                setPreviewDirty(false);
+              }}
+              onPublish={publish}
+              name={name}
+              names={names}
+              readable={readable}
+            />
+          )}
+
+          {final && (view === "plan" || view === "live") && (
+            <TripFinalView
+              view={view}
+              tripId={tripId}
+              root={root}
+              final={final}
+              workspace={workspace}
+              member={member}
+              versions={versions}
+              mine={mine}
+              onToggleMine={() => setMine(!mine)}
+              onReload={load}
+              name={name}
+              names={names}
+            />
+          )}
+        </>
+      )}
+    </AppShell>
   );
 }

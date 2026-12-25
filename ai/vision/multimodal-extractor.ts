@@ -373,7 +373,7 @@ export async function extractSignalsFromVisionImages(
             Authorization: `Bearer ${config.apiKey}`,
           },
           body: JSON.stringify(requestBody),
-          signal: AbortSignal.timeout(config.timeoutMs ?? 30_000),
+          signal: AbortSignal.timeout(config.timeoutMs ?? 120_000),
         });
 
         if (!response.ok) {

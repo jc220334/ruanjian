@@ -1,4 +1,5 @@
 import type { ChangeEvent, LiveChangeProposal } from "@/ai";
+import type { MemberAgeBand } from "@/lib/member-age";
 
 export const tripStatuses = [
   "draft",
@@ -81,9 +82,106 @@ export const hardConstraintStatuses = [
 
 export type HardConstraintStatus = (typeof hardConstraintStatuses)[number];
 
-export const dataConfidences = ["live", "cached", "estimated", "mock"] as const;
+export const dataConfidences = [
+  "live",
+  "cached",
+  "estimated",
+  "mock",
+  "user_confirmed_screenshot",
+  "baidu_reference",
+] as const;
 
 export type DataConfidence = (typeof dataConfidences)[number];
+
+export const transportEvidenceDirections = [
+  "outbound",
+  "return",
+  "transfer",
+] as const;
+export type TransportEvidenceDirection =
+  (typeof transportEvidenceDirections)[number];
+
+export const transportEvidenceScopes = [
+  "shared",
+  "branch",
+  "personal",
+] as const;
+export type TransportEvidenceScope =
+  (typeof transportEvidenceScopes)[number];
+
+export const transportEvidenceCategories = ["rail", "flight"] as const;
+export type TransportEvidenceCategory =
+  (typeof transportEvidenceCategories)[number];
+
+export const transportEvidenceChannels = [
+  "12306",
+  "airline",
+  "other",
+] as const;
+export type TransportEvidenceChannel =
+  (typeof transportEvidenceChannels)[number];
+
+export const transportEvidenceSelectionStatuses = [
+  "pending_extraction",
+  "extraction_failed",
+  "pending_confirmation",
+  "confirmed",
+  "member_selected",
+  "organizer_selected",
+  "not_selected",
+  "cancelled",
+] as const;
+export type TransportEvidenceSelectionStatus =
+  (typeof transportEvidenceSelectionStatuses)[number];
+
+export const transportEvidenceBookingStatuses = [
+  "unbooked",
+  "self_booked",
+] as const;
+export type TransportEvidenceBookingStatus =
+  (typeof transportEvidenceBookingStatuses)[number];
+
+export const transportPriceVisibilities = [
+  "public_reference",
+  "private_personal",
+] as const;
+export type TransportPriceVisibility =
+  (typeof transportPriceVisibilities)[number];
+
+export type UserTransportEvidence = {
+  id: string;
+  tripId: string;
+  planId: string | null;
+  uploadedByMemberId: string;
+  direction: TransportEvidenceDirection;
+  scope: TransportEvidenceScope;
+  applicableMemberIds: string[];
+  category: TransportEvidenceCategory;
+  channel: TransportEvidenceChannel;
+  serviceNumber: string;
+  originName: string;
+  destinationName: string;
+  departAt: string;
+  arriveAt: string;
+  dateInferred: boolean;
+  uncertainFields: string[];
+  durationMinutes: number | null;
+  passengerCount: number | null;
+  priceCents: number | null;
+  priceVisibility: TransportPriceVisibility;
+  seatClass: string | null;
+  baggage: string | null;
+  transferInfo: string | null;
+  source: "user_screenshot";
+  dataConfidence:
+    | "unconfirmed_screenshot"
+    | "user_confirmed_screenshot";
+  selectionStatus: TransportEvidenceSelectionStatus;
+  bookingStatus: TransportEvidenceBookingStatus;
+  extractionConfidence: number;
+  uploadedAt: string;
+  userConfirmedAt: string | null;
+};
 
 export const costScopes = ["shared", "branch", "personal"] as const;
 
@@ -111,6 +209,7 @@ export type MemberSummary = {
   name: string;
   role: MemberRole;
   budgetStatus: BudgetStatus;
+  ageBand?: MemberAgeBand;
   maxBudgetCents?: number | null;
   createdAt: string;
   updatedAt: string;
@@ -119,7 +218,9 @@ export type MemberSummary = {
 export type PublicMemberSummary = Pick<
   MemberSummary,
   "id" | "name" | "role" | "budgetStatus"
->;
+> & {
+  ageBand?: MemberAgeBand;
+};
 
 export type SignalEvidence = {
   sourceId: string;
@@ -194,6 +295,85 @@ export type ConsensusCard = {
   unknowns: UnknownItem[];
 };
 
+export type TripLodging = {
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  updatedAt: string;
+  updatedByMemberId: string;
+};
+
+export const participationModes = [
+  "active",
+  "follow_group",
+  "delegated",
+] as const;
+
+export type ParticipationMode = (typeof participationModes)[number];
+
+export const decisionDomains = ["casual", "sensitive"] as const;
+
+export type DecisionDomain = (typeof decisionDomains)[number];
+
+export const decisionCategories = [
+  "dining",
+  "seating",
+  "spot_order",
+  "money",
+  "privacy",
+] as const;
+
+export type DecisionCategory = (typeof decisionCategories)[number];
+
+export const decisionResponseStances = ["adopt", "veto"] as const;
+
+export type DecisionResponseStance = (typeof decisionResponseStances)[number];
+
+export type MemberGovernancePreference = {
+  memberId: string;
+  participationMode: ParticipationMode;
+  proxyMemberId: string | null;
+  updatedAt: string;
+};
+
+export type QuickDecisionResponse = {
+  memberId: string;
+  stance: DecisionResponseStance;
+  reason: string | null;
+  actedByMemberId: string;
+  isProxy: boolean;
+  updatedAt: string;
+};
+
+export type QuickDecisionItem = {
+  id: string;
+  title: string;
+  proposal: string;
+  category: DecisionCategory;
+  domain: DecisionDomain;
+  estimatedDeltaCents?: number | null;
+  involvesPrivacy?: boolean;
+  createdByMemberId: string;
+  targetMemberIds: string[];
+  status: "open" | "adopted" | "canceled";
+  responses: QuickDecisionResponse[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PlanVoteProxyMeta = {
+  actedByMemberId: string;
+  updatedAt: string;
+};
+
+export type TripGovernanceState = {
+  recommendedPlanId: string | null;
+  memberPreferences: Record<string, MemberGovernancePreference>;
+  quickDecisions: QuickDecisionItem[];
+  planVoteProxies?: Record<string, Record<string, PlanVoteProxyMeta>>;
+};
+
 export type TripWorkspace = {
   trip: {
     id: string;
@@ -209,6 +389,8 @@ export type TripWorkspace = {
   members: PublicMemberSummary[];
   signals: MemberSignal[];
   consensus: ConsensusCard;
+  lodging?: TripLodging | null;
+  governance?: TripGovernanceState;
   nextPage: string;
 };
 
@@ -238,6 +420,16 @@ export type PlanSummary = {
   tradeoffs: string[];
   risks: string[];
   unknowns: string[];
+  visitOrder?: string[];
+  score?: {
+    hardViolationPenalty: number;
+    budgetFitScore: number;
+    preferenceFitScore: number;
+    minorityPenalty: number;
+    riskPenalty: number;
+    totalScore: number;
+  };
+  recommendationRank?: number;
 };
 
 export type TravelSegment = {
@@ -318,6 +510,47 @@ export type MemberBudgetView = {
   isRedactedForViewer: boolean;
 };
 
+export type SettlementMemberBalance = {
+  memberId: string;
+  paidCents: number;
+  owedCents: number;
+  netCents: number;
+};
+
+export type SettlementTransfer = {
+  fromMemberId: string;
+  toMemberId: string;
+  amountCents: number;
+};
+
+export type CostSettlementSummary = {
+  settledTotalCents: number;
+  settledItemCount: number;
+  unsettledItemCount: number;
+  memberBalances: SettlementMemberBalance[];
+  transfers: SettlementTransfer[];
+};
+
+export type TripTaskItem = {
+  id: string;
+  title: string;
+  category?: "gear" | "booking" | "ticket" | "other";
+  ownerMemberId: string | null;
+  dueAt: string;
+  status: "todo" | "in_progress" | "done";
+  updatedAt: string;
+};
+
+export type PlanVersionWithSnapshot = {
+  id: string;
+  planId: string;
+  version: number;
+  status: string;
+  publishedByMemberId: string;
+  publishedAt: string;
+  snapshot?: FinalTripPlan;
+};
+
 export type CostLedgerResponse = {
   tripId: string;
   isDemo: boolean;
@@ -325,6 +558,8 @@ export type CostLedgerResponse = {
   teamTotalCents: number;
   memberBudgets: MemberBudgetView[];
   overBudgetMemberIds: string[];
+  settlement?: CostSettlementSummary;
+  settledTransferKeys?: string[];
 };
 
 export type CreateCostInput = {
@@ -374,6 +609,12 @@ export type ChangeRecordView = {
   selectedOptionId: string | null;
   publishedVersion: number | null;
   createdByMemberId: string;
+  generation?: {
+    providerMode: "live" | "mock-fallback";
+    model?: string;
+    usedFallback: boolean;
+    reason?: string;
+  };
   confirmations: ChangeConfirmationView[];
   createdAt: string;
   updatedAt: string;
@@ -447,13 +688,16 @@ export type InvitePreview = {
 export type OrganizerInviteLink = {
   tripId: string;
   shareToken: string;
-  invitePath: string;
+  invitePath: string | null;
+  expiresAt: string | null;
+  status: "active" | "expired" | "revoked";
   isDemo: false;
 };
 
 export type JoinTripInput = {
   shareToken: string;
   name: string;
+  age?: number;
 };
 
 export type MemberSession = {
@@ -469,11 +713,59 @@ export type PublishPlanInput = {
   baseVersion: number;
 };
 
+export const planVoteStances = [
+  "love",
+  "acceptable",
+  "reluctant",
+  "reject",
+] as const;
+
+export type PlanVoteStance = (typeof planVoteStances)[number];
+
+export type PlanVoteItem = {
+  memberId: string;
+  stance: PlanVoteStance;
+  comment: string | null;
+  actedByMemberId?: string;
+  isProxy?: boolean;
+  updatedAt: string;
+};
+
+export type PlanVoteSummary = {
+  planId: string;
+  counts: Record<PlanVoteStance, number>;
+  votes: PlanVoteItem[];
+  myVote: PlanVoteItem | null;
+};
+
+export type MyTripListItem = {
+  tripId: string;
+  title: string;
+  origin: string;
+  destinationPreference: string | null;
+  startAt: string;
+  endAt: string;
+  status: TripStatus;
+  memberCount: number;
+  currentVersion: number;
+  updatedAt: string;
+  myMemberId: string;
+  myMemberName: string;
+  myRole: MemberRole;
+  nextPage: string;
+};
+
+export type MyTripListResponse = {
+  isDemo: boolean;
+  trips: MyTripListItem[];
+};
+
 export type PlanList = {
   tripId: string;
   isDemo: boolean;
   plans: PlanSummary[];
   nextPageAfterSelection: string;
+  votesByPlanId?: Record<string, PlanVoteSummary>;
 };
 
 export type SignalAction = "confirm" | "edit" | "reject";

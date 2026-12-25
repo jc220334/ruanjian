@@ -162,6 +162,7 @@ async function createPublishedTrip(totalMembers = 2) {
 
 beforeEach(() => {
   vi.stubEnv("TRIP_DATA_MODE", "db");
+  vi.stubEnv("DEEPSEEK_PROVIDER_MODE", "mock");
 });
 
 afterEach(async () => {

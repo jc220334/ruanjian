@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { createTripInDatabase } from "@/lib/db-services/trip-service";
-import { createMemberSession } from "@/lib/db-services/member-service";
+import {
+  createMemberSession,
+  removeOrLeaveDatabaseMember,
+} from "@/lib/db-services/member-service";
 import {
   getNegotiation,
   savePrivateProfile,
@@ -64,6 +67,13 @@ describe("private negotiation", () => {
     expect((await getNegotiation(req(b.token), t.tripId)).own.budgetCents).toBe(
       20000,
     );
+    await prisma.member.update({
+      where: { id: b.member.memberId },
+      data: { maxBudget: 18000 },
+    });
+    expect((await getNegotiation(req(b.token), t.tripId)).own.budgetCents).toBe(
+      18000,
+    );
     await expect(
       getNegotiation(req("invalid"), t.tripId),
     ).rejects.toMatchObject({ status: 401 });
@@ -82,6 +92,15 @@ describe("private negotiation", () => {
       (await getNegotiation(req(t.sessionToken), t.tripId)).groups[0]
         .memberNames,
     ).toHaveLength(3);
+    await removeOrLeaveDatabaseMember({
+      request: req(c.token),
+      tripId: t.tripId,
+      targetMemberId: c.member.memberId,
+    });
+    const remaining = await getNegotiation(req(t.sessionToken), t.tripId);
+    expect(remaining.groups[0].memberIds).toHaveLength(2);
+    expect(remaining.groups[0].memberIds).not.toContain(c.member.memberId);
+    expect(remaining.aggregateReady).toBe(false);
   });
   it("ranks the supplied example differently by objective and preserves solo consent", () => {
     const values = [

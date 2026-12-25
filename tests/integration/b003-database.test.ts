@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MEMBER_SESSION_COOKIE } from "@/lib/auth/session";
+import { GET as liveEventsRoute } from "@/app/api/trips/[tripId]/events/route";
 import { prisma } from "@/lib/db";
 import {
   createMemberSession,
@@ -13,10 +14,25 @@ import {
   publishDatabasePlan,
 } from "@/lib/db-services/plan-service";
 import {
+  cacheMapRoute,
+  consumeMapQuota,
+  getCachedMapRoutePersistent,
+  resetMapAccessStateForTests,
+} from "@/lib/maps/map-access";
+import {
+  resetBaiduWeatherDistrictCacheForTests,
+  resolveBaiduWeatherDistrictId,
+} from "@/lib/providers";
+import {
   createTripInDatabase,
   getDatabaseWorkspace,
   getInvitePreview,
 } from "@/lib/db-services/trip-service";
+import {
+  getActiveLiveSyncSubscriberCount,
+  getLiveSyncSnapshot,
+  notifyTripLiveSync,
+} from "@/lib/services/live-sync-service";
 import type {
   FinalTripPlan,
   PlanSummary,
@@ -142,6 +158,10 @@ function buildPlanFixture(params: {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  resetMapAccessStateForTests();
+  resetBaiduWeatherDistrictCacheForTests();
   if (createdTripIds.length > 0) {
     await prisma.trip.deleteMany({
       where: {
@@ -294,5 +314,235 @@ describe("B-003 database workflow", () => {
         (member) => !Object.hasOwn(member, "maxBudgetCents"),
       ),
     ).toBe(true);
+  });
+
+  it("persists the shared Baidu daily quota across in-memory resets", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    vi.stubEnv("MAP_DAILY_QUOTA", "80");
+    vi.stubEnv("MAP_PROVIDER_DAILY_QUOTA", "1");
+    const now = new Date("2026-12-18T10:00:00+08:00");
+
+    await consumeMapQuota({
+      tripId: "quota-test-trip-a",
+      memberId: "quota-test-member-a",
+      now,
+    });
+    resetMapAccessStateForTests();
+
+    await expect(
+      consumeMapQuota({
+        tripId: "quota-test-trip-b",
+        memberId: "quota-test-member-b",
+        now,
+      }),
+    ).rejects.toMatchObject({
+      code: "MAP_DAILY_QUOTA_EXHAUSTED",
+      status: 429,
+    });
+
+    const providerCounter = await prisma.mapQuotaCounter.findUnique({
+      where: {
+        scopeKey_dayKey: {
+          scopeKey: "provider:baidu",
+          dayKey: "2026-12-18",
+        },
+      },
+    });
+    expect(providerCounter?.count).toBe(1);
+
+    await prisma.mapQuotaCounter.deleteMany({
+      where: { dayKey: "2026-12-18" },
+    });
+  });
+
+  it("persists map routes across in-memory resets", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    vi.stubEnv("MAP_ROUTE_CACHE_TTL_SECONDS", "900");
+    const key = "route-cache-persistence-test";
+    const value = {
+      mode: "walking" as const,
+      origin: { latitude: 36.06, longitude: 120.38 },
+      destination: { latitude: 36.07, longitude: 120.39 },
+      routes: [
+        {
+          id: "route-cache-test",
+          distanceMeters: 800,
+          durationSeconds: 600,
+          durationMinutes: 10,
+          trafficCondition: null,
+          tollCents: 0,
+          fareCents: 0,
+          summary: "测试路线",
+          steps: [],
+          polyline: [],
+        },
+      ],
+      metadata: {
+        provider: "baidu" as const,
+        source: "verified_live_api" as const,
+        fetchedAt: new Date().toISOString(),
+      },
+    };
+
+    await cacheMapRoute(key, value);
+    resetMapAccessStateForTests();
+
+    const restored = await getCachedMapRoutePersistent(key);
+    expect(restored).toMatchObject({
+      routes: [{ id: "route-cache-test" }],
+    });
+
+    await prisma.mapCacheEntry.deleteMany({
+      where: { key: { startsWith: "route-cache-persistence-test" } },
+    });
+  });
+
+  it("persists dynamically resolved weather districts", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    vi.stubEnv("MAP_API_KEY", "test-baidu-map-key");
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            location: { lat: 37.513, lng: 122.12 },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: 0,
+          result: {
+            formatted_address: "山东省威海市环翠区",
+            addressComponent: {
+              city: "威海市",
+              district: "环翠区",
+              adcode: "371002",
+            },
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchFn);
+    resetBaiduWeatherDistrictCacheForTests();
+
+    const first = await resolveBaiduWeatherDistrictId("威海");
+    expect(first.districtId).toBe("371002");
+
+    resetBaiduWeatherDistrictCacheForTests();
+    const restored = await resolveBaiduWeatherDistrictId("威海市");
+    expect(restored).toMatchObject({
+      districtId: "371002",
+      cached: true,
+      providerCalls: 0,
+    });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+
+    await prisma.mapCacheEntry.deleteMany({
+      where: { key: "weather-district:威海" },
+    });
+  });
+
+  it("changes the live-sync revision after shared trip data changes", async () => {
+    const created = await createTripFixture();
+    const before = await getLiveSyncSnapshot(created.tripId);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await prisma.trip.update({
+      where: { id: created.tripId },
+      data: { status: "collecting" },
+    });
+    const after = await getLiveSyncSnapshot(created.tripId);
+
+    expect(before).not.toBeNull();
+    expect(after).not.toBeNull();
+    expect(after?.revision).not.toBe(before?.revision);
+  });
+
+  it("streams shared-state events after another member changes the trip", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    const created = await createTripFixture();
+    const abort = new AbortController();
+    const request = requestWithToken(
+      `http://localhost/api/trips/${created.tripId}/events`,
+      created.sessionToken,
+      { signal: abort.signal },
+    );
+    const response = await liveEventsRoute(request, {
+      params: Promise.resolve({ tripId: created.tripId }),
+    });
+    expect(response.headers.get("content-type")).toContain(
+      "text/event-stream",
+    );
+    const reader = response.body?.getReader();
+    expect(reader).toBeDefined();
+    const decoder = new TextDecoder();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const first = await reader!.read();
+    expect(decoder.decode(first.value)).toContain(
+      "event: shared-state",
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await prisma.trip.update({
+      where: { id: created.tripId },
+      data: { status: "collecting" },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2_700));
+    const next = await reader!.read();
+    expect(decoder.decode(next.value)).toContain(
+      "event: shared-state",
+    );
+    abort.abort();
+    await reader!.cancel();
+  });
+
+  it("shares a single live-sync hub across subscribers and pushes immediately on notifyTripLiveSync", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "db");
+    const created = await createTripFixture();
+    const abortA = new AbortController();
+    const abortB = new AbortController();
+    const resA = await liveEventsRoute(
+      requestWithToken(
+        `http://localhost/api/trips/${created.tripId}/events`,
+        created.sessionToken,
+        { signal: abortA.signal },
+      ),
+      { params: Promise.resolve({ tripId: created.tripId }) },
+    );
+    const resB = await liveEventsRoute(
+      requestWithToken(
+        `http://localhost/api/trips/${created.tripId}/events`,
+        created.sessionToken,
+        { signal: abortB.signal },
+      ),
+      { params: Promise.resolve({ tripId: created.tripId }) },
+    );
+    const readerA = resA.body!.getReader();
+    const readerB = resB.body!.getReader();
+    const decoder = new TextDecoder();
+
+    // Drain initial snapshots
+    await readerA.read();
+    await readerB.read();
+    expect(getActiveLiveSyncSubscriberCount(created.tripId)).toBe(2);
+
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await prisma.trip.update({
+      where: { id: created.tripId },
+      data: { status: "collecting" },
+    });
+    const startedAt = Date.now();
+    notifyTripLiveSync(created.tripId);
+
+    const [nextA, nextB] = await Promise.all([readerA.read(), readerB.read()]);
+    const elapsedMs = Date.now() - startedAt;
+    expect(elapsedMs).toBeLessThan(1000);
+    expect(decoder.decode(nextA.value)).toContain("event: shared-state");
+    expect(decoder.decode(nextB.value)).toContain("event: shared-state");
+
+    abortA.abort();
+    abortB.abort();
+    await Promise.all([readerA.cancel(), readerB.cancel()]);
+    expect(getActiveLiveSyncSubscriberCount(created.tripId)).toBe(0);
   });
 });

@@ -5,3 +5,4 @@ export * from "./finalize-plan";
 export * from "./resolve-conflict";
 export * from "./live-change";
 export * from "./vision-extract";
+export * from "./transport-evidence-extract";

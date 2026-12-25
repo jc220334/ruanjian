@@ -23,6 +23,7 @@ export const materialApplyActions = [
   "edit",
   "reject",
   "skip",
+  "stage_pending",
 ] as const;
 export const MaterialApplyActionSchema = z.enum(materialApplyActions);
 export type MaterialApplyAction = z.infer<typeof MaterialApplyActionSchema>;

@@ -6,11 +6,15 @@ import {
   demoPlans,
   demoWorkspace,
 } from "@/lib/mock-data/five-person-trip";
+import { createDemoGovernance } from "@/lib/services/governance-service";
 import type {
   CostItem,
   FinalTripPlan,
   MemberSummary,
   PlanSummary,
+  PlanVoteItem,
+  TripGovernanceState,
+  TripTaskItem,
   TripWorkspace,
 } from "@/types/trip";
 
@@ -19,8 +23,12 @@ export type MockTripState = {
   plans: PlanSummary[];
   finalPlans: Record<string, FinalTripPlan>;
   selectedPlanId: string | null;
+  planVotes: Record<string, PlanVoteItem[]>;
   costItems: CostItem[];
   memberBudgets: Record<string, number | null>;
+  tasks: TripTaskItem[];
+  settledTransferKeys: string[];
+  governance: TripGovernanceState;
   materialApplication: {
     idempotencyKeys: string[];
     lastUpdatedAt: string | null;
@@ -37,6 +45,7 @@ function createInitialState(): MockTripState {
     plans: demoPlans,
     finalPlans: demoFinalPlans,
     selectedPlanId: null,
+    planVotes: {},
     costItems: structuredClone(demoFinalPlans["plan-experience"].costItems),
     memberBudgets: Object.fromEntries(
       demoMembers.map((member) => [
@@ -44,6 +53,17 @@ function createInitialState(): MockTripState {
         member.maxBudgetCents ?? null,
       ]),
     ),
+    tasks: demoFinalPlans["plan-experience"].tasks.map((task) => ({
+      id: task.id,
+      title: task.title,
+      category: "other" as const,
+      ownerMemberId: task.ownerMemberId,
+      dueAt: task.dueAt,
+      status: task.status === "canceled" ? "done" : task.status,
+      updatedAt: new Date().toISOString(),
+    })),
+    settledTransferKeys: [],
+    governance: createDemoGovernance(),
     materialApplication: {
       idempotencyKeys: [],
       lastUpdatedAt: null,

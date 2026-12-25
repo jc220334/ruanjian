@@ -185,12 +185,12 @@ async function main() {
     .getByRole("button", { name: "我接受此变更", exact: true })
     .first()
     .waitFor();
-  await page
-    .getByRole("button", { name: "准备发布变更", exact: true })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "确认发布变更", exact: true }).click();
-  await page.getByRole("alert").filter({ hasText: /确认/ }).waitFor();
+  assert(
+    await page
+      .getByRole("button", { name: "准备发布变更", exact: true })
+      .first()
+      .isDisabled(),
+  );
   assert.equal((await data(organizer, `${api}/final`)).version, 1);
   await page
     .getByRole("button", { name: "我接受此变更", exact: true })
@@ -202,6 +202,10 @@ async function main() {
     .first()
     .click();
   await page.getByRole("button", { name: "刷新确认进度", exact: true }).click();
+  await page
+    .getByRole("button", { name: "准备发布变更", exact: true })
+    .first()
+    .click();
   await page.getByRole("button", { name: "确认发布变更", exact: true }).click();
   await page.getByRole("heading", { name: /当前版本 v2/ }).waitFor();
   assert.equal((await data(organizer, `${api}/final`)).version, 2);

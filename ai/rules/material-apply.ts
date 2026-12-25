@@ -136,6 +136,41 @@ function checkDecisionPermission(params: {
     return { allowed: true };
   }
 
+  if (decision.action === "stage_pending") {
+    if (actorMember.role !== "organizer") {
+      return {
+        allowed: false,
+        code: "FORBIDDEN",
+        message: "只有发起人可以代录其他成员待确认的需求",
+      };
+    }
+    if (
+      decision.targetMemberId === null ||
+      decision.targetMemberId === actorMember.id
+    ) {
+      return {
+        allowed: false,
+        code: "INVALID_REQUEST",
+        message: "代录待确认必须指定其他同行成员",
+      };
+    }
+    if (decision.budgetMaxCents !== undefined) {
+      return {
+        allowed: false,
+        code: "FORBIDDEN",
+        message: "成员个人预算上限只能由本人确认修改，发起人或他人不可代改",
+      };
+    }
+    if (existingSignal && existingSignal.status !== "pending") {
+      return {
+        allowed: false,
+        code: "UNRESOLVED_HARD_CONSTRAINT",
+        message: "该成员已亲自核对该需求，发起人不能重新覆盖为待确认",
+      };
+    }
+    return { allowed: true };
+  }
+
   if (existingSignal) {
     const patchAction =
       decision.action === "reject"
@@ -421,6 +456,63 @@ export function applyConfirmedMaterialsToWorkspace(
           updatedAt: nowIso,
         });
         rejectedSignalIds.push(rejectedId);
+      }
+      continue;
+    }
+
+    if (decision.action === "stage_pending") {
+      const stagedLabel = decision.source.label.includes("待本人确认")
+        ? decision.source.label
+        : `${decision.source.label}（发起人代录，待本人确认）`;
+      if (existingSignal) {
+        const mergedEvidence = mergeSignalEvidenceList(
+          existingSignal.evidence ?? [],
+          decision.evidence,
+        );
+        const existingLabel = existingSignal.source.label.includes("待本人确认")
+          ? existingSignal.source.label
+          : `${existingSignal.source.label}（发起人代录，待本人确认）`;
+        nextSignals[existingIdx] = {
+          ...existingSignal,
+          memberId: decision.targetMemberId,
+          kind: decision.kind,
+          polarity: decision.polarity,
+          hardness: upgradeHardness(existingSignal.hardness, decision.hardness),
+          status: "pending",
+          confidence:
+            decision.confidence !== undefined
+              ? Math.max(existingSignal.confidence ?? 0, decision.confidence)
+              : existingSignal.confidence,
+          content: normalizedContent,
+          source: {
+            ...existingSignal.source,
+            label: existingLabel,
+          },
+          evidence: mergedEvidence,
+          updatedAt: nowIso,
+        };
+        mergedSignalIds.push(existingSignal.id);
+      } else {
+        const newSignalId = decision.candidateId.startsWith("signal-")
+          ? decision.candidateId
+          : `signal-${decision.candidateId}`;
+        nextSignals.push({
+          id: newSignalId,
+          memberId: decision.targetMemberId,
+          kind: decision.kind,
+          polarity: decision.polarity,
+          hardness: decision.hardness,
+          status: "pending",
+          confidence: decision.confidence,
+          content: normalizedContent,
+          source: {
+            ...decision.source,
+            label: stagedLabel,
+          },
+          evidence: [...decision.evidence],
+          updatedAt: nowIso,
+        });
+        appliedSignalIds.push(newSignalId);
       }
       continue;
     }

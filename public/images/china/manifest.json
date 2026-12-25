@@ -1,0 +1,202 @@
+[
+  {
+    "id": "qingdao-zhanqiao",
+    "file": "/images/china/qingdao-zhanqiao.jpg",
+    "city": "青岛",
+    "region": "山东省",
+    "title": "青岛栈桥海滨风光",
+    "tags": [
+      "海滨",
+      "红瓦绿树",
+      "周末度假"
+    ],
+    "suggestedPlacement": "首页 Hero / 目的地卡片（青岛主线）",
+    "width": 1600,
+    "height": 1067,
+    "sizeBytes": 1439707,
+    "sourceTitle": "File:20240729 Zhanqiao 02.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:20240729_Zhanqiao_02.jpg",
+    "author": "Windmemories",
+    "license": "CC BY-SA 4.0"
+  },
+  {
+    "id": "qinhuangdao-beidaihe",
+    "file": "/images/china/qinhuangdao-beidaihe.jpg",
+    "city": "秦皇岛",
+    "region": "河北省",
+    "title": "秦皇岛北戴河海滨",
+    "tags": [
+      "海滨",
+      "高性价比",
+      "短途周末"
+    ],
+    "suggestedPlacement": "方案对比卡片（秦皇岛海边）",
+    "width": 1600,
+    "height": 900,
+    "sizeBytes": 468169,
+    "sourceTitle": "File:Beidaihe panorama from the south.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Beidaihe_panorama_from_the_south.jpg",
+    "author": "Charlie fong",
+    "license": "CC BY-SA 4.0"
+  },
+  {
+    "id": "xian-ancient-city",
+    "file": "/images/china/xian-ancient-city.jpg",
+    "city": "西安",
+    "region": "陕西省",
+    "title": "西安古城与钟楼风貌",
+    "tags": [
+      "古城",
+      "历史文化",
+      "美食"
+    ],
+    "suggestedPlacement": "目的地推荐卡片（西安）",
+    "width": 1600,
+    "height": 1200,
+    "sizeBytes": 732903,
+    "sourceTitle": "File:Bell Tower of Xi'an.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Bell_Tower_of_Xi%27an.jpg",
+    "author": "Matthew D. Jalovick",
+    "license": "CC BY-SA 4.0"
+  },
+  {
+    "id": "nanjing-qinhuai",
+    "file": "/images/china/nanjing-qinhuai.jpg",
+    "city": "南京",
+    "region": "江苏省",
+    "title": "南京明城墙与外秦淮河游船",
+    "tags": [
+      "秦淮河",
+      "人文",
+      "城市慢游"
+    ],
+    "suggestedPlacement": "目的地推荐卡片（南京）",
+    "width": 1600,
+    "height": 1200,
+    "sizeBytes": 575613,
+    "sourceTitle": "File:2024Apr - Nanjing City Wall -- south section - img 04.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:2024Apr_-_Nanjing_City_Wall_--_south_section_-_img_04.jpg",
+    "author": "Chainwit.",
+    "license": "CC BY 4.0"
+  },
+  {
+    "id": "luoyang-longmen",
+    "file": "/images/china/luoyang-longmen.jpg",
+    "city": "洛阳",
+    "region": "河南省",
+    "title": "洛阳龙门石窟奉先寺卢舍那大佛",
+    "tags": [
+      "世界遗产",
+      "石窟",
+      "历史古都"
+    ],
+    "suggestedPlacement": "目的地推荐卡片（洛阳）",
+    "width": 1600,
+    "height": 1067,
+    "sizeBytes": 791512,
+    "sourceTitle": "File:Ancient Buddhist Grottoes at Longmen- Fengxian Temple Grand Buddha Niche with Colossal Statue of Vairocana Buddha.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Ancient_Buddhist_Grottoes_at_Longmen-_Fengxian_Temple_Grand_Buddha_Niche_with_Colossal_Statue_of_Vairocana_Buddha.jpg",
+    "author": "Gary Todd",
+    "license": "CC0"
+  },
+  {
+    "id": "hangzhou-west-lake",
+    "file": "/images/china/hangzhou-west-lake.jpg",
+    "city": "杭州",
+    "region": "浙江省",
+    "title": "杭州西湖雷峰夕照",
+    "tags": [
+      "西湖",
+      "湖光山色",
+      "轻度假"
+    ],
+    "suggestedPlacement": "灵感画廊 / 行程详情头图",
+    "width": 1600,
+    "height": 1067,
+    "sizeBytes": 271829,
+    "sourceTitle": "File:Sunset with Leifeng Pagoda on West Lake.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Sunset_with_Leifeng_Pagoda_on_West_Lake.jpg",
+    "author": "Yinweichen",
+    "license": "CC BY-SA 4.0"
+  },
+  {
+    "id": "suzhou-water-town",
+    "file": "/images/china/suzhou-water-town.jpg",
+    "city": "苏州",
+    "region": "江苏省",
+    "title": "苏州江南水乡运河",
+    "tags": [
+      "江南水乡",
+      "古镇",
+      "慢生活"
+    ],
+    "suggestedPlacement": "灵感画廊 / 行程详情头图",
+    "width": 1600,
+    "height": 1067,
+    "sizeBytes": 733900,
+    "sourceTitle": "File:1 shantang street canal 2023.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:1_shantang_street_canal_2023.jpg",
+    "author": "Chensiyuan",
+    "license": "CC BY-SA 4.0"
+  },
+  {
+    "id": "guilin-li-river",
+    "file": "/images/china/guilin-li-river.jpg",
+    "city": "桂林",
+    "region": "广西壮族自治区",
+    "title": "桂林漓江喀斯特山水",
+    "tags": [
+      "漓江山水",
+      "自然风光",
+      "摄影"
+    ],
+    "suggestedPlacement": "灵感画廊 / 主题卡片",
+    "width": 1600,
+    "height": 1045,
+    "sizeBytes": 2239928,
+    "sourceTitle": "File:Li River, Yangshuo, China.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Li_River,_Yangshuo,_China.jpg",
+    "author": "E. B. from Phnom Penh, Cambodia",
+    "license": "CC BY 2.0"
+  },
+  {
+    "id": "xiamen-gulangyu",
+    "file": "/images/china/xiamen-gulangyu.jpg",
+    "city": "厦门",
+    "region": "福建省",
+    "title": "厦门鼓浪屿海滨风貌",
+    "tags": [
+      "海岛",
+      "鼓浪屿",
+      "海滨漫步"
+    ],
+    "suggestedPlacement": "灵感画廊 / 海滨主题卡片",
+    "width": 1600,
+    "height": 1060,
+    "sizeBytes": 1421381,
+    "sourceTitle": "File:Gulangyu.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Gulangyu.jpg",
+    "author": "Jakob Montrasio",
+    "license": "CC BY 2.0"
+  },
+  {
+    "id": "chongqing-hongyadong",
+    "file": "/images/china/chongqing-hongyadong.jpg",
+    "city": "重庆",
+    "region": "直辖市",
+    "title": "重庆山城江景与洪崖洞夜色",
+    "tags": [
+      "山城夜景",
+      "都市漫步",
+      "美食"
+    ],
+    "suggestedPlacement": "灵感画廊 / 夜游主题卡片",
+    "width": 1600,
+    "height": 1200,
+    "sizeBytes": 961178,
+    "sourceTitle": "File:重庆洪崖洞.jpg",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:%E9%87%8D%E5%BA%86%E6%B4%AA%E5%B4%96%E6%B4%9E.jpg",
+    "author": "GeoffLeng",
+    "license": "CC BY-SA 4.0"
+  }
+]

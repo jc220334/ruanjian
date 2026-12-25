@@ -57,4 +57,8 @@
   - `ai/rules/live-change.ts` & `ai/examples/task2-scenarios.ts`：降雨/延误/取消三类真实变化确认范围、定向通知与原订单保留规则。
   - `ai/examples/task2-evals.ts` & `runTask2EvaluationSuite()`（`ai/eval/runner.ts`）：25 条 Task 2 专项回归评测（见 [ROLE_A_TASK2_EVAL_REPORT.md](../ROLE_A_TASK2_EVAL_REPORT.md)）。
 - **待 B 侧后续收口项**：将 [lib/ai/plan-generation-service.ts](../lib/ai/plan-generation-service.ts) 中的自建 `buildPlanPrompt` 统一收口到 A 侧 `buildGeneratePlansMessages`、`validateThreePlanLineup` 与 `rankDraftPlans`，按 [ROLE_A_TASK2_RULES.md](../ROLE_A_TASK2_RULES.md) 接入 `B2-02`、`B2-04`、`B2-07`、`B2-08`，并由管理员配置真实 `DEEPSEEK_API_KEY` / `VISION_API_KEY` 完成线上实测对照。
+- **Task 3 新增交付（`A3-01` ～ `A3-03`）**：
+  - `ai/schemas/transport-evidence.ts` & `ai/rules/transport-evidence.ts` & `ai/prompts/transport-evidence-extract.ts`：外部核价截图回填、双维度状态机（`selectionStatus` + `bookingStatus`）、零工具提示词与 XSS/注入隔离、白名单外链校验与参考 `CostItem` 同步（[ROLE_A_TASK3_RULES.md](../ROLE_A_TASK3_RULES.md)）。
+  - `ai/schemas/minimal-hard-constraints.ts` & `ai/rules/minimal-hard-constraints.ts`：四类最小硬约束评估、草稿快照失效重算、仅本人确认解锁、隐私分层视图与原子版本发布闸门。
+  - `ai/examples/task3-scenarios.ts` & `ai/examples/task3-evals.ts` & `runTask3EvaluationSuite()`（`ai/eval/runner.ts`）：14 条 Task 3 验收评测（覆盖 12306/航司截图、跨日缺年份、提取失败重传、Prompt Injection、多候选推荐、分批返程原子发布、百度 0 元景点与 80/天额度降级）。
 - **契约基线**：本模块严格对齐 [API_CONTRACT.md](../API_CONTRACT.md)（v0.5）、[ROLE_A_CONFIRMATION.md](../ROLE_A_CONFIRMATION.md) 及 [ROLE_A_B003_CONFIRMATION.md](../ROLE_A_B003_CONFIRMATION.md) 确认的业务约束规则。

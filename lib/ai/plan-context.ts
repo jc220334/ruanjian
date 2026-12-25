@@ -1,11 +1,29 @@
 import { getDatabaseWorkspace, isDatabaseMode } from "@/lib/db-services/trip-service";
 import { getWorkspace } from "@/lib/mock-services/trip-service";
+import { resolveConcreteDestination } from "@/lib/destination-intent";
 import type { TripWorkspaceV04 } from "@/types/trip";
 
 export type PlanAgentContext = {
   tripId: string;
   isDemo: boolean;
   destination: string;
+  lodging: {
+    name: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+  } | null;
+  selectedPlaces: Array<{
+    id?: string;
+    name: string;
+    address?: string;
+    city?: string;
+    category?: string;
+    latitude: number;
+    longitude: number;
+    openingHours?: string | null;
+    ticketPriceCents?: number | null;
+  }>;
   origin: string;
   startAt: string;
   endAt: string;
@@ -54,7 +72,18 @@ export async function buildPlanAgentContext(
   return {
     tripId,
     isDemo: workspace.trip.isDemo,
-    destination: workspace.trip.destinationPreference ?? "青岛",
+    destination:
+      resolveConcreteDestination(workspace.trip.destinationPreference) ??
+      (workspace.trip.isDemo ? "青岛" : ""),
+    lodging: workspace.lodging
+      ? {
+          name: workspace.lodging.name,
+          address: workspace.lodging.address,
+          latitude: workspace.lodging.latitude,
+          longitude: workspace.lodging.longitude,
+        }
+      : null,
+    selectedPlaces: [],
     origin: workspace.trip.origin,
     startAt: workspace.trip.startAt,
     endAt: workspace.trip.endAt,

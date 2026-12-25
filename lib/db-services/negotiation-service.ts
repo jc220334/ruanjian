@@ -72,9 +72,12 @@ export async function getNegotiation(request: Request, tripId: string) {
     memberId: r.memberId,
     profile: profileSchema.parse(JSON.parse(r.dataJson)),
   }));
-  const own =
-    profiles.find((p) => p.memberId === member.id)?.profile ??
-    profileSchema.parse({ budgetCents: member.maxBudget });
+  // The consensus board can also update the member's budget.
+  const own = {
+    ...(profiles.find((p) => p.memberId === member.id)?.profile ??
+      profileSchema.parse({})),
+    budgetCents: member.maxBudget,
+  };
   const ids = plans.map((p) => p.id);
   const canAggregate =
     members.length >= 3 &&

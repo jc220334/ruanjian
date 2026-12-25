@@ -23,6 +23,7 @@ export const createTripSchema = z
     organizer: z.object({
       name: z.string().trim().min(1),
       maxBudgetCents: z.number().int().nonnegative().optional(),
+      age: z.number().int().min(6).max(100).optional(),
     }),
     sharedPreferences: z.array(z.string()).optional(),
     initialConstraints: z
@@ -61,5 +62,9 @@ export function getWorkspace(tripId: string): TripWorkspace {
     throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行", "tripId");
   }
 
-  return getMockStore().workspace;
+  const state = getMockStore();
+  return {
+    ...state.workspace,
+    governance: state.governance,
+  };
 }

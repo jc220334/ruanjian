@@ -79,6 +79,54 @@ afterEach(async () => {
   await prisma.trip.deleteMany({ where: { id: { in: trips.splice(0) } } });
 });
 describe("C2 finalization and explicit publication", () => {
+  it("rechecks group consent before reusing a prepared itinerary", async () => {
+    const f = await fixture();
+    const profile = profileSchema.parse({
+      activities: ["museum"],
+      shareGroups: true,
+    });
+    for (const token of [f.trip.sessionToken, f.member.token])
+      await savePrivateProfile(req(token), f.trip.tripId, profile);
+    const participantIds = [f.trip.memberId, f.member.member.memberId];
+    const draft = {
+      branches: [
+        {
+          id: "group-museum",
+          kind: "activity",
+          title: "博物馆参观",
+          detail: "分组活动",
+          participantIds,
+          startAt: "2026-12-19T09:00:00+08:00",
+          endAt: "2026-12-19T10:30:00+08:00",
+          status: "planned",
+        },
+      ],
+      sharedSegments: [
+        {
+          id: "group-meeting",
+          title: "各组集合",
+          location: "博物馆门口",
+          participantIds,
+          startAt: "2026-12-19T10:30:00+08:00",
+          endAt: "2026-12-19T11:00:00+08:00",
+          status: "planned",
+        },
+      ],
+    };
+    const preview = await f.preview(draft);
+    expect(preview.status).toBe(200);
+    expect((await preview.json()).data.finalPlan.branches[0].id).toBe(
+      "group-museum",
+    );
+    await savePrivateProfile(req(f.member.token), f.trip.tripId, {
+      ...profile,
+      shareGroups: false,
+    });
+    const rejected = await f.preview(draft);
+    expect(rejected.status).toBe(409);
+    expect((await rejected.json()).error.code).toBe("VERSION_CONFLICT");
+  });
+
   it("supports a consented early departure without rewriting other members' segments", async () => {
     const f = await fixture();
     const shared = {

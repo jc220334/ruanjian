@@ -10,8 +10,6 @@
 - [PROJECT_PLAN.md](PROJECT_PLAN.md)：匿名评审版项目计划书（同时提供 [DOCX](PROJECT_PLAN.docx) 与 [PDF](PROJECT_PLAN.pdf)）
 - [DEVELOPMENT.md](DEVELOPMENT.md)：本地环境要求、启动流程、测试与数据库脚本
 - [PROTOTYPE.md](PROTOTYPE.md)：第一版（MVP）技术架构、Mock 设计、规则引擎与验收标准
-- [TASKS.md](TASKS.md)：三人 AI 协作分工、任务编号（`A/B/C`）、Sprint 节奏与 PR 规范
-- [TASK2.md](TASK2.md)：真实业务闭环、比赛交付与 Task 2 分工
 - [API_CONTRACT.md](API_CONTRACT.md)：当前后端与页面联调 API 契约（`v0.5`）
 - [ROLE_A_P0_CHECKLIST.md](ROLE_A_P0_CHECKLIST.md)：A-001 一页 P0 流程与验收检查表
 - [ROLE_A_CONFIRMATION.md](ROLE_A_CONFIRMATION.md)：A 对硬约束、冲突、费用、状态机与方案发布的确认
@@ -20,13 +18,18 @@
 - [ROLE_A_AI_EVAL_REPORT.md](ROLE_A_AI_EVAL_REPORT.md)：A-007 5 阶段 45 例 AI 与规则评测报告
 - [ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md](ROLE_A_B006_B007_ACCEPTANCE_2026-12-02.md)：A 对 B-003 / B-006 / B-007 / B-008 的初验与二轮复验报告
 - [ROLE_A_PRODUCT_DEFENSE.md](ROLE_A_PRODUCT_DEFENSE.md)：A 主责的答辩产品说明与 5 分钟 Demo 讲稿
-- [ROLE_C_CONFIRMATION.md](ROLE_C_CONFIRMATION.md)：C 身份、加入页、共享状态和错误交互确认
-- [API_CONTRACT_V0_4_DRAFT.md](API_CONTRACT_V0_4_DRAFT.md)：B-003 邀请、会话、共享状态和版本冲突接口（核心后端已实现）
 - [B004_AI_RUNTIME.md](B004_AI_RUNTIME.md)：DeepSeek工具调用、Mock工具、安全护栏和Live密钥说明
 - [B005_COST_LEDGER.md](B005_COST_LEDGER.md)：费用账本、整数分分摊、权限和预算隐私
 - [B006_TRAVEL_ADAPTERS.md](B006_TRAVEL_ADAPTERS.md)：统一交通/打车Provider、五人容量和订单草稿
 - [B007_CHANGE_NOTIFICATIONS.md](B007_CHANGE_NOTIFICATIONS.md)：旅行变更、受影响成员确认、版本和通知
 - [B2_MATERIAL_APPLY.md](B2_MATERIAL_APPLY.md)：材料确认后写回共识板的接口、权限与幂等规则
+- [B2_PLAN_FINALIZATION.md](B2_PLAN_FINALIZATION.md)：AI候选持久化、最终行程生成与发布顺序
+- [B2_MAP_ROUTES.md](B2_MAP_ROUTES.md)：百度路线规划、成员鉴权、限流与缓存
+- [B2_WEATHER.md](B2_WEATHER.md)：百度真实天气、行政区映射、缓存和AI工具接入
+- [B2_CHANGE_AI.md](B2_CHANGE_AI.md)：真实旅行变更、DeepSeek方案生成与规则降级
+- [B2_INVITES.md](B2_INVITES.md)：真实成员邀请、有效期、轮换和撤销
+- [B2_PRODUCTION_SECURITY.md](B2_PRODUCTION_SECURITY.md)：AI额度、安全响应头和生产启动检查
+- [B3_TRANSPORT_EVIDENCE.md](B3_TRANSPORT_EVIDENCE.md)：外部核价截图、成员确认与创建人定稿
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
 ---
@@ -560,6 +563,6 @@ flowchart LR
 
 ## 16. 实施规划与项目总结
 
-第一版（MVP）的页面设计、Mock 规则、数据库对象、开发阶段与验收清单详见 [PROTOTYPE.md](PROTOTYPE.md)；三人团队的任务编号与联调排期见 [TASKS.md](TASKS.md)；当前四页面联调接口见 [API_CONTRACT.md](API_CONTRACT.md)。
+第一版（MVP）的页面设计、Mock 规则、数据库对象、开发阶段与验收清单详见 [PROTOTYPE.md](PROTOTYPE.md)；当前四页面联调接口见 [API_CONTRACT.md](API_CONTRACT.md)。
 
 本项目的核心价值在于构建一套贯穿真实旅行全生命周期的协作系统：由 AI 承担碎片需求理解、群体冲突协调及共同主干与个人分支编排工作，同时将涉及费用承担、订单履行与个人信息共享的全部最终控制权完整交还给用户。

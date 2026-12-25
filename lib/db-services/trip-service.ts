@@ -4,28 +4,55 @@ import {
   MEMBER_SESSION_COOKIE,
   MEMBER_SESSION_MAX_AGE_SECONDS,
 } from "@/lib/auth/session";
-import { createOpaqueToken, hashOpaqueToken } from "@/lib/auth/token";
+import {
+  createOpaqueToken,
+  createRecoveryCode,
+  hashOpaqueToken,
+  hashRecoveryCode,
+} from "@/lib/auth/token";
+import {
+  buildConsensusBoard,
+  detectDeterministicConflicts,
+  mergeAndDeduplicateConflicts,
+  type Member as ContractMember,
+} from "@/ai";
+import {
+  assertInviteTokenActive,
+  createInviteTokenDates,
+  getInviteTokenState,
+} from "@/lib/invite-token";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
+import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
+import { toMemberAgeBand } from "@/lib/member-age";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import { createTripSchema } from "@/lib/mock-services/trip-service";
+import { normalizeGovernance } from "@/lib/services/governance-service";
 import type {
   ConsensusCard,
   ConsensusConflict,
   MemberSignal,
   OrganizerInviteLink,
+  TripGovernanceState,
+  TripLodging,
+  TripTaskItem,
   TripWorkspaceV04,
 } from "@/types/trip";
 
 type CreateTripInput = z.infer<typeof createTripSchema>;
 
-type StoredWorkspace = {
+export type StoredWorkspace = {
   signals: MemberSignal[];
   consensus: ConsensusCard;
   materialApplication?: {
     idempotencyKeys: string[];
     lastUpdatedAt: string | null;
   };
+  tasks?: TripTaskItem[];
+  settledTransferKeys?: string[];
+  lodging?: TripLodging | null;
+  governance?: TripGovernanceState;
+  [key: string]: unknown;
 };
 
 function emptyConsensus(): ConsensusCard {
@@ -36,10 +63,11 @@ function emptyConsensus(): ConsensusCard {
   };
 }
 
-function parseWorkspaceJson(raw: string): StoredWorkspace {
+export function parseWorkspaceJson(raw: string): StoredWorkspace {
   try {
     const parsed = JSON.parse(raw) as Partial<StoredWorkspace>;
     return {
+      ...parsed,
       signals: Array.isArray(parsed.signals) ? parsed.signals : [],
       consensus: parsed.consensus ?? emptyConsensus(),
       materialApplication: parsed.materialApplication,
@@ -110,9 +138,14 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
   sessionToken: string;
   sessionExpiresAt: Date;
   shareToken: string;
+  recoveryCode: string;
 }> {
   const shareToken = createOpaqueToken();
+  const inviteDates = createInviteTokenDates();
+  const shareTokenCreatedAt = inviteDates.createdAt;
+  const shareTokenExpiresAt = inviteDates.expiresAt;
   const sessionToken = createOpaqueToken();
+  const recoveryCode = createRecoveryCode();
   const sessionExpiresAt = new Date(
     Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
   );
@@ -128,6 +161,8 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
         endAt: new Date(input.endAt),
         status: "collecting",
         shareToken,
+        shareTokenCreatedAt,
+        shareTokenExpiresAt,
         workspaceJson: JSON.stringify({
           signals: [],
           consensus: emptyConsensus(),
@@ -140,7 +175,9 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
         tripId: trip.id,
         name: input.organizer.name,
         role: "organizer",
+        age: input.organizer.age ?? null,
         maxBudget: input.organizer.maxBudgetCents,
+        recoveryCodeHash: hashRecoveryCode(recoveryCode),
       },
     });
 
@@ -205,6 +242,7 @@ export async function createTripInDatabase(input: CreateTripInput): Promise<{
     sessionToken,
     sessionExpiresAt,
     shareToken,
+    recoveryCode,
   };
 }
 
@@ -229,6 +267,7 @@ export async function getInvitePreview(tripId: string, shareToken: string) {
       "邀请无效或旅行不存在",
     );
   }
+  assertInviteTokenActive(trip);
 
   return {
     tripId: trip.id,
@@ -254,14 +293,148 @@ export async function getOrganizerInviteLink(
     );
   }
 
+  const status = getInviteTokenState(context.trip);
   return {
     tripId,
     shareToken: context.trip.shareToken,
-    invitePath: `/trips/${tripId}/join?invite=${encodeURIComponent(
-      context.trip.shareToken,
-    )}`,
+    invitePath:
+      status === "active"
+        ? `/trips/${tripId}/join?invite=${encodeURIComponent(
+            context.trip.shareToken,
+          )}`
+        : null,
+    expiresAt: context.trip.shareTokenExpiresAt?.toISOString() ?? null,
+    status,
     isDemo: false,
   };
+}
+
+export async function rotateOrganizerInviteLink(
+  request: Request,
+  tripId: string,
+): Promise<OrganizerInviteLink> {
+  const context = await getActiveMemberContext(request, tripId);
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以重新生成邀请链接",
+    );
+  }
+
+  const shareToken = createOpaqueToken();
+  const inviteDates = createInviteTokenDates();
+  const shareTokenCreatedAt = inviteDates.createdAt;
+  const shareTokenExpiresAt = inviteDates.expiresAt;
+  await prisma.trip.update({
+    where: { id: tripId },
+    data: {
+      shareToken,
+      shareTokenCreatedAt,
+      shareTokenExpiresAt,
+      shareTokenRevokedAt: null,
+    },
+  });
+  notifyTripLiveSync(tripId);
+  return {
+    tripId,
+    shareToken,
+    invitePath: `/trips/${tripId}/join?invite=${encodeURIComponent(
+      shareToken,
+    )}`,
+    expiresAt: shareTokenExpiresAt.toISOString(),
+    status: "active",
+    isDemo: false,
+  };
+}
+
+export async function revokeOrganizerInviteLink(
+  request: Request,
+  tripId: string,
+): Promise<OrganizerInviteLink> {
+  const context = await getActiveMemberContext(request, tripId);
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以撤销邀请链接",
+    );
+  }
+  const revokedAt = new Date();
+  await prisma.trip.update({
+    where: { id: tripId },
+    data: { shareTokenRevokedAt: revokedAt },
+  });
+  notifyTripLiveSync(tripId);
+  return {
+    tripId,
+    shareToken: context.trip.shareToken,
+    invitePath: null,
+    expiresAt: context.trip.shareTokenExpiresAt?.toISOString() ?? null,
+    status: "revoked",
+    isDemo: false,
+  };
+}
+
+export async function deleteTripForOrganizer(params: {
+  request: Request;
+  tripId: string;
+}): Promise<{ deletedTripId: string }> {
+  const context = await getActiveMemberContext(
+    params.request,
+    params.tripId,
+  );
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以移除整趟旅行计划",
+    );
+  }
+  await prisma.trip.delete({ where: { id: params.tripId } });
+  notifyTripLiveSync(params.tripId);
+  return { deletedTripId: params.tripId };
+}
+
+export async function updateDatabaseLodging(params: {
+  request: Request;
+  tripId: string;
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+}): Promise<TripLodging> {
+  const context = await getActiveMemberContext(
+    params.request,
+    params.tripId,
+  );
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以设置共同住宿地点",
+    );
+  }
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const lodging: TripLodging = {
+    name: params.name,
+    address: params.address,
+    latitude: params.latitude,
+    longitude: params.longitude,
+    updatedAt: new Date().toISOString(),
+    updatedByMemberId: context.member.id,
+  };
+  await prisma.trip.update({
+    where: { id: params.tripId },
+    data: {
+      workspaceJson: JSON.stringify({
+        ...stored,
+        lodging,
+      } satisfies StoredWorkspace),
+    },
+  });
+  notifyTripLiveSync(params.tripId);
+  return lodging;
 }
 
 export async function getDatabaseWorkspace(
@@ -326,9 +499,12 @@ export async function getDatabaseWorkspace(
       name: member.name,
       role: member.role === "organizer" ? "organizer" : "member",
       budgetStatus: member.maxBudget == null ? "not_shared" : "within",
+      ageBand: toMemberAgeBand(member.age),
     })),
     signals: stored.signals,
     consensus,
+    lodging: stored.lodging ?? null,
+    governance: normalizeGovernance(stored.governance),
     nextPage: `/trips/${trip.id}/plans`,
     sharedState: {
       currentPlanId: trip.currentPlanId,
@@ -356,6 +532,7 @@ export async function updateDatabaseSignal(params: {
   const context = await getActiveMemberContext(params.request, params.tripId);
   const trip = await prisma.trip.findUnique({
     where: { id: params.tripId },
+    include: { members: true },
   });
 
   if (!trip) {
@@ -425,15 +602,53 @@ export async function updateDatabaseSignal(params: {
 
   signal.updatedAt = new Date().toISOString();
 
+  const members: ContractMember[] = trip.members.map((member) => ({
+    id: member.id,
+    name: member.name,
+    role: member.role === "organizer" ? "organizer" : "member",
+    maxBudgetCents: member.maxBudget,
+  }));
+  const ruleConflicts = detectDeterministicConflicts({
+    members,
+    signals: stored.signals,
+  });
+  const priorById = new Map(
+    stored.consensus.conflicts.map((conflict) => [
+      conflict.id,
+      conflict,
+    ]),
+  );
+  const mergedConflicts = mergeAndDeduplicateConflicts(
+    ruleConflicts,
+    stored.consensus.conflicts,
+  ).map((conflict) => {
+    const prior = priorById.get(conflict.id);
+    return prior
+      ? {
+          ...conflict,
+          resolutionStatus: prior.resolutionStatus,
+          confirmedByMemberIds: prior.confirmedByMemberIds,
+          declinedByMemberIds: prior.declinedByMemberIds,
+        }
+      : conflict;
+  });
+  stored.consensus = buildConsensusBoard({
+    signals: stored.signals,
+    conflicts: mergedConflicts,
+    unknowns: stored.consensus.unknowns,
+  });
+
   await prisma.trip.update({
     where: { id: params.tripId },
     data: {
       workspaceJson: JSON.stringify({
         ...stored,
         signals: stored.signals,
+        consensus: stored.consensus,
       } satisfies StoredWorkspace),
     },
   });
+  notifyTripLiveSync(params.tripId);
 
   return signal;
 }
@@ -506,6 +721,7 @@ export async function confirmDatabaseConflict(params: {
   const confirmations = await prisma.conflictConfirmation.findMany({
     where: { tripId: params.tripId },
   });
+  notifyTripLiveSync(params.tripId);
   const hydrated = resolveConsensus(stored.consensus, confirmations);
 
   return hydrated.conflicts.find(
