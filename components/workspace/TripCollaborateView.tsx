@@ -87,7 +87,7 @@ function LodgingEditor({
   }
 
   return (
-    <section className="panel span-12 lodging-panel">
+    <section className="panel span-6 lodging-panel">
       <div className="section-title">
         <h2>共同住宿地点</h2>
         <span>{lodging ? "已设为每日路线锚点" : "尚未设置"}</span>
@@ -497,7 +497,7 @@ export function TripCollaborateView({
         onChanged={onReloadWorkspace}
       />
 
-      <section className="panel span-5">
+      <section className="panel span-6 consensus-planning-panel">
         <div className="section-title">
           <h2 className="inline-icon-heading">
             <IconCheck size={18} />
@@ -630,89 +630,6 @@ export function TripCollaborateView({
         </div>
       </section>
 
-      <section className="panel span-7">
-        <div className="section-title">
-          <h2 className="inline-icon-heading">
-            <IconShield size={18} />
-            需要协调的冲突
-          </h2>
-          <span>{workspace.consensus.conflicts.length} 项</span>
-        </div>
-        {!workspace.consensus.conflicts.length && (
-          <p className="muted">大家的时间与偏好暂未发生冲突。</p>
-        )}
-        {workspace.consensus.conflicts.map((c) => (
-          <article className={`conflict ${c.severity}`} key={c.id}>
-            <div className="section-title">
-              <h3>{c.title}</h3>
-              <span className="pill">{c.resolutionStatus}</span>
-            </div>
-            <p>{c.description}</p>
-            <p className="muted">
-              已接受：{names(c.confirmedByMemberIds) || "暂无"}；暂不接受：
-              {names(c.declinedByMemberIds) || "暂无"}
-            </p>
-            {c.memberIds.includes(member.memberId) && (
-              <div className="actions">
-                {(["accept", "decline"] as const).map((decision) => (
-                  <button
-                    key={decision}
-                    disabled={busy}
-                    onClick={() => void onConfirmConflict(c.id, decision)}
-                  >
-                    {decision === "accept" ? "我接受这个安排" : "我暂不接受"}
-                  </button>
-                ))}
-              </div>
-            )}
-          </article>
-        ))}
-      </section>
-
-      <section className="panel span-12">
-        <h2>补充我的要求</h2>
-        <p className="hint">
-          可以把自己的返程时间限制、住宿偏好或想去的地方记在这里，系统会自动纳入方案计算。
-        </p>
-        <form onSubmit={(event) => void onAddOwnConstraint(event)}>
-          <label>
-            我的要求
-            <textarea
-              value={newConstraint}
-              disabled={busy}
-              maxLength={1000}
-              required
-              placeholder="例如：周日晚八点前必须回到北京、不想太早起床"
-              onChange={(event) => onNewConstraintChange(event.target.value)}
-            />
-          </label>
-          <label className="field-spacer">
-            重要程度
-            <select
-              value={newConstraintHardness}
-              disabled={busy}
-              onChange={(event) =>
-                onNewConstraintHardnessChange(
-                  event.target.value as ConstraintHardness,
-                )
-              }
-            >
-              <option value="hard">必须满足（硬底线）</option>
-              <option value="soft">尽量满足（偏好）</option>
-              <option value="unknown">待商量</option>
-            </select>
-          </label>
-          <div className="actions">
-            <button
-              className="primary"
-              disabled={busy || !newConstraint.trim()}
-            >
-              {busy ? "正在保存…" : "添加我的要求"}
-            </button>
-          </div>
-        </form>
-      </section>
-
       <LodgingEditor
         key={workspace.lodging?.updatedAt ?? "no-lodging"}
         tripId={workspace.trip.id}
@@ -721,113 +638,233 @@ export function TripCollaborateView({
         initialLodging={workspace.lodging ?? null}
       />
 
-      <section className="panel span-12">
-        <div className="section-title">
-          <h2 className="inline-icon-heading">
-            <IconSparkles size={18} />
-            大家的需求记录
-          </h2>
-          <span>{workspace.signals.length} 条</span>
-        </div>
-        {!workspace.signals.length && (
-          <p>还没有人提交具体需求，可以从上方补充或导入群聊记录。</p>
-        )}
-        <div className="signal-grid">
-          {workspace.signals.map((s) => (
-            <article className="signal" key={s.id}>
+      <details className="panel span-12 collapsible-panel">
+        <summary className="collapsible-summary">
+          <span className="collapsible-heading">
+            <span className="collapsible-title inline-icon-heading">
+              <IconShield size={18} />
+              需要协调的冲突
+            </span>
+            <span className="collapsible-description">
+              {workspace.consensus.conflicts.length
+                ? `共 ${workspace.consensus.conflicts.length} 项，展开后可查看原因并确认是否接受。`
+                : "大家的时间与偏好暂未发生冲突。"}
+            </span>
+          </span>
+          <span className="collapsible-toggle" aria-hidden="true">
+            <span className="collapsible-when-closed">展开</span>
+            <span className="collapsible-when-open">收起</span>
+            <span className="collapsible-chevron" />
+          </span>
+        </summary>
+        <div className="collapsible-body">
+          {!workspace.consensus.conflicts.length && (
+            <p className="muted">大家的时间与偏好暂未发生冲突。</p>
+          )}
+          {workspace.consensus.conflicts.map((c) => (
+            <article className={`conflict ${c.severity}`} key={c.id}>
               <div className="section-title">
-                <strong>{name(s.memberId)}</strong>
-                <span className="pill">
-                  {s.hardness === "hard"
-                    ? "必须满足"
-                    : s.hardness === "soft"
-                      ? "偏好"
-                      : "待商量"}{" "}
-                  · {SIGNAL_STATUS_LABELS[s.status] ?? s.status}
-                </span>
+                <h3>{c.title}</h3>
+                <span className="pill">{c.resolutionStatus}</span>
               </div>
-              <p>{s.content}</p>
-              <details>
-                <summary>查看原文出处</summary>
-                <blockquote>{s.source.quote ?? s.source.label}</blockquote>
-              </details>
-              {s.memberId === member.memberId ? (
+              <p>{c.description}</p>
+              <p className="muted">
+                已接受：{names(c.confirmedByMemberIds) || "暂无"}；暂不接受：
+                {names(c.declinedByMemberIds) || "暂无"}
+              </p>
+              {c.memberIds.includes(member.memberId) && (
                 <div className="actions">
-                  <button
-                    disabled={busy}
-                    onClick={() => void onUpdateSignal(s, "confirm")}
-                  >
-                    确认
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => onStartEditSignal(s)}
-                  >
-                    修改
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => void onUpdateSignal(s, "reject")}
-                  >
-                    这条不对
-                  </button>
+                  {(["accept", "decline"] as const).map((decision) => (
+                    <button
+                      key={decision}
+                      disabled={busy}
+                      onClick={() => void onConfirmConflict(c.id, decision)}
+                    >
+                      {decision === "accept" ? "我接受这个安排" : "我暂不接受"}
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <p className="hint">这条要求属于 {name(s.memberId)}，只能由本人修改。</p>
-              )}
-              {editing?.id === s.id && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void onUpdateSignal(s, "edit");
-                  }}
-                >
-                  <label>
-                    修改内容
-                    <textarea
-                      value={draft}
-                      onChange={(e) => onDraftChange(e.target.value)}
-                      required
-                      maxLength={1000}
-                    />
-                  </label>
-                  <label className="field-spacer">
-                    重要程度
-                    <select
-                      value={editingHardness}
-                      disabled={busy}
-                      onChange={(event) =>
-                        onEditingHardnessChange(
-                          event.target.value as ConstraintHardness,
-                        )
-                      }
-                    >
-                      <option value="hard">必须满足</option>
-                      <option value="soft">偏好</option>
-                      <option value="unknown">待商量</option>
-                    </select>
-                  </label>
-                  <div className="actions">
-                    <button
-                      className="primary"
-                      disabled={busy || !draft.trim()}
-                    >
-                      保存修改
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={onCancelEditSignal}
-                    >
-                      取消
-                    </button>
-                  </div>
-                </form>
               )}
             </article>
           ))}
         </div>
-      </section>
+      </details>
+
+      <details className="panel span-12 collapsible-panel">
+        <summary className="collapsible-summary">
+          <span className="collapsible-heading">
+            <span className="collapsible-title">补充我的要求</span>
+            <span className="collapsible-description">
+              有返程时间限制、住宿偏好或想去的地方时，可以在这里补充给 AI。
+            </span>
+          </span>
+          <span className="collapsible-toggle" aria-hidden="true">
+            <span className="collapsible-when-closed">展开</span>
+            <span className="collapsible-when-open">收起</span>
+            <span className="collapsible-chevron" />
+          </span>
+        </summary>
+        <div className="collapsible-body">
+          <form onSubmit={(event) => void onAddOwnConstraint(event)}>
+            <label>
+              我的要求
+              <textarea
+                value={newConstraint}
+                disabled={busy}
+                maxLength={1000}
+                required
+                placeholder="例如：周日晚八点前必须回到北京、不想太早起床"
+                onChange={(event) => onNewConstraintChange(event.target.value)}
+              />
+            </label>
+            <label className="field-spacer">
+              重要程度
+              <select
+                value={newConstraintHardness}
+                disabled={busy}
+                onChange={(event) =>
+                  onNewConstraintHardnessChange(
+                    event.target.value as ConstraintHardness,
+                  )
+                }
+              >
+                <option value="hard">必须满足（硬底线）</option>
+                <option value="soft">尽量满足（偏好）</option>
+                <option value="unknown">待商量</option>
+              </select>
+            </label>
+            <div className="actions">
+              <button
+                className="primary"
+                disabled={busy || !newConstraint.trim()}
+              >
+                {busy ? "正在保存…" : "添加我的要求"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </details>
+
+      <details className="panel span-12 collapsible-panel">
+        <summary className="collapsible-summary">
+          <span className="collapsible-heading">
+            <span className="collapsible-title inline-icon-heading">
+              <IconSparkles size={18} />
+              大家的需求记录
+            </span>
+            <span className="collapsible-description">
+              {workspace.signals.length
+                ? `共 ${workspace.signals.length} 条，展开后可确认、修改或查看来源。`
+                : "还没有人提交具体需求，展开后可查看说明。"}
+            </span>
+          </span>
+          <span className="collapsible-toggle" aria-hidden="true">
+            <span className="collapsible-when-closed">展开</span>
+            <span className="collapsible-when-open">收起</span>
+            <span className="collapsible-chevron" />
+          </span>
+        </summary>
+        <div className="collapsible-body">
+          {!workspace.signals.length && (
+            <p>还没有人提交具体需求，可以从上方补充或导入群聊记录。</p>
+          )}
+          <div className="signal-grid">
+            {workspace.signals.map((s) => (
+              <article className="signal" key={s.id}>
+                <div className="section-title">
+                  <strong>{name(s.memberId)}</strong>
+                  <span className="pill">
+                    {s.hardness === "hard"
+                      ? "必须满足"
+                      : s.hardness === "soft"
+                        ? "偏好"
+                        : "待商量"}{" "}
+                    · {SIGNAL_STATUS_LABELS[s.status] ?? s.status}
+                  </span>
+                </div>
+                <p>{s.content}</p>
+                <details>
+                  <summary>查看原文出处</summary>
+                  <blockquote>{s.source.quote ?? s.source.label}</blockquote>
+                </details>
+                {s.memberId === member.memberId ? (
+                  <div className="actions">
+                    <button
+                      disabled={busy}
+                      onClick={() => void onUpdateSignal(s, "confirm")}
+                    >
+                      确认
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => onStartEditSignal(s)}
+                    >
+                      修改
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => void onUpdateSignal(s, "reject")}
+                    >
+                      这条不对
+                    </button>
+                  </div>
+                ) : (
+                  <p className="hint">这条要求属于 {name(s.memberId)}，只能由本人修改。</p>
+                )}
+                {editing?.id === s.id && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void onUpdateSignal(s, "edit");
+                    }}
+                  >
+                    <label>
+                      修改内容
+                      <textarea
+                        value={draft}
+                        onChange={(e) => onDraftChange(e.target.value)}
+                        required
+                        maxLength={1000}
+                      />
+                    </label>
+                    <label className="field-spacer">
+                      重要程度
+                      <select
+                        value={editingHardness}
+                        disabled={busy}
+                        onChange={(event) =>
+                          onEditingHardnessChange(
+                            event.target.value as ConstraintHardness,
+                          )
+                        }
+                      >
+                        <option value="hard">必须满足</option>
+                        <option value="soft">偏好</option>
+                        <option value="unknown">待商量</option>
+                      </select>
+                    </label>
+                    <div className="actions">
+                      <button
+                        className="primary"
+                        disabled={busy || !draft.trim()}
+                      >
+                        保存修改
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={onCancelEditSignal}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </article>
+            ))}
+          </div>
+        </div>
+      </details>
     </div>
   );
 }
