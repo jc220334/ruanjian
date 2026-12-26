@@ -402,6 +402,12 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
                         </div>
 
                         <h3>{item.name}</h3>
+                        {item.participants && item.participants.length > 0 && (
+                          <p className="share-spot-people">
+                            <IconUsers size={13} />
+                            <span>{item.participants.join("、")}</span>
+                          </p>
+                        )}
                         {item.aiNote && (
                           <p className="share-spot-note">{item.aiNote}</p>
                         )}

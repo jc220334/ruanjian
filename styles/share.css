@@ -253,6 +253,22 @@
   font-size: var(--text-lg);
 }
 
+.share-spot-people {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.share-spot-people svg {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+  color: var(--accent-destination);
+}
+
 .share-spot-note {
   margin: 0;
   font-size: var(--text-sm);

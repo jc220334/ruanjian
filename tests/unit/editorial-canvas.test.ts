@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as streamCanvasPost } from "@/app/api/canvas/stream/route";
 import {
   CURATED_TRIP_PLANS,
+  DEMO_FIVE_PERSON_TRAVELOGUE,
   convertFinalPlanToEditorialTrip,
 } from "@/lib/editorial-trips";
 import {
@@ -62,6 +63,22 @@ describe("editorial canvas theme & geo utilities", () => {
     );
     expect(qingdaoImages).not.toContain("/images/china/xiamen-gulangyu.jpg");
     expect(qingdaoImages).not.toContain("/images/china/qinhuangdao-beidaihe.jpg");
+
+    const threeDayHighBudgetFromBeijing = CURATED_TRIP_PLANS.filter(
+      (trip) =>
+        trip.days.length >= 3 &&
+        (trip.estimatedBudgetYuan ?? 0) > 1500 &&
+        trip.recommendedOrigins?.some((origin) => origin.city === "北京"),
+    );
+    expect(threeDayHighBudgetFromBeijing.length).toBeGreaterThanOrEqual(4);
+
+    const twoDayHighBudgetFromBeijing = CURATED_TRIP_PLANS.filter(
+      (trip) =>
+        trip.days.length === 2 &&
+        (trip.estimatedBudgetYuan ?? 0) > 1500 &&
+        trip.recommendedOrigins?.some((origin) => origin.city === "北京"),
+    );
+    expect(twoDayHighBudgetFromBeijing.length).toBeGreaterThanOrEqual(2);
   });
 
   it("supports asymmetric safe padding in computeFitBounds", () => {
@@ -125,6 +142,30 @@ describe("editorial canvas theme & geo utilities", () => {
     expect(converted.days.some((d) => d.items.some((i) => i.isBranch))).toBe(
       true,
     );
+  });
+
+  it("provides a complete and realistic five-person Qingdao travelogue", () => {
+    const trip = DEMO_FIVE_PERSON_TRAVELOGUE;
+    const items = trip.days.flatMap((day) => day.items);
+    expect(trip.days).toHaveLength(2);
+    expect(items.length).toBeGreaterThanOrEqual(14);
+    expect(items.filter((item) => item.isBranch).length).toBeGreaterThanOrEqual(
+      4,
+    );
+
+    const sharedStack = items.find((item) =>
+      item.name.includes("栈桥回澜阁"),
+    );
+    expect(sharedStack?.participants).toHaveLength(5);
+    const badaguan = items.find((item) => item.name.includes("八大关"));
+    expect(badaguan?.participants).toEqual(["小张", "小李", "小陈", "小周"]);
+    expect(items.some((item) => item.name.includes("小王提前返程"))).toBe(true);
+    expect(items.some((item) => item.name.includes("小李晚班"))).toBe(true);
+    expect(
+      items.every((item) =>
+        fs.existsSync(path.join(process.cwd(), "public", item.coverUrl)),
+      ),
+    ).toBe(true);
   });
 
   it("assigns selected places to each day by their actual scheduled date", () => {

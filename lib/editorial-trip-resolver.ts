@@ -2,15 +2,12 @@ import { prisma } from "@/lib/db";
 import {
   convertFinalPlanToEditorialTrip,
   CURATED_TRIP_PLANS,
+  DEMO_FIVE_PERSON_TRAVELOGUE,
   getCuratedTripById,
   inferCityProfile,
 } from "@/lib/editorial-trips";
 import { recalculateDayTransits } from "@/lib/geo-utils";
-import {
-  DEMO_TRIP_ID,
-  demoFinalPlans,
-  demoWorkspace,
-} from "@/lib/mock-data/five-person-trip";
+import { DEMO_TRIP_ID } from "@/lib/mock-data/five-person-trip";
 import { ACCENT_PALETTES, resolveDestinationAccent } from "@/lib/theme-accents";
 import type { TripPlan } from "@/types/editorial-trip";
 import type { FinalTripPlan, PlanSummary } from "@/types/trip";
@@ -28,10 +25,7 @@ export async function resolveEditorialTripServer(
   if (curated) return curated;
 
   if (id === DEMO_TRIP_ID) {
-    return convertFinalPlanToEditorialTrip(
-      demoFinalPlans["plan-experience"],
-      demoWorkspace,
-    );
+    return DEMO_FIVE_PERSON_TRAVELOGUE;
   }
 
   try {
