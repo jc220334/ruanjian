@@ -427,6 +427,33 @@ describe("buildGuideSnapshot", () => {
     expect(celebrateSnap.bubbleText).toBeNull();
   });
 
+  it("handles negotiation snapshots without removed scoring fields", () => {
+    const snap = buildGuideSnapshot({
+      pageType: "negotiation",
+      tripId: "trip-1",
+      authenticated: true,
+      member: memberSession,
+      workspace: makeWorkspace({ status: "planning" }),
+      plans: makePlans(),
+      negotiation: {
+        own: {
+          text: "想参加美食探店",
+          budgetCents: 20000,
+          activities: ["美食探店"],
+          availableUntil: null,
+        },
+        affected: [],
+        version: 0,
+      },
+      notifications: [],
+      muted: false,
+    });
+    expect(snap.visible).toBe(true);
+    expect(snap.tasks.find((task) => task.id === "mem-vote")?.detail).not.toContain(
+      "打分",
+    );
+  });
+
   it("handles demo workspaces without sharedState and muted sleep state", () => {
     const demoSnap = buildGuideSnapshot({
       pageType: "collaborate",

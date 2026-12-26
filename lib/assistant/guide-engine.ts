@@ -449,13 +449,6 @@ export function buildGuideSnapshot(input: GuideEngineInput): GuideSnapshot {
     planList.length > 0 &&
     planList.some((p) => Boolean(plans?.votesByPlanId?.[p.id]?.myVote));
 
-  const hasRatedAllNegotiationPlans = negotiation
-    ? negotiation.plans.length > 0 &&
-      negotiation.plans.every(
-        (p) => negotiation.own.ratings[p.id] !== undefined,
-      )
-    : false;
-
   const planVoteCount =
     planList.length > 0
       ? new Set(
@@ -636,7 +629,7 @@ export function buildGuideSnapshot(input: GuideEngineInput): GuideSnapshot {
       id: "mem-preferences",
       title: hasOwnSignalOrBudget ? "已填写个人预算与偏好" : "填写个人预算与时间偏好",
       detail: hasOwnSignalOrBudget
-        ? "需要微调的话随时可以在共识板或私密协商页修改。"
+        ? "需要微调的话随时可以在共识板或私密需求页修改。"
         : "具体金额仅自己可见，不会向同伴展示。",
       done: hasOwnSignalOrBudget,
       priority: hasOwnSignalOrBudget ? "normal" : "high",
@@ -673,14 +666,13 @@ export function buildGuideSnapshot(input: GuideEngineInput): GuideSnapshot {
     }
 
     if (planList.length > 0 || currentVersion > 0) {
-      const votedDone =
-        hasVotedAnyPlan || hasRatedAllNegotiationPlans || currentVersion > 0;
+      const votedDone = hasVotedAnyPlan || currentVersion > 0;
       tasks.push({
         id: "mem-vote",
         title: votedDone ? "已完成候选方案表态" : "花 30 秒给候选方案表态",
         detail: votedDone
-          ? "组织者会综合大家的投票与公平排序定稿。"
-          : "点「可以接受」或去私密协商打分，避免选出你不喜欢的路线。",
+          ? "组织者会综合大家的投票和行程约束定稿。"
+          : "点「可以接受」或明确表达态度，避免选出你不喜欢的路线。",
         done: votedDone,
         priority: votedDone ? "normal" : "high",
         actionLabel: votedDone ? "看方案" : "去投票",

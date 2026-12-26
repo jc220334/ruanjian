@@ -638,7 +638,7 @@ export function TripCollaborateView({
         )}
         <div className="actions">
           <Link className="button" href={`${root}/negotiation`}>
-            私密协商与公平决策
+            私密需求与分组协商
           </Link>
           <Link className="button" href={`${root}/map`}>
             去地图选景点

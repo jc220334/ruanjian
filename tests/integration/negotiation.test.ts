@@ -11,10 +11,8 @@ import {
 } from "@/lib/db-services/negotiation-service";
 import { MEMBER_SESSION_COOKIE } from "@/lib/auth/session";
 import {
-  fairnessScores,
   profileSchema,
   proposeGroups,
-  rankPlans,
   suggestNeeds,
 } from "@/lib/negotiation";
 const trips: string[] = [];
@@ -29,7 +27,7 @@ afterEach(async () => {
   await prisma.trip.deleteMany({ where: { id: { in: trips.splice(0) } } });
 });
 describe("private negotiation", () => {
-  it("keeps raw needs private and requires consent for group and score disclosure", async () => {
+  it("keeps raw needs private and requires consent for group disclosure", async () => {
     vi.stubEnv("TRIP_DATA_MODE", "db");
     const t = await createTripInDatabase({
       title: "协商测试",
@@ -63,7 +61,6 @@ describe("private negotiation", () => {
     const other = await getNegotiation(req(t.sessionToken), t.tripId);
     expect(JSON.stringify(other)).not.toContain("工资还没发");
     expect(other.groups).toEqual([]);
-    expect(other.aggregateReady).toBe(false);
     expect((await getNegotiation(req(b.token), t.tripId)).own.budgetCents).toBe(
       20000,
     );
@@ -85,7 +82,6 @@ describe("private negotiation", () => {
           activities: ["museum"],
           shareGroups: true,
           allowSolo: true,
-          shareAggregate: true,
         }),
       );
     expect(
@@ -100,26 +96,36 @@ describe("private negotiation", () => {
     const remaining = await getNegotiation(req(t.sessionToken), t.tripId);
     expect(remaining.groups[0].memberIds).toHaveLength(2);
     expect(remaining.groups[0].memberIds).not.toContain(c.member.memberId);
-    expect(remaining.aggregateReady).toBe(false);
   });
-  it("ranks the supplied example differently by objective and preserves solo consent", () => {
-    const values = [
-      [100, 85, 90],
-      [100, 85, 90],
-      [100, 85, 85],
-      [100, 85, 90],
-      [30, 85, 80],
-    ];
-    const scores = fairnessScores(
-      values.map((v) => ({
-        weight: 1,
-        ratings: { a: v[0], b: v[1], c: v[2] },
-      })),
-      ["a", "b", "c"],
-    );
-    expect(scores.map((s) => s.average)).toEqual([86, 85, 87]);
-    expect(rankPlans(scores, "overall")[0].id).toBe("c");
-    expect(rankPlans(scores, "fair")[0].id).toBe("b");
+  it("proposes built-in and custom activity groups and preserves solo consent", () => {
+    const proposal = proposeGroups([
+      {
+        memberId: "x",
+        profile: profileSchema.parse({ activities: ["photo"] }),
+      },
+      {
+        memberId: "y",
+        profile: profileSchema.parse({ activities: ["美食探店", "photo"] }),
+      },
+      {
+        memberId: "z",
+        profile: profileSchema.parse({
+          activities: ["美食探店"],
+          allowSolo: true,
+        }),
+      },
+    ]);
+    expect(
+      proposal.groups.find((group) => group.id === "photo")?.memberIds,
+    ).toEqual(["x", "y"]);
+    expect(
+      proposal.groups.find((group) => group.id === "美食探店"),
+    ).toMatchObject({
+      title: "美食探店",
+      minutes: 90,
+      memberIds: ["z"],
+    });
+    expect(proposal.requiresConfirmation).toBe(false);
     expect(suggestNeeds("酒店有点贵。都行")).toHaveLength(2);
     expect(
       proposeGroups([

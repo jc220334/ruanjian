@@ -1,8 +1,6 @@
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
-import { MockServiceError } from "@/lib/mock-services/errors";
 import {
-  fairnessScores,
   prioritizeQuestions,
   profileSchema,
   proposeGroups,
@@ -17,17 +15,6 @@ export async function savePrivateProfile(
   profile: PrivateProfile,
 ) {
   const { member } = await getActiveMemberContext(request, tripId);
-  const plans = await prisma.plan.findMany({
-    where: { tripId },
-    select: { id: true },
-  });
-  const ids = new Set(plans.map((p) => p.id));
-  if (Object.keys(profile.ratings).some((id) => !ids.has(id)))
-    throw new MockServiceError(
-      400,
-      "INVALID_REQUEST",
-      "评分包含其他旅行或不存在的方案",
-    );
   await prisma.$transaction([
     prisma.privateTripProfile.upsert({
       where: { tripId_memberId: { tripId, memberId: member.id } },
@@ -52,15 +39,11 @@ export async function savePrivateProfile(
 
 export async function getNegotiation(request: Request, tripId: string) {
   const { member, trip } = await getActiveMemberContext(request, tripId);
-  const [rows, members, plans, version] = await Promise.all([
+  const [rows, members, version] = await Promise.all([
     prisma.privateTripProfile.findMany({ where: { tripId } }),
     prisma.member.findMany({
       where: { tripId },
       select: { id: true, name: true },
-    }),
-    prisma.plan.findMany({
-      where: { tripId },
-      select: { id: true, title: true, payloadJson: true },
     }),
     trip.currentVersion
       ? prisma.planVersion.findUnique({
@@ -78,21 +61,6 @@ export async function getNegotiation(request: Request, tripId: string) {
       profileSchema.parse({})),
     budgetCents: member.maxBudget,
   };
-  const ids = plans.map((p) => p.id);
-  const canAggregate =
-    members.length >= 3 &&
-    profiles.length === members.length &&
-    profiles.every(
-      (p) =>
-        p.profile.shareAggregate &&
-        ids.every((id) => p.profile.ratings[id] !== undefined),
-    );
-  const scores = canAggregate
-    ? fairnessScores(
-        profiles.map((p) => p.profile),
-        ids,
-      )
-    : [];
   const groupProfiles = profiles.filter((p) => p.profile.shareGroups);
   const proposal = proposeGroups(groupProfiles);
   const snapshot = version
@@ -145,35 +113,11 @@ export async function getNegotiation(request: Request, tripId: string) {
         !p.profile.availableUntil ||
         Date.parse(p.profile.availableUntil) >= groupEnd,
     );
-  const ownPlans = plans.map((p) => {
-    const summary = JSON.parse(p.payloadJson) as {
-      memberCosts?: { memberId: string; estimatedCostCents: number }[];
-    };
-    const estimate =
-      summary.memberCosts?.find((c) => c.memberId === member.id)
-        ?.estimatedCostCents ?? null;
-    return {
-      id: p.id,
-      title: p.title,
-      ownEstimate: estimate,
-      budgetFit:
-        estimate === null || own.budgetCents === null
-          ? null
-          : estimate <= own.budgetCents,
-    };
-  });
   return {
     own,
     suggestions: suggestNeeds(own.text),
-    plans: ownPlans,
-    scores,
-    aggregateReady: canAggregate,
     memberCount: members.length,
-    questions: prioritizeQuestions(
-      ids,
-      own,
-      ownPlans.flatMap((p) => (p.ownEstimate === null ? [] : [p.ownEstimate])),
-    ),
+    questions: prioritizeQuestions(own),
     affected,
     departureScope,
     viewerId: member.id,

@@ -403,6 +403,34 @@
   flex: 1;
   min-height: 52px;
 }
+.activities button.customChip {
+  flex: 0 1 auto;
+  min-height: 40px;
+}
+.customActivity {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.customActivity input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-subtle-soft);
+  color: var(--ink-primary);
+}
+.customActivity input:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  background: var(--bg-surface);
+}
+.customActivity button {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
 .result {
   padding: 10px 0 0;
   border-top: 1px solid var(--line);
@@ -707,5 +735,14 @@
   }
   .activities button {
     flex-basis: 110px;
+  }
+  .customActivity {
+    flex-wrap: wrap;
+  }
+  .customActivity input {
+    flex-basis: 100%;
+  }
+  .customActivity button {
+    width: 100%;
   }
 }
