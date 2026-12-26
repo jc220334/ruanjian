@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { haversineKm } from "@/lib/geo-utils";
 import { ROUTE_MODE_SHORT_LABELS } from "@/lib/maps/baidu-journal-style";
 import {
+  buildConnectedRouteLeg,
+  computeOptimalLabelPlacement,
   formatLegBadgeText,
   polylineTotalKm,
   samplePointAlongPolyline,
+  sampleSubPolyline,
   smoothRoadPolyline,
 } from "@/lib/maps/route-geometry";
 
@@ -101,5 +104,89 @@ describe("route-geometry helpers", () => {
         shortLabels: ROUTE_MODE_SHORT_LABELS,
       }),
     ).toBe("骑行");
+  });
+
+  it("connects route legs seamlessly within snap threshold and creates last-mile connectors beyond it", () => {
+    // 1. 空折线兜底直连
+    const emptyRes = buildConnectedRouteLeg(
+      [120.12, 30.24],
+      [120.13, 30.25],
+      [],
+    );
+    expect(emptyRes.mainPath).toEqual([
+      [120.12, 30.24],
+      [120.13, 30.25],
+    ]);
+    expect(emptyRes.startConnector).toBeNull();
+    expect(emptyRes.endConnector).toBeNull();
+
+    // 2. 40m 内直接吸附到主路径，无接驳虚线
+    const nearStart: [number, number] = [120.12, 30.24];
+    const roadStart: [number, number] = [120.12015, 30.24]; // ~14m
+    const roadEnd: [number, number] = [120.13, 30.24];
+    const nearEnd: [number, number] = [120.1301, 30.24]; // ~10m
+    const snapped = buildConnectedRouteLeg(nearStart, nearEnd, [
+      roadStart,
+      roadStart, // 重复点应去重
+      roadEnd,
+    ]);
+    expect(snapped.mainPath[0]).toEqual(nearStart);
+    expect(snapped.mainPath[snapped.mainPath.length - 1]).toEqual(nearEnd);
+    expect(snapped.mainPath.length).toBe(4);
+    expect(snapped.startConnector).toBeNull();
+    expect(snapped.endConnector).toBeNull();
+
+    // 3. 40m ~ 3km 之间生成末段接驳虚线，避免粗实线穿楼
+    const farStart: [number, number] = [120.118, 30.242]; // ~300m
+    const farEnd: [number, number] = [120.132, 30.238]; // ~300m
+    const connected = buildConnectedRouteLeg(farStart, farEnd, [
+      roadStart,
+      roadEnd,
+    ]);
+    expect(connected.startConnector).toEqual([farStart, roadStart]);
+    expect(connected.endConnector).toEqual([roadEnd, farEnd]);
+    expect(connected.mainPath).toEqual([roadStart, roadEnd]);
+  });
+
+  it("picks optimal label placement away from attached route vectors", () => {
+    const station: [number, number] = [120.12, 30.24];
+
+    // 路线向东南方离开（如双峰馆区），气泡应避让到上方
+    const sePlacement = computeOptimalLabelPlacement(station, [
+      [120.13, 30.23],
+    ]);
+    expect(sePlacement).toBe("top");
+
+    // 路线向正北离开，气泡应避让到下方
+    const northPlacement = computeOptimalLabelPlacement(station, [
+      [120.12, 30.25],
+    ]);
+    expect(northPlacement).toBe("bottom");
+
+    // 路线向正东离开，气泡应避让到左侧
+    const eastPlacement = computeOptimalLabelPlacement(station, [
+      [120.13, 30.24],
+    ]);
+    expect(eastPlacement).toBe("left");
+
+    // 无邻接点时默认下方
+    expect(computeOptimalLabelPlacement(station, [])).toBe("bottom");
+  });
+
+  it("samples continuous sub-polylines accurately along multi-segment paths", () => {
+    const path: [number, number][] = [
+      [104.06, 30.67],
+      [104.07, 30.67],
+      [104.08, 30.67],
+    ];
+    const total = polylineTotalKm(path);
+    const sub = sampleSubPolyline(path, 0.2, 0.6);
+    expect(sub.length).toBeGreaterThanOrEqual(3); // start + corner vertex + end
+    expect(sub[0][0]).toBeCloseTo(104.064, 4);
+    expect(sub[sub.length - 1][0]).toBeCloseTo(104.072, 4);
+    expect(polylineTotalKm(sub)).toBeCloseTo(total * 0.4, 3);
+
+    expect(sampleSubPolyline(path, 0.7, 0.3)).toEqual([]);
+    expect(sampleSubPolyline([[104.06, 30.67]], 0, 1)).toEqual([]);
   });
 });

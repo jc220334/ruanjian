@@ -15,7 +15,7 @@ import {
 } from "@/components/journal/TravelWidgets";
 import { IconArrowRight, IconCompass, IconEdit } from "@/components/ui-icons";
 import { money } from "@/lib/web-client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export type DestinationRecommendation = {
   city: string;
@@ -86,8 +86,19 @@ export function TripCreateComposer({
   onRecommendDestination: (form: HTMLFormElement | null) => void;
   onSelectRecommendedCity: (city: string) => void;
 }) {
-  const defaultRange = getDefaultWeekendRange();
-  const [dateRange, setDateRange] = useState(defaultRange);
+  const [dateRange, setDateRange] = useState<{ start: string; end: string }>({
+    start: "",
+    end: "",
+  });
+
+  useEffect(() => {
+    const rafId = window.requestAnimationFrame(() => {
+      setDateRange((prev) =>
+        prev.start && prev.end ? prev : getDefaultWeekendRange(),
+      );
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
   const [titleDraft, setTitleDraft] = useState(
     destinationParam
       ? `一起周末去${destinationParam}`

@@ -1,17 +1,17 @@
 {
   "projectId": "2211065686442249106",
-  "title": "周末共创旅行助手 — Coastal Daylight",
+  "title": "周末共创旅行助手 — Sunlit Linen & Mineral Mist",
   "deviceType": "DESKTOP",
-  "lastSyncTime": "2026-12-11T12:08:00Z",
+  "lastSyncTime": "2026-12-26T11:08:00Z",
   "designSystem": {
     "assetId": "assets/4753164183526745504",
-    "displayName": "Coastal Daylight — 周末共创",
+    "displayName": "Sunlit Linen & Mineral Mist — 漫游志",
     "colorMode": "LIGHT",
-    "primaryColor": "#0F766E",
-    "secondaryColor": "#E07A5F",
-    "tertiaryColor": "#2A9D8F",
-    "neutralColor": "#F6FAF9",
-    "headlineFont": "OUTFIT",
+    "primaryColor": "#2F5A67",
+    "secondaryColor": "#C86D51",
+    "tertiaryColor": "#5C837C",
+    "neutralColor": "#F8F6F2",
+    "headlineFont": "NOTO_SERIF",
     "bodyFont": "PLUS_JAKARTA_SANS",
     "roundness": "ROUND_TWELVE"
   },
@@ -31,6 +31,14 @@
       "screenshotPath": ".stitch/designs/collaborate.png",
       "width": 2560,
       "height": 3156
+    },
+    "collaborate-v2": {
+      "id": "f6f6773d5aff4c47a190af8a12da2875",
+      "title": "周末共创 — 整理共识工作台 (v2 亚麻矿釉)",
+      "htmlPath": ".stitch/designs/collaborate-v2.html",
+      "screenshotPath": ".stitch/designs/collaborate-v2.png",
+      "width": 2560,
+      "height": 3824
     },
     "plans": {
       "id": "b6774a3b653446a796617e222f42ed6a",

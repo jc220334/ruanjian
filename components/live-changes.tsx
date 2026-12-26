@@ -294,7 +294,7 @@ export function LiveChanges({
             o.incrementalCostItems.some((item) => item.amountCents > 0),
           ) && (
             <p className="hint" style={{ padding: 0, margin: "0.25rem 0 0.75rem" }}>
-              🛡️ 涉及额外费用：<strong>沉默 ≠ 同意</strong>，须受影响成员本人亲自确认（发布前可随时反悔改选）。
+              涉及额外费用，需受影响同伴本人确认后才会发布，发布前可随时调整。
             </p>
           )}
           <div className="plans-grid">

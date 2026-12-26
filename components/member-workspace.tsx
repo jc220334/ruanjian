@@ -35,6 +35,7 @@ import {
   IconUsers,
   IconZap,
 } from "@/components/ui-icons";
+import { notifyGuideRefresh } from "@/lib/assistant/spotlight";
 import { createClientId } from "@/lib/client-id";
 import {
   copyText,
@@ -517,6 +518,7 @@ export function MemberWorkspace({
     setNotice("");
     try {
       await task();
+      notifyGuideRefresh();
     } catch (e) {
       setError(e as RequestError);
       if ((e as RequestError).status === 401) {
@@ -880,7 +882,7 @@ export function MemberWorkspace({
       setNotice(
         onBehalfOfMemberId
           ? `已代「${name(onBehalfOfMemberId)}」表态：${VOTE_STANCE_LABELS[stance]}。`
-          : `已记录你的表态：${VOTE_STANCE_LABELS[stance]}（可随时撤销反悔）。`,
+          : `已记录你的表态：${VOTE_STANCE_LABELS[stance]}（可随时调整）。`,
       );
     });
   }

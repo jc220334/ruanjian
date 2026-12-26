@@ -543,7 +543,7 @@ function applyRevokeDecisionResponse(params: {
     throw new MockServiceError(
       403,
       "FORBIDDEN",
-      "只能撤销本人或自己代签的表态",
+      "只能撤回本人或自己代为确认的表态",
     );
   }
   decision.responses = decision.responses.filter(

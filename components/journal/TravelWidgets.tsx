@@ -989,7 +989,7 @@ export const PRESET_CONSTRAINTS = [
 ];
 
 const AVATAR_TONES = [
-  { label: "张", bg: "#d9ecf1", fg: "#146c84" },
+  { label: "张", bg: "#e8eff1", fg: "#2f5a67" },
   { label: "林", bg: "#f9e3dc", fg: "#b84a39" },
   { label: "王", bg: "#e2efe8", fg: "#2a6f5b" },
   { label: "陈", bg: "#f4eadc", fg: "#9a5b2c" },

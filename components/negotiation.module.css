@@ -395,8 +395,8 @@
   border-radius: 50%;
   height: 18px;
   width: 18px;
-  color: white;
-  background: var(--accent-destination);
+  color: var(--accent-on);
+  background: var(--accent-surface-grad);
   font-size: 11px;
 }
 .activities button {

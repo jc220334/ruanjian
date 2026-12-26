@@ -22,22 +22,29 @@ function pad2(n: number): string {
 }
 
 export function formatIsoDateLocal(d: Date): string {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 }
 
 function getNextSaturday(offsetWeeks = 0): Date {
-  const now = new Date();
-  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const day = base.getDay();
+  // 显式按北京时间（UTC+8）计算，避免服务端与客户端时区差异
+  const beijingNow = new Date(Date.now() + 8 * 3_600_000);
+  const base = new Date(
+    Date.UTC(
+      beijingNow.getUTCFullYear(),
+      beijingNow.getUTCMonth(),
+      beijingNow.getUTCDate(),
+    ),
+  );
+  const day = base.getUTCDay();
   const daysUntilSat = ((6 - day + 7) % 7) || 7;
-  base.setDate(base.getDate() + daysUntilSat + offsetWeeks * 7);
+  base.setUTCDate(base.getUTCDate() + daysUntilSat + offsetWeeks * 7);
   return base;
 }
 
 export function getDefaultWeekendRange(): { start: string; end: string } {
   const sat = getNextSaturday(0);
   const sun = new Date(sat);
-  sun.setDate(sat.getDate() + 1);
+  sun.setUTCDate(sat.getUTCDate() + 1);
   return {
     start: `${formatIsoDateLocal(sat)}T09:00`,
     end: `${formatIsoDateLocal(sun)}T20:00`,
@@ -47,18 +54,20 @@ export function getDefaultWeekendRange(): { start: string; end: string } {
 function formatReadableDateTime(value: string): string {
   const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/);
   if (!match) return "请选择日期";
-  const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const d = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])),
+  );
   const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-  return `${Number(match[2])}月${Number(match[3])}日 ${weekdays[d.getDay()]} · ${match[4]}`;
+  return `${Number(match[2])}月${Number(match[3])}日 ${weekdays[d.getUTCDay()]} · ${match[4]}`;
 }
 
 function calcDayCount(start: string, end: string): number {
-  const s = start.slice(0, 10);
-  const e = end.slice(0, 10);
-  if (!s || !e) return 2;
-  const diff = Math.round(
-    (new Date(e).getTime() - new Date(s).getTime()) / 86_400_000,
-  );
+  const sm = start.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const em = end.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!sm || !em) return 2;
+  const startUtc = Date.UTC(Number(sm[1]), Number(sm[2]) - 1, Number(sm[3]));
+  const endUtc = Date.UTC(Number(em[1]), Number(em[2]) - 1, Number(em[3]));
+  const diff = Math.round((endUtc - startUtc) / 86_400_000);
   return Math.max(1, diff + 1);
 }
 
@@ -80,17 +89,25 @@ export function DateRangePicker({
   const endDate = endValue.slice(0, 10);
   const endTime = endValue.slice(11, 16) || "20:00";
 
-  const [monthCursor, setMonthCursor] = useState<Date>(() => {
-    const parsed = startDate ? new Date(`${startDate}T00:00:00`) : new Date();
-    return new Date(parsed.getFullYear(), parsed.getMonth(), 1);
-  });
+  const [monthOverride, setMonthOverride] = useState<{
+    year: number;
+    month: number;
+  } | null>(null);
   const [pickingEnd, setPickingEnd] = useState(false);
 
+  const activeMonth = useMemo(() => {
+    if (monthOverride) return monthOverride;
+    const m = startDate.match(/^(\d{4})-(\d{2})-\d{2}$/);
+    if (m) {
+      return { year: Number(m[1]), month: Number(m[2]) - 1 };
+    }
+    return { year: 2026, month: 0 };
+  }, [monthOverride, startDate]);
+
   const calendarDays = useMemo(() => {
-    const year = monthCursor.getFullYear();
-    const month = monthCursor.getMonth();
-    const firstDay = new Date(year, month, 1).getDay();
-    const totalDays = new Date(year, month + 1, 0).getDate();
+    const { year, month } = activeMonth;
+    const firstDay = new Date(Date.UTC(year, month, 1)).getUTCDay();
+    const totalDays = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     const cells: Array<{ iso: string; dayNum: number } | null> = [];
     for (let i = 0; i < firstDay; i++) cells.push(null);
     for (let d = 1; d <= totalDays; d++) {
@@ -100,17 +117,22 @@ export function DateRangePicker({
       });
     }
     return cells;
-  }, [monthCursor]);
+  }, [activeMonth]);
+
+  const shiftMonth = (delta: -1 | 1) => {
+    const next = new Date(Date.UTC(activeMonth.year, activeMonth.month + delta, 1));
+    setMonthOverride({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
+  };
 
   const applyPreset = (offsetWeeks: number, durationDays: number) => {
     const sat = getNextSaturday(offsetWeeks);
     const end = new Date(sat);
-    end.setDate(sat.getDate() + durationDays - 1);
+    end.setUTCDate(sat.getUTCDate() + durationDays - 1);
     onChange({
       start: `${formatIsoDateLocal(sat)}T${startTime}`,
       end: `${formatIsoDateLocal(end)}T${endTime}`,
     });
-    setMonthCursor(new Date(sat.getFullYear(), sat.getMonth(), 1));
+    setMonthOverride({ year: sat.getUTCFullYear(), month: sat.getUTCMonth() });
   };
 
   const handleSelectDay = (iso: string) => {
@@ -201,26 +223,18 @@ export function DateRangePicker({
               type="button"
               className="glass-icon-btn"
               aria-label="上个月"
-              onClick={() =>
-                setMonthCursor(
-                  new Date(monthCursor.getFullYear(), monthCursor.getMonth() - 1, 1),
-                )
-              }
+              onClick={() => shiftMonth(-1)}
             >
               <IconChevronLeft size={15} />
             </button>
             <strong>
-              {monthCursor.getFullYear()} 年 {monthCursor.getMonth() + 1} 月
+              {activeMonth.year} 年 {activeMonth.month + 1} 月
             </strong>
             <button
               type="button"
               className="glass-icon-btn"
               aria-label="下个月"
-              onClick={() =>
-                setMonthCursor(
-                  new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 1),
-                )
-              }
+              onClick={() => shiftMonth(1)}
             >
               <IconChevronRight size={15} />
             </button>

@@ -24,17 +24,25 @@ import { resolveCityMapContext } from "@/lib/city-map-context";
 import {
   computeFitBounds,
   lngLatToWorld,
+  toBd09Coords,
   toGcj02Coords,
   worldToLngLat,
   type FitBoundsPadding,
 } from "@/lib/geo-utils";
 import {
   BAIDU_MODE_LABELS,
+  ROUTE_MODE_CASING_COLORS,
   ROUTE_MODE_COLORS,
   ROUTE_MODE_HIGHLIGHT_COLORS,
 } from "@/lib/maps/baidu-journal-style";
 import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
-import { smoothRoadPolyline } from "@/lib/maps/route-geometry";
+import {
+  buildConnectedRouteLeg,
+  computeOptimalLabelPlacement,
+  samplePointAlongPolyline,
+  smoothRoadPolyline,
+  type LabelPlacement,
+} from "@/lib/maps/route-geometry";
 import {
   tripCanvasActions,
   useTripCanvasStore,
@@ -262,6 +270,7 @@ function EditorialMapInner({
     Record<string, ResolvedDayRouteLeg[]>
   >({});
   const [routesLoading, setRoutesLoading] = useState(false);
+  const [routeAnimationEnabled, setRouteAnimationEnabled] = useState(true);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 720, height: 560 });
@@ -800,6 +809,45 @@ function EditorialMapInner({
     return modes;
   }, [activeDayLegs]);
 
+  const svgStationPlacements = useMemo(() => {
+    const map = new Map<string, LabelPlacement>();
+    if (!activeDay || activeDay.items.length === 0) return map;
+    const legById = new Map(activeDayLegs.map((leg) => [leg.id, leg]));
+    const items = activeDay.items;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const stationBd = toBd09Coords(item.coordinates, item.coordSystem);
+      const adjacent: [number, number][] = [];
+
+      if (i > 0) {
+        const prev = items[i - 1];
+        const leg = legById.get(`${prev.id}__${item.id}`) ?? activeDayLegs[i - 1];
+        if (leg && leg.polyline.length >= 2) {
+          const sample = samplePointAlongPolyline(leg.polyline, 0.85);
+          if (sample) adjacent.push(sample.point);
+        } else {
+          adjacent.push(toBd09Coords(prev.coordinates, prev.coordSystem));
+        }
+      }
+
+      if (i < items.length - 1) {
+        const next = items[i + 1];
+        const leg = legById.get(`${item.id}__${next.id}`) ?? activeDayLegs[i];
+        if (leg && leg.polyline.length >= 2) {
+          const sample = samplePointAlongPolyline(leg.polyline, 0.15);
+          if (sample) adjacent.push(sample.point);
+        } else {
+          adjacent.push(toBd09Coords(next.coordinates, next.coordSystem));
+        }
+      }
+
+      map.set(item.id, computeOptimalLabelPlacement(stationBd, adjacent));
+    }
+
+    return map;
+  }, [activeDay, activeDayLegs]);
+
   const renderMarkers = () => (
     <>
       {/* 周边推荐 POI 虚线加号标记 */}
@@ -879,8 +927,27 @@ function EditorialMapInner({
             const emphasized = isHovered || isSelected;
             const showBubble =
               emphasized || idx === 0 || idx === day.items.length - 1;
-            const placeBubbleAbove = pt.y > size.height - 98;
-            const placeBubbleLeft = pt.x > size.width - 175;
+            const smartPlacement = svgStationPlacements.get(item.id) ?? "bottom";
+            let bubblePlacement: LabelPlacement = smartPlacement;
+            if (bubblePlacement === "bottom" && pt.y > size.height - 98) {
+              bubblePlacement = "top";
+            } else if (bubblePlacement === "top" && pt.y < 84) {
+              bubblePlacement = "bottom";
+            } else if (bubblePlacement === "right" && pt.x > size.width - 175) {
+              bubblePlacement = "left";
+            } else if (bubblePlacement === "left" && pt.x < 175) {
+              bubblePlacement = "right";
+            }
+            const bubblePlacementClass =
+              bubblePlacement === "top"
+                ? "is-above"
+                : bubblePlacement === "left"
+                  ? "is-left"
+                  : bubblePlacement === "right"
+                    ? "is-right"
+                    : "";
+            const isStart = idx === 0;
+            const isEnd = day.items.length > 1 && idx === day.items.length - 1;
             const hasCover = Boolean(item.coverUrl && item.coverUrl.trim());
             const subtitle = emphasized
               ? item.durationMin > 0
@@ -895,7 +962,7 @@ function EditorialMapInner({
                 key={item.id}
                 type="button"
                 data-map-interactive="true"
-                className={`map-poi-marker ${emphasized ? "is-emphasized" : ""} ${item.isBranch ? "is-branch" : ""} ${hasCover ? "has-cover" : "no-cover"}`}
+                className={`map-poi-marker ${emphasized ? "is-emphasized" : ""} ${item.isBranch ? "is-branch" : ""} ${isStart ? "is-start" : ""} ${isEnd ? "is-end" : ""} ${hasCover ? "has-cover" : "no-cover"}`}
                 style={{
                   transform: `translate3d(${pt.x}px, ${pt.y}px, 0)`,
                   zIndex: emphasized ? 25 : 14 + idx,
@@ -922,9 +989,7 @@ function EditorialMapInner({
                   )}
                 </span>
                 {showBubble && (
-                  <span
-                    className={`map-poi-bubble ${placeBubbleAbove ? "is-above" : ""} ${placeBubbleLeft ? "is-left" : ""}`}
-                  >
+                  <span className={`map-poi-bubble ${bubblePlacementClass}`}>
                     <strong>{item.name}</strong>
                     {subtitle && <small>{subtitle}</small>}
                   </span>
@@ -976,6 +1041,7 @@ function EditorialMapInner({
             activeDayLegs={activeDayLegs}
             theme={theme}
             mapType={mapLayer === "satellite" ? "satellite" : "normal"}
+            animateRoutes={routeAnimationEnabled}
             readOnly={readOnly}
             hoveredItemId={hoveredItemId}
             selectedItemId={selectedItemId}
@@ -1148,7 +1214,33 @@ function EditorialMapInner({
               ) ? (
                 <g key={`route-baidu-svg-${activeDay.dayIndex}`}>
                   {activeDayLegs.map((leg, legIdx) => {
-                    const smoothedPts = smoothRoadPolyline(leg.polyline, 0.035);
+                    const fromItem = activeDay.items[legIdx];
+                    const toItem = activeDay.items[legIdx + 1];
+                    const fromPt = fromItem
+                      ? projectPoint(fromItem.coordinates, fromItem.coordSystem)
+                      : null;
+                    const toPt = toItem
+                      ? projectPoint(toItem.coordinates, toItem.coordSystem)
+                      : null;
+                    const connected =
+                      fromItem && toItem
+                        ? buildConnectedRouteLeg(
+                            toBd09Coords(
+                              fromItem.coordinates,
+                              fromItem.coordSystem,
+                            ),
+                            toBd09Coords(toItem.coordinates, toItem.coordSystem),
+                            leg.polyline,
+                          )
+                        : {
+                            mainPath: leg.polyline,
+                            startConnector: null,
+                            endConnector: null,
+                          };
+                    const smoothedPts = smoothRoadPolyline(
+                      connected.mainPath,
+                      0.008,
+                    );
                     const screenPts = smoothedPts.map((pt) =>
                       projectPoint(pt, "bd09"),
                     );
@@ -1156,17 +1248,27 @@ function EditorialMapInner({
                     const color =
                       ROUTE_MODE_COLORS[leg.transitMode] ??
                       "var(--accent-destination)";
+                    const casingColor =
+                      ROUTE_MODE_CASING_COLORS[leg.transitMode] ?? "#007A52";
                     const highlightColor =
-                      ROUTE_MODE_HIGHLIGHT_COLORS[leg.transitMode] ?? "#5eead4";
+                      ROUTE_MODE_HIGHLIGHT_COLORS[leg.transitMode] ?? "#86EFAC";
                     const isWalk = leg.transitMode === "walk";
+                    const startConnPt =
+                      connected.startConnector && fromPt
+                        ? projectPoint(connected.startConnector[1], "bd09")
+                        : null;
+                    const endConnPt =
+                      connected.endConnector && toPt
+                        ? projectPoint(connected.endConnector[0], "bd09")
+                        : null;
                     return (
                       <g key={`${leg.id}-${legIdx}`}>
                         <path
                           d={d}
                           fill="none"
                           stroke="#0f172a"
-                          strokeOpacity={0.12}
-                          strokeWidth={11}
+                          strokeOpacity={0.14}
+                          strokeWidth={13}
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
@@ -1175,15 +1277,25 @@ function EditorialMapInner({
                           fill="none"
                           stroke="#ffffff"
                           strokeOpacity={0.94}
-                          strokeWidth={8}
+                          strokeWidth={10.5}
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         />
+                        {!isWalk && (
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke={casingColor}
+                            strokeWidth={8.2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
                         <path
                           d={d}
                           fill="none"
                           stroke={color}
-                          strokeWidth={4.4}
+                          strokeWidth={isWalk ? 4.8 : 5.6}
                           strokeDasharray={isWalk ? "4 6" : undefined}
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -1194,10 +1306,67 @@ function EditorialMapInner({
                             fill="none"
                             stroke={highlightColor}
                             strokeOpacity={0.5}
-                            strokeWidth={1.4}
+                            strokeWidth={1.6}
                             strokeLinecap="round"
                             strokeLinejoin="round"
                           />
+                        )}
+                        {routeAnimationEnabled && (
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke="#ffffff"
+                            strokeOpacity={0.78}
+                            strokeWidth={2.2}
+                            strokeDasharray="10 26"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="editorial-route-flow"
+                          />
+                        )}
+                        {fromPt && startConnPt && (
+                          <g>
+                            <line
+                              x1={fromPt.x}
+                              y1={fromPt.y}
+                              x2={startConnPt.x}
+                              y2={startConnPt.y}
+                              stroke={color}
+                              strokeWidth={2.6}
+                              strokeDasharray="4 4"
+                              strokeLinecap="round"
+                            />
+                            <circle
+                              cx={startConnPt.x}
+                              cy={startConnPt.y}
+                              r={4}
+                              fill={color}
+                              stroke="#ffffff"
+                              strokeWidth={1.5}
+                            />
+                          </g>
+                        )}
+                        {toPt && endConnPt && (
+                          <g>
+                            <line
+                              x1={endConnPt.x}
+                              y1={endConnPt.y}
+                              x2={toPt.x}
+                              y2={toPt.y}
+                              stroke={color}
+                              strokeWidth={2.6}
+                              strokeDasharray="4 4"
+                              strokeLinecap="round"
+                            />
+                            <circle
+                              cx={endConnPt.x}
+                              cy={endConnPt.y}
+                              r={4}
+                              fill={color}
+                              stroke="#ffffff"
+                              strokeWidth={1.5}
+                            />
+                          </g>
                         )}
                       </g>
                     );
@@ -1229,7 +1398,9 @@ function EditorialMapInner({
                           strokeWidth={2.75}
                           strokeDasharray="7 6"
                           strokeLinecap="round"
-                          className="editorial-route-flow"
+                          className={
+                            routeAnimationEnabled ? "editorial-route-flow" : undefined
+                          }
                         />
                       </>
                     );
@@ -1244,25 +1415,42 @@ function EditorialMapInner({
       )}
 
       {/* 左上角图例 */}
-      <div className="map-top-legend glass-panel" aria-hidden="true">
-        <span className="legend-dot active" />
+      <div className="map-top-legend glass-panel">
+        <span className="legend-dot active" aria-hidden="true" />
         <span>Day {activeDayIndex} 路线</span>
         {activeLegModes.map((mode) => (
           <span key={mode} className="legend-mode-chip">
             <span
               className="legend-mode-dot"
               style={{ background: ROUTE_MODE_COLORS[mode] }}
+              aria-hidden="true"
             />
             <span>{BAIDU_MODE_LABELS[mode]}</span>
           </span>
         ))}
+        {activeDay && activeDay.items.length >= 2 && (
+          <button
+            type="button"
+            data-map-interactive="true"
+            className={`map-flow-toggle-btn ${routeAnimationEnabled ? "is-active" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRouteAnimationEnabled((prev) => !prev);
+            }}
+            title={routeAnimationEnabled ? "暂停路线动态流光" : "开启动态路线流光"}
+            aria-pressed={routeAnimationEnabled}
+          >
+            <span className="map-flow-dot" aria-hidden="true" />
+            <span>{routeAnimationEnabled ? "动态流光" : "已暂停"}</span>
+          </button>
+        )}
         {routesLoading && (
           <span className="legend-loading-pill">规划实景路线中…</span>
         )}
         {!readOnly && nearbyPois.length > 0 && (
           <>
-            <span className="legend-sep" />
-            <span className="legend-dot nearby" />
+            <span className="legend-sep" aria-hidden="true" />
+            <span className="legend-dot nearby" aria-hidden="true" />
             <span>顺路推荐</span>
           </>
         )}

@@ -133,6 +133,189 @@ export function samplePointAlongPolyline(
   return { point, angleDeg };
 }
 
+export type LabelPlacement = "top" | "bottom" | "left" | "right";
+
+export interface ConnectedRouteLeg {
+  mainPath: [number, number][];
+  startConnector: [[number, number], [number, number]] | null;
+  endConnector: [[number, number], [number, number]] | null;
+}
+
+const DUPLICATE_POINT_THRESHOLD_KM = 0.0005;
+
+function dedupeConsecutivePoints(
+  coords: [number, number][],
+  thresholdKm = DUPLICATE_POINT_THRESHOLD_KM,
+): [number, number][] {
+  const out: [number, number][] = [];
+  for (const pt of coords) {
+    const prev = out[out.length - 1];
+    if (!prev || haversineKm(prev, pt) >= thresholdKm) {
+      out.push(pt);
+    }
+  }
+  return out;
+}
+
+/**
+ * 将路网折线与真实站点圆心无缝衔接：
+ * - 距路网端点 <= snapThresholdKm（默认 40m）直接吸附入主路径，消除缩放缝隙；
+ * - 位于 (snapThresholdKm, maxConnectorKm]（默认 40m~3km）输出末段虚线接驳，避免粗实线穿楼。
+ */
+export function buildConnectedRouteLeg(
+  fromBd: [number, number],
+  toBd: [number, number],
+  rawPolyline: [number, number][],
+  options?: {
+    snapThresholdKm?: number;
+    maxConnectorKm?: number;
+  },
+): ConnectedRouteLeg {
+  const snapThresholdKm = options?.snapThresholdKm ?? 0.04;
+  const maxConnectorKm = options?.maxConnectorKm ?? 3.0;
+
+  const cleaned = dedupeConsecutivePoints(rawPolyline);
+  if (cleaned.length < 2) {
+    return {
+      mainPath: [fromBd, toBd],
+      startConnector: null,
+      endConnector: null,
+    };
+  }
+
+  const mainPath: [number, number][] = [...cleaned];
+  let startConnector: [[number, number], [number, number]] | null = null;
+  let endConnector: [[number, number], [number, number]] | null = null;
+
+  const startGapKm = haversineKm(fromBd, mainPath[0]);
+  if (startGapKm <= snapThresholdKm) {
+    if (startGapKm > DUPLICATE_POINT_THRESHOLD_KM) {
+      mainPath.unshift(fromBd);
+    } else {
+      mainPath[0] = fromBd;
+    }
+  } else if (startGapKm <= maxConnectorKm) {
+    startConnector = [fromBd, mainPath[0]];
+  }
+
+  const endIdx = mainPath.length - 1;
+  const endGapKm = haversineKm(mainPath[endIdx], toBd);
+  if (endGapKm <= snapThresholdKm) {
+    if (endGapKm > DUPLICATE_POINT_THRESHOLD_KM) {
+      mainPath.push(toBd);
+    } else {
+      mainPath[endIdx] = toBd;
+    }
+  } else if (endGapKm <= maxConnectorKm) {
+    endConnector = [mainPath[endIdx], toBd];
+  }
+
+  return { mainPath, startConnector, endConnector };
+}
+
+/**
+ * 基于屏幕空间方位向量，计算站点气泡最不遮挡关联路线（入边/出边）的停靠方向。
+ */
+export function computeOptimalLabelPlacement(
+  stationCoord: [number, number],
+  adjacentCoords: [number, number][],
+): LabelPlacement {
+  const latScale = Math.cos((stationCoord[1] * Math.PI) / 180);
+  const dirs: Array<[number, number]> = [];
+
+  for (const adj of adjacentCoords) {
+    const dx = (adj[0] - stationCoord[0]) * latScale;
+    const dy = -(adj[1] - stationCoord[1]);
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-7) continue;
+    dirs.push([dx / len, dy / len]);
+  }
+
+  if (dirs.length === 0) {
+    return "bottom";
+  }
+
+  const candidates: Array<{
+    placement: LabelPlacement;
+    vx: number;
+    vy: number;
+    tieBias: number;
+  }> = [
+    { placement: "top", vx: 0, vy: -1, tieBias: 0.02 },
+    { placement: "bottom", vx: 0, vy: 1, tieBias: 0.02 },
+    { placement: "right", vx: 1, vy: 0, tieBias: 0 },
+    { placement: "left", vx: -1, vy: 0, tieBias: 0 },
+  ];
+
+  let bestPlacement: LabelPlacement = "top";
+  let bestScore = -Infinity;
+
+  for (const cand of candidates) {
+    // 最大化与所有关联路线方向之间的最小夹角（即最小化最大余弦相似度）
+    let maxCos = -1;
+    for (const [dx, dy] of dirs) {
+      const cos = cand.vx * dx + cand.vy * dy;
+      if (cos > maxCos) maxCos = cos;
+    }
+    const score = -maxCos + cand.tieBias;
+    if (score > bestScore) {
+      bestScore = score;
+      bestPlacement = cand.placement;
+    }
+  }
+
+  return bestPlacement;
+}
+
+/**
+ * 按折线总长度比例截取 [startFraction, endFraction] 的连续子折线（含精确插值端点），
+ * 供动态流光彗星沿真实道路弯道贴合绘制。
+ */
+export function sampleSubPolyline(
+  coords: [number, number][],
+  startFraction: number,
+  endFraction: number,
+): [number, number][] {
+  if (coords.length < 2) return [];
+
+  const start = Math.max(0, Math.min(1, startFraction));
+  const end = Math.max(0, Math.min(1, endFraction));
+  if (end <= start) return [];
+
+  const cumDist: number[] = [0];
+  let total = 0;
+  for (let i = 0; i < coords.length - 1; i++) {
+    total += haversineKm(coords[i], coords[i + 1]);
+    cumDist.push(total);
+  }
+  if (total <= 1e-6) return [];
+
+  const startDist = total * start;
+  const endDist = total * end;
+
+  const interpolateAt = (target: number): [number, number] => {
+    for (let i = 0; i < coords.length - 1; i++) {
+      const d0 = cumDist[i];
+      const d1 = cumDist[i + 1];
+      if (target <= d1 || i === coords.length - 2) {
+        const segLen = d1 - d0;
+        const t = segLen > 1e-9 ? Math.max(0, Math.min(1, (target - d0) / segLen)) : 0;
+        return lerpPoint(coords[i], coords[i + 1], t);
+      }
+    }
+    return coords[coords.length - 1];
+  };
+
+  const out: [number, number][] = [interpolateAt(startDist)];
+  for (let i = 1; i < coords.length - 1; i++) {
+    if (cumDist[i] > startDist + 1e-9 && cumDist[i] < endDist - 1e-9) {
+      out.push(coords[i]);
+    }
+  }
+  out.push(interpolateAt(endDist));
+  return out;
+}
+
 export function formatLegBadgeText(params: {
   transitMode: TransitMode;
   durationMinutes?: number;

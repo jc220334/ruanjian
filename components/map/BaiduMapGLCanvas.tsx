@@ -10,26 +10,40 @@ import React, {
   useState,
 } from "react";
 import type {
+  BMapGLDisplayOptions,
   BMapGLLabel,
   BMapGLMapInstance,
   BMapGLNamespace,
   BMapGLOverlay,
   BMapGLPoint,
+  BMapGLPolylineOptions,
 } from "@/components/map/bmapgl-types";
-import { haversineKm, toBd09Coords } from "@/lib/geo-utils";
+import { toBd09Coords } from "@/lib/geo-utils";
 import {
+  ROUTE_MODE_CASING_COLORS,
   ROUTE_MODE_COLORS,
   ROUTE_MODE_HIGHLIGHT_COLORS,
+  ROUTE_MODE_PULSE_COLORS,
   ROUTE_MODE_SHORT_LABELS,
 } from "@/lib/maps/baidu-journal-style";
 import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
 import {
+  buildConnectedRouteLeg,
+  computeOptimalLabelPlacement,
   formatLegBadgeText,
   polylineTotalKm,
   samplePointAlongPolyline,
+  sampleSubPolyline,
   smoothRoadPolyline,
+  type LabelPlacement,
 } from "@/lib/maps/route-geometry";
-import type { DaySchedule, ItineraryItem, NearbyPoi } from "@/types/editorial-trip";
+import { getNavigationRouteTexture } from "@/lib/maps/route-textures";
+import type {
+  DaySchedule,
+  ItineraryItem,
+  NearbyPoi,
+  TransitMode,
+} from "@/types/editorial-trip";
 
 export interface BaiduViewportMetrics {
   zoom: number;
@@ -59,6 +73,7 @@ interface BaiduMapGLCanvasProps {
   activeDayLegs: ResolvedDayRouteLeg[];
   theme: "light" | "dark";
   mapType: "normal" | "satellite";
+  animateRoutes?: boolean;
   readOnly?: boolean;
   hoveredItemId?: string | null;
   selectedItemId?: string | null;
@@ -75,11 +90,54 @@ interface BaiduMapGLCanvasProps {
 interface MarkerEntry {
   kind: "item" | "nearby";
   id: string;
+  idx: number;
+  total: number;
+  bdCoord: [number, number];
   label: BMapGLLabel;
   baseZIndex: number;
-  render: (emphasized: boolean) => string;
+  render: (
+    emphasized: boolean,
+    placement: LabelPlacement,
+    showBubble: boolean,
+  ) => string;
   lastEmphasized: boolean;
+  lastPlacement: LabelPlacement;
+  lastShowBubble: boolean;
 }
+
+interface RoutePillEntry {
+  label: BMapGLLabel;
+  midPoint: [number, number];
+  startPoint: [number, number];
+  endPoint: [number, number];
+  polyline: [number, number][];
+  visible: boolean;
+}
+
+interface AnimatedLegData {
+  id: string;
+  fromId: string;
+  toId: string;
+  mode: TransitMode;
+  isFallback: boolean;
+  coords: [number, number][];
+  lengthKm: number;
+}
+
+interface ScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+const FLAT_VECTOR_DISPLAY_OPTIONS: BMapGLDisplayOptions = {
+  building: false,
+  overlay: true,
+  poi: true,
+  poiText: true,
+  poiIcon: false,
+};
 
 const TRANSPARENT_LABEL_STYLE: Record<string, string | number> = {
   border: "0",
@@ -165,6 +223,13 @@ function loadBMapGL(ak: string): Promise<BMapGLNamespace> {
   return bmapLoaderPromise;
 }
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function removeLabelOverlay(
   map: BMapGLMapInstance,
   overlay: BMapGLLabel,
@@ -176,11 +241,6 @@ function removeLabelOverlay(
   }
   try {
     map.removeOverlay(overlay);
-  } catch {
-    // ignore
-  }
-  try {
-    overlay.domElement?.remove();
   } catch {
     // ignore
   }
@@ -200,15 +260,71 @@ function truncateText(text: string, maxLen: number): string {
   return `${text.slice(0, maxLen - 1)}…`;
 }
 
+function rectsOverlap(a: ScreenRect, b: ScreenRect, padding = 4): boolean {
+  return !(
+    a.right + padding < b.left ||
+    a.left - padding > b.right ||
+    a.bottom + padding < b.top ||
+    a.top - padding > b.bottom
+  );
+}
+
+function estimateBubbleRect(
+  cx: number,
+  cy: number,
+  placement: LabelPlacement,
+  textLen: number,
+  emphasized: boolean,
+): ScreenRect {
+  const width = Math.min(208, Math.max(76, textLen * 13 + 24));
+  const height = emphasized ? 42 : 28;
+  const pinRadius = emphasized ? 22 : 18;
+  const gap = 8;
+
+  switch (placement) {
+    case "top":
+      return {
+        left: cx - width / 2,
+        right: cx + width / 2,
+        top: cy - pinRadius - gap - height,
+        bottom: cy - pinRadius - gap,
+      };
+    case "left":
+      return {
+        left: cx - pinRadius - gap - width,
+        right: cx - pinRadius - gap,
+        top: cy - height / 2,
+        bottom: cy + height / 2,
+      };
+    case "right":
+      return {
+        left: cx + pinRadius + gap,
+        right: cx + pinRadius + gap + width,
+        top: cy - height / 2,
+        bottom: cy + height / 2,
+      };
+    case "bottom":
+    default:
+      return {
+        left: cx - width / 2,
+        right: cx + width / 2,
+        top: cy + pinRadius + gap,
+        bottom: cy + pinRadius + gap + height,
+      };
+  }
+}
+
 function buildActiveItemMarkerHtml(
   item: ItineraryItem,
   idx: number,
   total: number,
   emphasized: boolean,
+  placement: LabelPlacement,
+  showBubble: boolean,
 ): string {
   const hasCover = Boolean(item.coverUrl && item.coverUrl.trim());
-  const showBubble =
-    emphasized || idx === 0 || idx === total - 1 || total <= 6;
+  const isStart = idx === 0;
+  const isEnd = total > 1 && idx === total - 1;
   const subtitle = emphasized
     ? item.durationMin > 0
       ? `${item.startTime ?? "全天"} · ${item.durationMin} 分钟`
@@ -222,16 +338,27 @@ function buildActiveItemMarkerHtml(
     "map-poi-marker",
     emphasized ? "is-emphasized" : "",
     item.isBranch ? "is-branch" : "",
+    isStart ? "is-start" : "",
+    isEnd ? "is-end" : "",
     hasCover ? "has-cover" : "no-cover",
   ]
     .filter(Boolean)
     .join(" ");
 
+  const bubblePlacementClass =
+    placement === "top"
+      ? "is-above"
+      : placement === "left"
+        ? "is-left"
+        : placement === "right"
+          ? "is-right"
+          : "";
+
   const safeName = escapeHtml(item.name);
   const safeCover = hasCover ? escapeHtml(item.coverUrl.trim()) : "";
   const safeSubtitle = subtitle ? escapeHtml(subtitle) : "";
 
-  return `<div class="${classes}" role="button" aria-label="${safeName}"><span class="map-poi-pin"><span class="map-poi-index">${idx + 1}</span>${hasCover ? `<img src="${safeCover}" alt="" class="map-poi-thumb" />` : ""}</span>${showBubble ? `<span class="map-poi-bubble"><strong>${safeName}</strong>${safeSubtitle ? `<small>${safeSubtitle}</small>` : ""}</span>` : ""}</div>`;
+  return `<div class="${classes}" role="button" aria-label="${safeName}"><span class="map-poi-pin"><span class="map-poi-index">${idx + 1}</span>${hasCover ? `<img src="${safeCover}" alt="" class="map-poi-thumb" />` : ""}</span>${showBubble ? `<span class="map-poi-bubble ${bubblePlacementClass}"><strong>${safeName}</strong>${safeSubtitle ? `<small>${safeSubtitle}</small>` : ""}</span>` : ""}</div>`;
 }
 
 function buildNearbyMarkerHtml(poi: NearbyPoi, isSelected: boolean): string {
@@ -244,9 +371,8 @@ function buildMutedDotMarkerHtml(dayIndex: number, item: ItineraryItem): string 
   return `<div class="bmap-native-marker map-muted-dot-marker" role="button" title="${safeTitle}" aria-label="${safeTitle}"></div>`;
 }
 
-function buildRouteArrowHtml(color: string, angleDeg: number): string {
-  const deg = angleDeg.toFixed(1);
-  return `<div class="bmap-native-marker bmap-route-decor map-route-arrow" style="background:${color};" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" style="transform:rotate(${deg}deg);display:block;"><path d="M4.2 2.2L8.4 6L4.2 9.8" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+function buildJunctionDotHtml(color: string): string {
+  return `<div class="bmap-native-marker bmap-route-decor map-route-junction-dot" style="background:${color};" aria-hidden="true"></div>`;
 }
 
 function buildRouteLegPillHtml(
@@ -257,6 +383,51 @@ function buildRouteLegPillHtml(
   const safeText = escapeHtml(text);
   const deg = angleDeg.toFixed(1);
   return `<div class="bmap-native-marker bmap-route-decor map-route-leg-pill" aria-hidden="true"><span class="map-route-leg-dot" style="background:${color};"></span><span>${safeText}</span><svg class="map-route-leg-arrow" width="10" height="10" viewBox="0 0 12 12" fill="none" style="transform:rotate(${deg}deg);"><path d="M4.2 2.2L8.4 6L4.2 9.8" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>`;
+}
+
+function computeStationPlacements(
+  activeDay: DaySchedule | undefined,
+  activeDayLegs: ResolvedDayRouteLeg[],
+): Map<string, LabelPlacement> {
+  const map = new Map<string, LabelPlacement>();
+  if (!activeDay || activeDay.items.length === 0) return map;
+
+  const legById = new Map(activeDayLegs.map((leg) => [leg.id, leg]));
+  const items = activeDay.items;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const stationBd = toBd09Coords(item.coordinates, item.coordSystem);
+    const adjacent: [number, number][] = [];
+
+    // 入边末段方向（来自上一站）
+    if (i > 0) {
+      const prev = items[i - 1];
+      const leg = legById.get(`${prev.id}__${item.id}`) ?? activeDayLegs[i - 1];
+      if (leg && leg.polyline.length >= 2) {
+        const sample = samplePointAlongPolyline(leg.polyline, 0.85);
+        if (sample) adjacent.push(sample.point);
+      } else {
+        adjacent.push(toBd09Coords(prev.coordinates, prev.coordSystem));
+      }
+    }
+
+    // 出边首段方向（前往下一站）
+    if (i < items.length - 1) {
+      const next = items[i + 1];
+      const leg = legById.get(`${item.id}__${next.id}`) ?? activeDayLegs[i];
+      if (leg && leg.polyline.length >= 2) {
+        const sample = samplePointAlongPolyline(leg.polyline, 0.15);
+        if (sample) adjacent.push(sample.point);
+      } else {
+        adjacent.push(toBd09Coords(next.coordinates, next.coordSystem));
+      }
+    }
+
+    map.set(item.id, computeOptimalLabelPlacement(stationBd, adjacent));
+  }
+
+  return map;
 }
 
 function collectActiveFitPoints(
@@ -290,6 +461,19 @@ function collectActiveFitPoints(
   return pts;
 }
 
+function strokePolylineOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  pts: Array<{ x: number; y: number }>,
+): void {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  ctx.stroke();
+}
+
 export const BaiduMapGLCanvas = forwardRef<
   BaiduMapGLHandle,
   BaiduMapGLCanvasProps
@@ -304,6 +488,7 @@ export const BaiduMapGLCanvas = forwardRef<
     activeDayLegs,
     theme,
     mapType,
+    animateRoutes = true,
     readOnly = false,
     hoveredItemId = null,
     selectedItemId = null,
@@ -321,10 +506,15 @@ export const BaiduMapGLCanvas = forwardRef<
   const hostRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<BMapGLMapInstance | null>(null);
   const nsRef = useRef<BMapGLNamespace | null>(null);
+  const flowCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const polylineOverlaysRef = useRef<BMapGLOverlay[]>([]);
   const routeDecorOverlaysRef = useRef<BMapGLLabel[]>([]);
+  const routePillEntriesRef = useRef<RoutePillEntry[]>([]);
+  const animatedLegsRef = useRef<AnimatedLegData[]>([]);
+  const activeStationCoordsRef = useRef<Array<[number, number]>>([]);
   const markerOverlaysRef = useRef<BMapGLLabel[]>([]);
   const markerEntriesRef = useRef<Map<string, MarkerEntry>>(new Map());
+  const itemNameByIdRef = useRef<Map<string, string>>(new Map());
   const didInitialViewportRef = useRef(false);
   const [mapReady, setMapReady] = useState(false);
 
@@ -333,6 +523,7 @@ export const BaiduMapGLCanvas = forwardRef<
     nearbyPois,
     activeDayIndex,
     activeDayLegs,
+    animateRoutes,
     readOnly,
     hoveredItemId,
     selectedItemId,
@@ -351,6 +542,7 @@ export const BaiduMapGLCanvas = forwardRef<
       nearbyPois,
       activeDayIndex,
       activeDayLegs,
+      animateRoutes,
       readOnly,
       hoveredItemId,
       selectedItemId,
@@ -364,6 +556,20 @@ export const BaiduMapGLCanvas = forwardRef<
       onError,
     };
   });
+
+  const activeDay = useMemo(
+    () => days.find((d) => d.dayIndex === activeDayIndex),
+    [days, activeDayIndex],
+  );
+
+  const stationPlacements = useMemo(
+    () => computeStationPlacements(activeDay, activeDayLegs),
+    [activeDay, activeDayLegs],
+  );
+  const stationPlacementsRef = useRef(stationPlacements);
+  useEffect(() => {
+    stationPlacementsRef.current = stationPlacements;
+  }, [stationPlacements]);
 
   const markerDataSignature = useMemo(() => {
     const daySig = days
@@ -403,15 +609,177 @@ export const BaiduMapGLCanvas = forwardRef<
     return `${activeDayIndex}#${readOnly ? "1" : "0"}#${daySig}#${nearbySig}`;
   }, [days, nearbyPois, activeDayIndex, readOnly]);
 
+  // 轻量屏幕空间碰撞检测：避免缩小时气泡相互压盖以及胶囊压住站点圆标
+  const updateLabelCollisions = useCallback(() => {
+    const map = mapRef.current;
+    const BMapGL = nsRef.current;
+    if (!map || !BMapGL) return;
+
+    const {
+      hoveredItemId: currentHoveredId,
+      selectedItemId: currentSelectedId,
+    } = latestPropsRef.current;
+    const placements = stationPlacementsRef.current;
+
+    const itemEntries = Array.from(markerEntriesRef.current.values()).filter(
+      (e) => e.kind === "item",
+    );
+
+    // 1. 记录所有站点圆标的屏幕占区
+    const pinRects: ScreenRect[] = [];
+    const entryPixels = new Map<string, { x: number; y: number }>();
+    for (const entry of itemEntries) {
+      const px = map.pointToPixel(
+        new BMapGL.Point(entry.bdCoord[0], entry.bdCoord[1]),
+      );
+      entryPixels.set(entry.id, px);
+      const r =
+        currentHoveredId === entry.id || currentSelectedId === entry.id
+          ? 24
+          : 19;
+      pinRects.push({
+        left: px.x - r,
+        top: px.y - r,
+        right: px.x + r,
+        bottom: px.y + r,
+      });
+    }
+
+    // 2. 高优先级：选中/悬停站 > 首站/末站 > 中间站
+    const sorted = [...itemEntries].sort((a, b) => {
+      const prio = (e: MarkerEntry) => {
+        if (currentHoveredId === e.id || currentSelectedId === e.id) return 0;
+        if (e.idx === 0 || e.idx === e.total - 1) return 1;
+        return 2;
+      };
+      return prio(a) - prio(b) || a.idx - b.idx;
+    });
+
+    const occupiedBubbleRects: ScreenRect[] = [];
+    for (const entry of sorted) {
+      const px = entryPixels.get(entry.id);
+      if (!px) continue;
+      const emphasized =
+        currentHoveredId === entry.id || currentSelectedId === entry.id;
+      const placement = placements.get(entry.id) ?? "top";
+      const isTerminal = entry.idx === 0 || entry.idx === entry.total - 1;
+      const nameLen = itemNameByIdRef.current.get(entry.id)?.length ?? 6;
+      const bubbleRect = estimateBubbleRect(
+        px.x,
+        px.y,
+        placement,
+        nameLen,
+        emphasized,
+      );
+
+      let showBubble = emphasized || isTerminal;
+      if (!showBubble) {
+        const hitsPin = pinRects.some((r, idx) => {
+          const owner = itemEntries[idx];
+          return owner && owner.id !== entry.id && rectsOverlap(bubbleRect, r, 4);
+        });
+        const hitsBubble = occupiedBubbleRects.some((r) =>
+          rectsOverlap(bubbleRect, r, 6),
+        );
+        showBubble = !hitsPin && !hitsBubble;
+      }
+
+      if (showBubble) {
+        occupiedBubbleRects.push(bubbleRect);
+      }
+
+      if (
+        emphasized !== entry.lastEmphasized ||
+        placement !== entry.lastPlacement ||
+        showBubble !== entry.lastShowBubble
+      ) {
+        try {
+          entry.label.setContent(entry.render(emphasized, placement, showBubble));
+          entry.label.setZIndex(emphasized ? 38 : entry.baseZIndex);
+        } catch {
+          // ignore if map was torn down mid-update
+        }
+        entry.lastEmphasized = emphasized;
+        entry.lastPlacement = placement;
+        entry.lastShowBubble = showBubble;
+      }
+    }
+
+    // 3. 检测路段中段时长胶囊：屏幕长度过短或撞到圆标/气泡时隐藏
+    const allObstacles = [...pinRects, ...occupiedBubbleRects];
+    for (const pill of routePillEntriesRef.current) {
+      if (mapRef.current !== map) return;
+      let startPx: { x: number; y: number };
+      let endPx: { x: number; y: number };
+      let midPx: { x: number; y: number };
+      try {
+        startPx = map.pointToPixel(
+          new BMapGL.Point(pill.startPoint[0], pill.startPoint[1]),
+        );
+        endPx = map.pointToPixel(
+          new BMapGL.Point(pill.endPoint[0], pill.endPoint[1]),
+        );
+        midPx = map.pointToPixel(
+          new BMapGL.Point(pill.midPoint[0], pill.midPoint[1]),
+        );
+      } catch {
+        continue;
+      }
+      let screenSpan = Math.hypot(endPx.x - startPx.x, endPx.y - startPx.y);
+      if (screenSpan < 95 && pill.polyline.length >= 3) {
+        try {
+          const q1 = pill.polyline[Math.floor(pill.polyline.length * 0.25)];
+          const q3 = pill.polyline[Math.floor(pill.polyline.length * 0.75)];
+          const q1Px = map.pointToPixel(new BMapGL.Point(q1[0], q1[1]));
+          const q3Px = map.pointToPixel(new BMapGL.Point(q3[0], q3[1]));
+          screenSpan = Math.max(
+            screenSpan,
+            Math.hypot(midPx.x - startPx.x, midPx.y - startPx.y) +
+              Math.hypot(endPx.x - midPx.x, endPx.y - midPx.y),
+            Math.hypot(q3Px.x - q1Px.x, q3Px.y - q1Px.y) * 1.4,
+          );
+        } catch {
+          // ignore
+        }
+      }
+      const pillRect: ScreenRect = {
+        left: midPx.x - 52,
+        right: midPx.x + 52,
+        top: midPx.y - 14,
+        bottom: midPx.y + 14,
+      };
+      const occluded =
+        screenSpan < 95 ||
+        allObstacles.some((obs) => rectsOverlap(pillRect, obs, 5));
+
+      pill.visible = !occluded;
+      try {
+        if (occluded) {
+          pill.label.hide?.();
+        } else {
+          pill.label.show?.();
+          allObstacles.push(pillRect);
+        }
+      } catch {
+        // ignore if overlay already detached
+      }
+    }
+  }, []);
+
   const emitViewport = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
-    const mapCenter = map.getCenter();
-    latestPropsRef.current.onViewportChange?.({
-      zoom: map.getZoom(),
-      centerLat: mapCenter?.lat ?? center[1],
-    });
-  }, [center]);
+    try {
+      const mapCenter = map.getCenter();
+      latestPropsRef.current.onViewportChange?.({
+        zoom: map.getZoom(),
+        centerLat: mapCenter?.lat ?? center[1],
+      });
+    } catch {
+      return;
+    }
+    updateLabelCollisions();
+  }, [center, updateLabelCollisions]);
 
   const fitBdPoints = useCallback(
     (
@@ -502,10 +870,17 @@ export const BaiduMapGLCanvas = forwardRef<
     loadBMapGL(ak)
       .then((BMapGL) => {
         if (!active || !hostRef.current) return;
+        // 确保重载或 HMR 后容器干净无残留旧节点
+        try {
+          hostRef.current.replaceChildren();
+        } catch {
+          // ignore
+        }
         nsRef.current = BMapGL;
         const map = new BMapGL.Map(hostRef.current, {
           enableRotate: false,
           enableTilt: false,
+          displayOptions: FLAT_VECTOR_DISPLAY_OPTIONS,
         });
         mapRef.current = map;
 
@@ -513,6 +888,13 @@ export const BaiduMapGLCanvas = forwardRef<
         map.centerAndZoom(new BMapGL.Point(initLng, initLat), 13);
         map.enableScrollWheelZoom(true);
         map.setTilt(0);
+
+        // 彻底关闭 3D 建筑白模深度遮挡，确保地面导航路线 100% 清晰可见
+        try {
+          map.setDisplayOptions?.(FLAT_VECTOR_DISPLAY_OPTIONS);
+        } catch {
+          // ignore unsupported displayOptions on older builds
+        }
 
         if (customStyleId) {
           try {
@@ -551,34 +933,53 @@ export const BaiduMapGLCanvas = forwardRef<
     return () => {
       active = false;
       setMapReady(false);
+      // 立即清空 ref，使所有后续事件回调、RAF 帧及子 effect cleanup 短路退出，
+      // 绝不再对正在销毁或已销毁的地图实例调用 removeOverlay / pointToPixel。
       const currentMap = mapRef.current;
+      mapRef.current = null;
+      nsRef.current = null;
+
       if (currentMap) {
-        for (const overlay of routeDecorOverlaysRef.current) {
-          removeLabelOverlay(currentMap, overlay);
-        }
-        for (const overlay of markerOverlaysRef.current) {
-          removeLabelOverlay(currentMap, overlay);
+        const events = ["zoomend", "moveend", "resize"];
+        for (const evt of events) {
+          try {
+            currentMap.removeEventListener(evt, emitViewport);
+          } catch {
+            // ignore
+          }
         }
       }
+
       polylineOverlaysRef.current = [];
       routeDecorOverlaysRef.current = [];
+      routePillEntriesRef.current = [];
+      animatedLegsRef.current = [];
+      activeStationCoordsRef.current = [];
       markerOverlaysRef.current = [];
       markerEntries.clear();
+
       if (currentMap) {
         try {
           currentMap.clearOverlays();
+        } catch {
+          // ignore cleanup issues
+        }
+        try {
           currentMap.destroy?.();
         } catch {
           // ignore cleanup issues
         }
       }
-      mapRef.current = null;
-      nsRef.current = null;
+      try {
+        container.replaceChildren();
+      } catch {
+        // ignore cleanup issues
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ak]);
 
-  // 原地切换标准地图与卫星影像图，不销毁重挂载地图实例
+  // 原地切换标准地图与卫星影像图，并在切回标准地图时继续关闭 3D 建筑遮挡
   useEffect(() => {
     const map = mapRef.current;
     if (!mapReady || !map || typeof map.setMapType !== "function") return;
@@ -594,15 +995,17 @@ export const BaiduMapGLCanvas = forwardRef<
     if (target === undefined) return;
     try {
       map.setMapType(target);
+      if (mapType === "normal") {
+        map.setDisplayOptions?.(FLAT_VECTOR_DISPLAY_OPTIONS);
+      }
     } catch {
       // ignore unsupported map type switches
     }
   }, [mapReady, mapType]);
 
   // 点位或天数变更时适配视口
-  const activeDayCoordsSignature = days
-    .find((d) => d.dayIndex === activeDayIndex)
-    ?.items.map(
+  const activeDayCoordsSignature = activeDay?.items
+    .map(
       (i) =>
         `${i.id}:${i.coordinates[0].toFixed(4)},${i.coordinates[1].toFixed(4)}`,
     )
@@ -623,7 +1026,290 @@ export const BaiduMapGLCanvas = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady, activeDayIndex, activeDayCoordsSignature]);
 
-  // 绘制非当前日虚线与当前日真实路网双层轨迹（独立于标记层）
+  // 使用纯 React 托管的兄弟层 Canvas 绘制动态流光，不侵入 BMapGL 独占容器 DOM
+  useEffect(() => {
+    const canvas = flowCanvasRef.current;
+    const host = hostRef.current;
+    const map = mapRef.current;
+    const BMapGL = nsRef.current;
+    if (!mapReady || !canvas || !host || !map || !BMapGL) {
+      return;
+    }
+
+    let rafId = 0;
+    let disposed = false;
+    let isVisible =
+      typeof document === "undefined"
+        ? true
+        : document.visibilityState !== "hidden";
+
+    const syncCanvasSize = () => {
+      const rect = host.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.max(1, Math.round(rect.width * dpr));
+      const targetH = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      return { width: rect.width, height: rect.height, dpr };
+    };
+
+    const drawFrame = (timeMs: number) => {
+      if (disposed || mapRef.current !== map) return;
+      const { width, height, dpr } = syncCanvasSize();
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const legs = animatedLegsRef.current;
+      if (
+        !latestPropsRef.current.animateRoutes ||
+        prefersReducedMotion() ||
+        legs.length === 0
+      ) {
+        return;
+      }
+
+      const {
+        hoveredItemId: currentHoveredId,
+        selectedItemId: currentSelectedId,
+      } = latestPropsRef.current;
+      const focusId = currentHoveredId || currentSelectedId;
+
+      for (let legIdx = 0; legIdx < legs.length; legIdx++) {
+        const leg = legs[legIdx];
+        if (leg.coords.length < 2) continue;
+
+        const isFocused = Boolean(
+          focusId && (leg.fromId === focusId || leg.toId === focusId),
+        );
+        const pulseColor = ROUTE_MODE_PULSE_COLORS[leg.mode] ?? "#D1FAE5";
+        const coreColor = ROUTE_MODE_COLORS[leg.mode] ?? "#00B578";
+
+        let startPx: { x: number; y: number };
+        let endPx: { x: number; y: number };
+        try {
+          startPx = map.pointToPixel(
+            new BMapGL.Point(leg.coords[0][0], leg.coords[0][1]),
+          );
+          endPx = map.pointToPixel(
+            new BMapGL.Point(
+              leg.coords[leg.coords.length - 1][0],
+              leg.coords[leg.coords.length - 1][1],
+            ),
+          );
+        } catch {
+          return;
+        }
+        const roughSpan = Math.hypot(
+          endPx.x - startPx.x,
+          endPx.y - startPx.y,
+        );
+        // 过短线段跳过流光，保持画面整洁
+        if (roughSpan < 32 && leg.lengthKm < 0.35) continue;
+
+        const speedCyclesPerSec =
+          leg.mode === "walk" ? 0.22 : isFocused ? 0.42 : 0.3;
+        const basePhase = (timeMs * 0.001 * speedCyclesPerSec + legIdx * 0.17) % 1;
+        const cometLen = isFocused ? 0.24 : 0.18;
+        const pulseCount = leg.lengthKm >= 2.2 || roughSpan >= 220 ? 2 : 1;
+
+        for (let p = 0; p < pulseCount; p++) {
+          const head = (basePhase + p / pulseCount) % 1;
+          const tail = head - cometLen;
+          const segmentCoords =
+            tail >= 0
+              ? sampleSubPolyline(leg.coords, tail, head)
+              : sampleSubPolyline(leg.coords, 0, head);
+
+          if (segmentCoords.length < 2) continue;
+          let pts: Array<{ x: number; y: number }>;
+          try {
+            pts = segmentCoords.map(([lng, lat]) =>
+              map.pointToPixel(new BMapGL.Point(lng, lat)),
+            );
+          } catch {
+            return;
+          }
+          const first = pts[0];
+          const last = pts[pts.length - 1];
+          if (Math.hypot(last.x - first.x, last.y - first.y) < 6) continue;
+
+          // 柔和流光尾迹（从透明过渡到亮白）
+          const grad = ctx.createLinearGradient(
+            first.x,
+            first.y,
+            last.x,
+            last.y,
+          );
+          grad.addColorStop(0, "rgba(255, 255, 255, 0)");
+          grad.addColorStop(
+            0.55,
+            isFocused ? pulseColor : "rgba(255, 255, 255, 0.55)",
+          );
+          grad.addColorStop(1, "rgba(255, 255, 255, 0.96)");
+
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+
+          // 外圈微光晕
+          if (isFocused) {
+            ctx.strokeStyle = coreColor;
+            ctx.globalAlpha = 0.26;
+            ctx.lineWidth = 10;
+            strokePolylineOnCanvas(ctx, pts);
+          }
+
+          // 彗星主体
+          ctx.globalAlpha = leg.isFallback ? 0.72 : isFocused ? 0.98 : 0.85;
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = leg.isFallback ? 2.6 : isFocused ? 4.4 : 3.4;
+          strokePolylineOnCanvas(ctx, pts);
+
+          // 彗星头部锐利方向箭头
+          const prev = pts[pts.length - 2];
+          const angle = Math.atan2(last.y - prev.y, last.x - prev.x);
+          const arrowSize = isFocused ? 5.2 : 4.2;
+          ctx.translate(last.x, last.y);
+          ctx.rotate(angle);
+          ctx.beginPath();
+          ctx.moveTo(-arrowSize, -arrowSize * 0.75);
+          ctx.lineTo(arrowSize * 0.65, 0);
+          ctx.lineTo(-arrowSize, arrowSize * 0.75);
+          ctx.strokeStyle = "#FFFFFF";
+          ctx.lineWidth = isFocused ? 2.1 : 1.7;
+          ctx.stroke();
+
+          ctx.restore();
+        }
+      }
+
+      // 使用 destination-out 挖空圆标、可见气泡及可见路段胶囊区域，保证兄弟层流光绝不遮挡标注
+      ctx.save();
+      ctx.globalCompositeOperation = "destination-out";
+
+      // 1. 当前日站点圆标
+      const stationCoords = activeStationCoordsRef.current;
+      for (const [lng, lat] of stationCoords) {
+        try {
+          const px = map.pointToPixel(new BMapGL.Point(lng, lat));
+          const hole = ctx.createRadialGradient(
+            px.x,
+            px.y,
+            16,
+            px.x,
+            px.y,
+            23,
+          );
+          hole.addColorStop(0, "rgba(0, 0, 0, 1)");
+          hole.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = hole;
+          ctx.beginPath();
+          ctx.arc(px.x, px.y, 23, 0, Math.PI * 2);
+          ctx.fill();
+        } catch {
+          // ignore
+        }
+      }
+
+      // 2. 当前可见地标名称气泡
+      ctx.fillStyle = "rgba(0, 0, 0, 1)";
+      for (const entry of markerEntriesRef.current.values()) {
+        if (entry.kind !== "item" || !entry.lastShowBubble) continue;
+        try {
+          const px = map.pointToPixel(
+            new BMapGL.Point(entry.bdCoord[0], entry.bdCoord[1]),
+          );
+          const nameLen = itemNameByIdRef.current.get(entry.id)?.length ?? 6;
+          const r = estimateBubbleRect(
+            px.x,
+            px.y,
+            entry.lastPlacement,
+            nameLen,
+            entry.lastEmphasized,
+          );
+          ctx.fillRect(
+            r.left - 3,
+            r.top - 3,
+            r.right - r.left + 6,
+            r.bottom - r.top + 6,
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      // 3. 当前可见路段时长胶囊
+      for (const pill of routePillEntriesRef.current) {
+        if (!pill.visible) continue;
+        try {
+          const midPx = map.pointToPixel(
+            new BMapGL.Point(pill.midPoint[0], pill.midPoint[1]),
+          );
+          ctx.fillRect(midPx.x - 56, midPx.y - 15, 112, 30);
+        } catch {
+          // ignore
+        }
+      }
+
+      ctx.restore();
+    };
+
+    const tick = (timeMs: number) => {
+      if (disposed || mapRef.current !== map) return;
+      if (isVisible) {
+        drawFrame(timeMs);
+      }
+      if (
+        latestPropsRef.current.animateRoutes &&
+        !prefersReducedMotion() &&
+        isVisible
+      ) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const handleVisibility = () => {
+      isVisible = document.visibilityState !== "hidden";
+      if (
+        isVisible &&
+        !rafId &&
+        !disposed &&
+        mapRef.current === map &&
+        latestPropsRef.current.animateRoutes &&
+        !prefersReducedMotion()
+      ) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    if (animateRoutes && !prefersReducedMotion()) {
+      rafId = window.requestAnimationFrame(tick);
+    } else {
+      drawFrame(0);
+    }
+
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    };
+  }, [mapReady, animateRoutes]);
+
+  // 绘制非当前日虚线与当前日高德/百度级多层次纹理导航路线
   useEffect(() => {
     const map = mapRef.current;
     const BMapGL = nsRef.current;
@@ -641,21 +1327,23 @@ export const BaiduMapGLCanvas = forwardRef<
     }
     const createdPolylines: BMapGLOverlay[] = [];
     const createdDecor: BMapGLLabel[] = [];
+    const createdPills: RoutePillEntry[] = [];
+    const nextAnimatedLegs: AnimatedLegData[] = [];
+
     polylineOverlaysRef.current = createdPolylines;
     routeDecorOverlaysRef.current = createdDecor;
+    routePillEntriesRef.current = createdPills;
 
     const addLine = (
       coords: [number, number][],
-      options: {
-        strokeColor: string;
-        strokeWeight: number;
-        strokeOpacity: number;
-        strokeStyle?: "solid" | "dashed";
-      },
+      options: BMapGLPolylineOptions,
     ) => {
       if (coords.length < 2) return;
       const pts = coords.map(([lng, lat]) => new BMapGL.Point(lng, lat));
-      const polyline = new BMapGL.Polyline(pts, options);
+      const polyline = new BMapGL.Polyline(pts, {
+        enableClicking: false,
+        ...options,
+      });
       map.addOverlay(polyline);
       createdPolylines.push(polyline);
     };
@@ -664,8 +1352,8 @@ export const BaiduMapGLCanvas = forwardRef<
       point: [number, number],
       html: string,
       zIndex: number,
-    ) => {
-      if (!BMapGL.Label || !BMapGL.Size) return;
+    ): BMapGLLabel | null => {
+      if (!BMapGL.Label || !BMapGL.Size) return null;
       const label = new BMapGL.Label(html, {
         position: new BMapGL.Point(point[0], point[1]),
         offset: new BMapGL.Size(0, 0),
@@ -674,6 +1362,27 @@ export const BaiduMapGLCanvas = forwardRef<
       label.setZIndex(zIndex);
       map.addOverlay(label);
       createdDecor.push(label);
+      return label;
+    };
+
+    const drawConnector = (
+      segment: [[number, number], [number, number]],
+      color: string,
+      junctionPoint: [number, number],
+    ) => {
+      addLine(segment, {
+        strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
+        strokeWeight: 5.5,
+        strokeOpacity: 0.9,
+        strokeStyle: "solid",
+      });
+      addLine(segment, {
+        strokeColor: color,
+        strokeWeight: 3.5,
+        strokeOpacity: 0.85,
+        strokeStyle: "dashed",
+      });
+      addDecorLabel(junctionPoint, buildJunctionDotHtml(color), 7);
     };
 
     for (const day of days) {
@@ -684,17 +1393,23 @@ export const BaiduMapGLCanvas = forwardRef<
       addLine(coords, {
         strokeColor: theme === "dark" ? "#94a3b8" : "#64748b",
         strokeWeight: 2.5,
-        strokeOpacity: 0.28,
+        strokeOpacity: 0.24,
         strokeStyle: "dashed",
       });
     }
 
-    const activeDay = days.find((d) => d.dayIndex === activeDayIndex);
-    if (activeDay && activeDay.items.length >= 2) {
+    const currentActiveDay = days.find((d) => d.dayIndex === activeDayIndex);
+    activeStationCoordsRef.current = currentActiveDay
+      ? currentActiveDay.items.map((i) =>
+          toBd09Coords(i.coordinates, i.coordSystem),
+        )
+      : [];
+
+    if (currentActiveDay && currentActiveDay.items.length >= 2) {
       const legById = new Map(activeDayLegs.map((leg) => [leg.id, leg]));
-      for (let i = 0; i < activeDay.items.length - 1; i++) {
-        const from = activeDay.items[i];
-        const to = activeDay.items[i + 1];
+      for (let i = 0; i < currentActiveDay.items.length - 1; i++) {
+        const from = currentActiveDay.items[i];
+        const to = currentActiveDay.items[i + 1];
         const fromBd = toBd09Coords(from.coordinates, from.coordSystem);
         const toBd = toBd09Coords(to.coordinates, to.coordSystem);
         const legId = `${from.id}__${to.id}`;
@@ -702,108 +1417,170 @@ export const BaiduMapGLCanvas = forwardRef<
 
         if (resolved && resolved.polyline.length >= 2) {
           const isFallback = resolved.source === "fallback";
-          const color = ROUTE_MODE_COLORS[resolved.transitMode] ?? "#0d9488";
-          const highlightColor =
-            ROUTE_MODE_HIGHLIGHT_COLORS[resolved.transitMode] ?? "#5eead4";
-          const isDashed = isFallback || resolved.transitMode === "walk";
-          const coords: [number, number][] = [...resolved.polyline];
+          const mode = resolved.transitMode;
+          const color = ROUTE_MODE_COLORS[mode] ?? "#00B578";
+          const casingColor = ROUTE_MODE_CASING_COLORS[mode] ?? "#007A52";
+          const highlightColor = ROUTE_MODE_HIGHLIGHT_COLORS[mode] ?? "#86EFAC";
+          const isWalk = mode === "walk";
+          const isDashed = isFallback || isWalk;
 
-          const startGapKm = haversineKm(fromBd, coords[0]);
-          if (startGapKm > 0.01 && startGapKm < 0.8) {
-            coords.unshift(fromBd);
-          }
-          const endGapKm = haversineKm(toBd, coords[coords.length - 1]);
-          if (endGapKm > 0.01 && endGapKm < 0.8) {
-            coords.push(toBd);
-          }
+          const connected = buildConnectedRouteLeg(
+            fromBd,
+            toBd,
+            resolved.polyline,
+          );
+          const smoothed = smoothRoadPolyline(connected.mainPath, 0.008);
 
-          const smoothed = smoothRoadPolyline(coords, 0.035);
-
-          // 1. 柔和投影层
+          // 1. 柔和地面阴影层
           addLine(smoothed, {
             strokeColor: theme === "dark" ? "#020617" : "#0f172a",
-            strokeWeight: isFallback ? 8 : 13,
-            strokeOpacity: theme === "dark" ? 0.42 : 0.14,
+            strokeWeight: isFallback ? 8.5 : 14,
+            strokeOpacity: theme === "dark" ? 0.42 : 0.15,
             strokeStyle: "solid",
           });
-          // 2. 清晰白边/暗边描边层
+          // 2. 清晰外光晕 / 对比白边层
           addLine(smoothed, {
             strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
-            strokeWeight: isFallback ? 5.5 : 9,
-            strokeOpacity: 0.96,
+            strokeWeight: isFallback ? 6 : 11.5,
+            strokeOpacity: 0.92,
             strokeStyle: "solid",
           });
-          // 3. 主色彩路径层
-          addLine(smoothed, {
-            strokeColor: color,
-            strokeWeight: isFallback ? 3.2 : 5.2,
-            strokeOpacity: isFallback ? 0.78 : 0.96,
-            strokeStyle: isDashed ? "dashed" : "solid",
-          });
-          // 4. 中心微高光质感层（仅真实非虚线路径）
+
           if (!isFallback && !isDashed) {
+            // 3. 驾车 / 公交 / 骑行：优先采用 32×128 不透明连续箭头纹理
+            const texture = getNavigationRouteTexture(mode);
+            if (texture) {
+              addLine(smoothed, {
+                strokeColor: color,
+                strokeTexture: texture,
+                strokeWeight: 8.5,
+                strokeOpacity: 0.98,
+                strokeStyle: "solid",
+              });
+            } else {
+              // 无纹理环境降级为双层高饱和导航线
+              addLine(smoothed, {
+                strokeColor: casingColor,
+                strokeWeight: 9.5,
+                strokeOpacity: 0.98,
+                strokeStyle: "solid",
+              });
+              addLine(smoothed, {
+                strokeColor: color,
+                strokeWeight: 6.5,
+                strokeOpacity: 0.98,
+                strokeStyle: "solid",
+              });
+              addLine(smoothed, {
+                strokeColor: highlightColor,
+                strokeWeight: 1.5,
+                strokeOpacity: 0.45,
+                strokeStyle: "solid",
+              });
+            }
+          } else {
+            // 步行或兜底：清晰虚线主路径
             addLine(smoothed, {
-              strokeColor: highlightColor,
-              strokeWeight: 1.5,
-              strokeOpacity: 0.55,
-              strokeStyle: "solid",
+              strokeColor: color,
+              strokeWeight: isFallback ? 3.6 : 5.5,
+              strokeOpacity: isFallback ? 0.78 : 0.94,
+              strokeStyle: "dashed",
             });
           }
 
-          // 方向箭头与中段耗时胶囊
+          // 景区/场馆末段步行虚线接驳与路口衔接小圆点
+          if (connected.startConnector) {
+            drawConnector(
+              connected.startConnector,
+              color,
+              connected.startConnector[1],
+            );
+          }
+          if (connected.endConnector) {
+            drawConnector(
+              connected.endConnector,
+              color,
+              connected.endConnector[0],
+            );
+          }
+
           const legKm = polylineTotalKm(smoothed);
+          nextAnimatedLegs.push({
+            id: legId,
+            fromId: from.id,
+            toId: to.id,
+            mode,
+            isFallback,
+            coords: smoothed,
+            lengthKm: legKm,
+          });
+
+          // 精简中段时长/模式胶囊（由 updateLabelCollisions 自动按缩放避让）
           if (legKm >= 0.25 && BMapGL.Label && BMapGL.Size) {
             const mid = samplePointAlongPolyline(smoothed, 0.5);
             if (mid) {
               const badgeText = formatLegBadgeText({
-                transitMode: resolved.transitMode,
+                transitMode: mode,
                 durationMinutes: resolved.durationMinutes,
                 distanceMeters: resolved.distanceMeters,
                 shortLabels: ROUTE_MODE_SHORT_LABELS,
               });
-              addDecorLabel(
+              const pillLabel = addDecorLabel(
                 mid.point,
                 buildRouteLegPillHtml(color, badgeText, mid.angleDeg),
-                10,
+                12,
               );
-            }
-            if (legKm >= 1.4) {
-              for (const fraction of [0.24, 0.76]) {
-                const sample = samplePointAlongPolyline(smoothed, fraction);
-                if (sample) {
-                  addDecorLabel(
-                    sample.point,
-                    buildRouteArrowHtml(color, sample.angleDeg),
-                    8,
-                  );
-                }
+              if (pillLabel) {
+                createdPills.push({
+                  label: pillLabel,
+                  midPoint: mid.point,
+                  startPoint: smoothed[0],
+                  endPoint: smoothed[smoothed.length - 1],
+                  polyline: smoothed,
+                  visible: true,
+                });
               }
             }
           }
         } else {
-          addLine([fromBd, toBd], {
+          // 尚未解析出真实路网前的临时优雅虚线
+          const tempLine: [number, number][] = [fromBd, toBd];
+          addLine(tempLine, {
             strokeColor: theme === "dark" ? "#020617" : "#0f172a",
             strokeWeight: 8,
             strokeOpacity: theme === "dark" ? 0.36 : 0.1,
             strokeStyle: "solid",
           });
-          addLine([fromBd, toBd], {
+          addLine(tempLine, {
             strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
             strokeWeight: 5.5,
             strokeOpacity: 0.9,
             strokeStyle: "solid",
           });
-          addLine([fromBd, toBd], {
-            strokeColor: "#0d9488",
-            strokeWeight: 3,
-            strokeOpacity: 0.68,
+          addLine(tempLine, {
+            strokeColor: "#0D9488",
+            strokeWeight: 3.2,
+            strokeOpacity: 0.72,
             strokeStyle: "dashed",
+          });
+          nextAnimatedLegs.push({
+            id: legId,
+            fromId: from.id,
+            toId: to.id,
+            mode: "walk",
+            isFallback: true,
+            coords: tempLine,
+            lengthKm: polylineTotalKm(tempLine),
           });
         }
       }
     }
 
+    animatedLegsRef.current = nextAnimatedLegs;
+    updateLabelCollisions();
+
     return () => {
+      if (mapRef.current !== map) return;
       for (const overlay of createdPolylines) {
         try {
           map.removeOverlay(overlay);
@@ -820,8 +1597,12 @@ export const BaiduMapGLCanvas = forwardRef<
       if (routeDecorOverlaysRef.current === createdDecor) {
         routeDecorOverlaysRef.current = [];
       }
+      if (routePillEntriesRef.current === createdPills) {
+        routePillEntriesRef.current = [];
+      }
+      animatedLegsRef.current = [];
     };
-  }, [mapReady, days, activeDayIndex, activeDayLegs, theme]);
+  }, [mapReady, days, activeDayIndex, activeDayLegs, theme, updateLabelCollisions]);
 
   // 原生 BMapGL.Label 标记层：与底图投影 100% 同步，仅在业务数据变化时重建并彻底移除旧节点
   useEffect(() => {
@@ -832,6 +1613,7 @@ export const BaiduMapGLCanvas = forwardRef<
     const LabelCtor = BMapGL.Label;
     const zeroOffset = new BMapGL.Size(0, 0);
     const markerEntries = markerEntriesRef.current;
+    const nameMap = itemNameByIdRef.current;
 
     for (const overlay of markerOverlaysRef.current) {
       removeLabelOverlay(map, overlay);
@@ -839,6 +1621,7 @@ export const BaiduMapGLCanvas = forwardRef<
     const createdMarkers: BMapGLLabel[] = [];
     markerOverlaysRef.current = createdMarkers;
     markerEntries.clear();
+    nameMap.clear();
 
     const {
       days: currentDays,
@@ -849,23 +1632,24 @@ export const BaiduMapGLCanvas = forwardRef<
       selectedItemId: currentSelectedId,
       selectedNearbyPoiId: currentSelectedNearbyId,
     } = latestPropsRef.current;
+    const placements = stationPlacementsRef.current;
 
     const mountLabel = (
       coords: [number, number],
       coordSystem: "gcj02" | "bd09" | undefined,
       html: string,
       zIndex: number,
-    ): BMapGLLabel => {
-      const [lng, lat] = toBd09Coords(coords, coordSystem);
+    ): { label: BMapGLLabel; bdCoord: [number, number] } => {
+      const bdCoord = toBd09Coords(coords, coordSystem);
       const label = new LabelCtor(html, {
-        position: new BMapGL.Point(lng, lat),
+        position: new BMapGL.Point(bdCoord[0], bdCoord[1]),
         offset: zeroOffset,
       });
       label.setStyle(TRANSPARENT_LABEL_STYLE);
       label.setZIndex(zIndex);
       map.addOverlay(label);
       createdMarkers.push(label);
-      return label;
+      return { label, bdCoord };
     };
 
     // 1. 周边推荐 POI
@@ -875,7 +1659,7 @@ export const BaiduMapGLCanvas = forwardRef<
         const baseZIndex = 18;
         const render = (emphasized: boolean) =>
           buildNearbyMarkerHtml(poi, emphasized);
-        const label = mountLabel(
+        const { label, bdCoord } = mountLabel(
           poi.coordinates,
           poi.coordSystem,
           render(isSelected),
@@ -887,10 +1671,15 @@ export const BaiduMapGLCanvas = forwardRef<
         markerEntries.set(`nearby:${poi.id}`, {
           kind: "nearby",
           id: poi.id,
+          idx: 0,
+          total: 1,
+          bdCoord,
           label,
           baseZIndex,
-          render,
+          render: (emphasized) => render(emphasized),
           lastEmphasized: isSelected,
+          lastPlacement: "bottom",
+          lastShowBubble: isSelected,
         });
       }
     }
@@ -899,7 +1688,7 @@ export const BaiduMapGLCanvas = forwardRef<
     for (const day of currentDays) {
       if (day.dayIndex === currentActiveDayIndex) continue;
       for (const item of day.items) {
-        const label = mountLabel(
+        const { label } = mountLabel(
           item.coordinates,
           item.coordSystem,
           buildMutedDotMarkerHtml(day.dayIndex, item),
@@ -911,23 +1700,38 @@ export const BaiduMapGLCanvas = forwardRef<
       }
     }
 
-    // 3. 当前日编号点位
-    const activeDay = currentDays.find(
+    // 3. 当前日编号点位（默认首尾与高优先级气泡智能避让路线）
+    const currentActiveDay = currentDays.find(
       (d) => d.dayIndex === currentActiveDayIndex,
     );
-    if (activeDay) {
-      const total = activeDay.items.length;
-      activeDay.items.forEach((item, idx) => {
+    if (currentActiveDay) {
+      const total = currentActiveDay.items.length;
+      currentActiveDay.items.forEach((item, idx) => {
+        nameMap.set(item.id, item.name);
         const emphasized =
           currentHoveredId === item.id || currentSelectedId === item.id;
-        const baseZIndex = 18 + idx;
-        const render = (isEmph: boolean) =>
-          buildActiveItemMarkerHtml(item, idx, total, isEmph);
-        const label = mountLabel(
+        const placement = placements.get(item.id) ?? "top";
+        const initialShowBubble =
+          emphasized || idx === 0 || idx === total - 1 || total <= 6;
+        const baseZIndex = 20 + idx;
+        const render = (
+          isEmph: boolean,
+          nextPlacement: LabelPlacement,
+          showBubble: boolean,
+        ) =>
+          buildActiveItemMarkerHtml(
+            item,
+            idx,
+            total,
+            isEmph,
+            nextPlacement,
+            showBubble,
+          );
+        const { label, bdCoord } = mountLabel(
           item.coordinates,
           item.coordSystem,
-          render(emphasized),
-          emphasized ? 35 : baseZIndex,
+          render(emphasized, placement, initialShowBubble),
+          emphasized ? 38 : baseZIndex,
         );
         label.addEventListener("click", () => {
           latestPropsRef.current.onSelectItem?.(item.id, item.coordinates);
@@ -941,15 +1745,23 @@ export const BaiduMapGLCanvas = forwardRef<
         markerEntries.set(`item:${item.id}`, {
           kind: "item",
           id: item.id,
+          idx,
+          total,
+          bdCoord,
           label,
           baseZIndex,
           render,
           lastEmphasized: emphasized,
+          lastPlacement: placement,
+          lastShowBubble: initialShowBubble,
         });
       });
     }
 
+    updateLabelCollisions();
+
     return () => {
+      if (mapRef.current !== map) return;
       for (const overlay of createdMarkers) {
         removeLabelOverlay(map, overlay);
       }
@@ -957,30 +1769,47 @@ export const BaiduMapGLCanvas = forwardRef<
         markerOverlaysRef.current = [];
       }
       markerEntries.clear();
+      nameMap.clear();
     };
-  }, [mapReady, markerDataSignature]);
+  }, [mapReady, markerDataSignature, updateLabelCollisions]);
 
-  // 仅增量更新高亮/选中态对应的 Label 内容与层级
+  // 悬停/选中或异步路线返回后重新计算最优气泡方位与碰撞隐藏
   useEffect(() => {
     if (!mapReady) return;
     for (const entry of markerEntriesRef.current.values()) {
-      const nextEmphasized =
-        entry.kind === "item"
-          ? hoveredItemId === entry.id || selectedItemId === entry.id
-          : selectedNearbyPoiId === entry.id;
-      if (nextEmphasized !== entry.lastEmphasized) {
-        entry.label.setContent(entry.render(nextEmphasized));
-        entry.label.setZIndex(nextEmphasized ? 35 : entry.baseZIndex);
-        entry.lastEmphasized = nextEmphasized;
+      if (entry.kind === "nearby") {
+        const nextEmphasized = selectedNearbyPoiId === entry.id;
+        if (nextEmphasized !== entry.lastEmphasized) {
+          entry.label.setContent(entry.render(nextEmphasized, "bottom", nextEmphasized));
+          entry.label.setZIndex(nextEmphasized ? 35 : entry.baseZIndex);
+          entry.lastEmphasized = nextEmphasized;
+        }
       }
     }
-  }, [mapReady, hoveredItemId, selectedItemId, selectedNearbyPoiId]);
+    updateLabelCollisions();
+  }, [
+    mapReady,
+    hoveredItemId,
+    selectedItemId,
+    selectedNearbyPoiId,
+    stationPlacements,
+    updateLabelCollisions,
+  ]);
 
   return (
     <div
-      ref={hostRef}
-      className={`baidu-map-host ${theme === "dark" && mapType === "normal" ? "is-dark-map" : ""}`}
-      aria-label={mapType === "satellite" ? "百度卫星地图底图" : "百度标准地图底图"}
-    />
+      className={`baidu-map-wrapper ${theme === "dark" && mapType === "normal" ? "is-dark-map" : ""}`}
+    >
+      <div
+        ref={hostRef}
+        className="baidu-map-host"
+        aria-label={mapType === "satellite" ? "百度卫星地图底图" : "百度标准地图底图"}
+      />
+      <canvas
+        ref={flowCanvasRef}
+        className="bmap-route-flow-canvas"
+        aria-hidden="true"
+      />
+    </div>
   );
 });

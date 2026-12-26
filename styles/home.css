@@ -18,18 +18,18 @@
   content: "";
   position: absolute;
   inset: 0;
-  background-image: url("/images/bg/hero-coastal-horizon.jpg");
+  background-image: url("/images/bg/hero-sunlit-linen-coast.jpg");
   background-size: cover;
-  background-position: center 42%;
-  opacity: 0.24;
-  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.65) 68%, transparent 100%);
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.65) 68%, transparent 100%);
+  background-position: center 56%;
+  opacity: 0.42;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.68) 70%, transparent 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.68) 70%, transparent 100%);
   pointer-events: none;
   z-index: 0;
 }
 
 [data-theme="dark"] .home-hero-surface::before {
-  opacity: 0.12;
+  opacity: 0.14;
 }
 
 .home-hero-band {
@@ -302,9 +302,10 @@
 }
 
 .home-filter-chip.active {
-  background: var(--accent-destination);
-  border-color: var(--accent-destination);
-  color: var(--accent-on);
+  background: var(--accent-wash-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-wash-ink);
+  box-shadow: var(--accent-wash-rim);
 }
 
 .home-filter-select {
@@ -510,9 +511,14 @@
 }
 
 .bento-action-pill.primary {
-  background: var(--accent-destination);
-  border-color: var(--accent-destination);
+  background: var(--accent-surface-grad);
+  border-color: color-mix(
+    in srgb,
+    var(--accent-destination) 55%,
+    rgba(255, 255, 255, 0.16)
+  );
   color: var(--accent-on);
+  box-shadow: var(--accent-rim), var(--accent-glow);
 }
 
 /* 多样化手账卡片变体：纯文字海报 / 路线示意 / 票根卡 */
@@ -827,7 +833,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   flex-shrink: 0;
 }
 

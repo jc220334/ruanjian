@@ -7,26 +7,22 @@ import type { InvitePreview, ParticipationMode } from "@/types/trip";
 
 const JOIN_MODES: Array<{
   mode: ParticipationMode;
-  emoji: string;
   label: string;
   desc: string;
 }> = [
   {
     mode: "follow_group",
-    emoji: "🛋️",
-    label: "你们定，钱和隐私问我",
-    desc: "推荐：选餐厅/选座位随大流，加钱或隐私一定等你确认。",
+    label: "日常随大家",
+    desc: "选餐厅、排座位随大家安排，涉及额外费用或个人信息时会提醒你确认。",
   },
   {
     mode: "delegated",
-    emoji: "🤝",
-    label: "授权发起人代理日常项",
-    desc: "日常小事发起人可代签，随时可反悔撤销；钱和隐私不可代签。",
+    label: "请发起人帮忙定日常",
+    desc: "常规小事可由发起人代为确认，你随时可以调整；涉及费用或个人信息仍需本人确认。",
   },
   {
     mode: "active",
-    emoji: "🙋",
-    label: "我自己参与每项表态",
+    label: "每项都自己看",
     desc: "喜欢一起商量每个细节。",
   },
 ];
@@ -108,12 +104,12 @@ export function TripJoinView({
           <PrivacyBudgetSlider
             value={budgetDraft}
             onChange={setBudgetDraft}
-            label="悄悄话预算上限（选填）"
-            privacyBadge="仅你和 AI 可见 · 不用在群里尴尬开口"
+            label="个人预算上限（选填）"
+            privacyBadge="仅自己可见 · 用来筛选合适方案"
             placeholder="可留空"
           />
           <small className="field-note">
-            同伴只会看到“预算内 / 略紧 / 超支”，绝看不到具体数字；AI 会自动帮你挡枪过滤超支方案。
+            同伴仅看到方案是否在预算范围内，不会看到你的具体金额。
           </small>
         </div>
 
@@ -135,9 +131,7 @@ export function TripJoinView({
                   className={active ? "join-mode-card is-active" : "join-mode-card"}
                   onClick={() => setParticipationMode(item.mode)}
                 >
-                  <strong>
-                    <span aria-hidden="true">{item.emoji}</span> {item.label}
-                  </strong>
+                  <strong>{item.label}</strong>
                   <span>{item.desc}</span>
                 </button>
               );

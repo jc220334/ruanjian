@@ -14,6 +14,7 @@ import {
   IconSparkles,
   IconWallet,
 } from "@/components/ui-icons";
+import { notifyGuideRefresh } from "@/lib/assistant/spotlight";
 import { resolveConcreteDestination } from "@/lib/destination-intent";
 import { dateTime, money, request } from "@/lib/web-client";
 import type {
@@ -77,6 +78,7 @@ function LodgingEditor({
         },
       );
       setLodging(updated);
+      notifyGuideRefresh();
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "住宿地点保存失败",
@@ -87,7 +89,11 @@ function LodgingEditor({
   }
 
   return (
-    <section className="panel span-6 lodging-panel">
+    <section
+      className="panel span-6 lodging-panel"
+      data-guide-target="lodging-panel"
+      data-focus-hide="participant"
+    >
       <div className="section-title">
         <h2>共同住宿地点</h2>
         <span>{lodging ? "已设为每日路线锚点" : "尚未设置"}</span>
@@ -256,7 +262,7 @@ export function TripCollaborateView({
           }
         />
 
-        <div className="progress-rings-row">
+        <div className="progress-rings-row" data-focus-hide="participant">
           <ProgressRingPill
             percent={Math.min(
               100,
@@ -277,7 +283,7 @@ export function TripCollaborateView({
             }
             title={
               workspace.sharedState.unresolvedBlockingConflictIds.length === 0
-                ? "大家的底线暂无冲突"
+                ? "大家的时间与预算暂无冲突"
                 : `${workspace.sharedState.unresolvedBlockingConflictIds.length} 项时间/预算冲突待协商`
             }
             subtitle="确认后就能发布行程"
@@ -291,7 +297,10 @@ export function TripCollaborateView({
       </div>
 
       {(pendingOwnSignals.length > 0 || pendingOwnConflicts.length > 0) && (
-        <section className="panel span-12 quick-confirm-card">
+        <section
+          className="panel span-12 quick-confirm-card"
+          data-guide-target="quick-confirm"
+        >
           <div className="section-title">
             <h2 className="inline-icon-heading">
               <IconSparkles size={18} />
@@ -404,16 +413,19 @@ export function TripCollaborateView({
         </section>
       )}
 
-      {/* 爽点交互：悄悄话隐私底线 */}
-      <section className="panel span-12 whisper-budget-card">
+      {/* 个人预算参考 */}
+      <section
+        className="panel span-12 whisper-budget-card"
+        data-guide-target="whisper-budget"
+      >
         <div className="section-title">
           <h2 className="inline-icon-heading">
             <IconWallet size={18} />
-            悄悄话底线 · AI 替你挡枪
+            个人预算参考
           </h2>
           <span className="composer-privacy-pill">
             <IconShield size={12} />
-            具体金额绝不公开
+            仅自己可见
           </span>
         </div>
         <div className="whisper-budget-grid">
@@ -424,8 +436,8 @@ export function TripCollaborateView({
             <PrivacyBudgetSlider
               value={budgetDraft}
               onChange={onBudgetDraftChange}
-              label="我的个人预算上限"
-              privacyBadge="仅自己与 AI 可见"
+              label="期望人均预算上限"
+              privacyBadge="仅用于筛选方案，不向同伴展示具体金额"
               placeholder="留空不设限"
             />
             <div className="whisper-preset-row">
@@ -458,14 +470,14 @@ export function TripCollaborateView({
                 style={{ marginLeft: "auto" }}
                 disabled={busy}
               >
-                {busy ? "正在保存…" : "保存底线"}
+                {busy ? "正在保存…" : "保存预算"}
               </button>
             </div>
           </form>
 
-          <div className="whisper-contrast-box" aria-label="预算隐私双视角对照">
+          <div className="whisper-contrast-box" aria-label="预算展示说明">
             <div className="whisper-view-tile is-private">
-              <small>🔒 仅你与 AI 可见</small>
+              <small>仅自己可见</small>
               <strong>
                 {budgetDraft.trim()
                   ? `¥${budgetDraft.trim()}`
@@ -475,16 +487,16 @@ export function TripCollaborateView({
                       ? "不设上限"
                       : money(myBudgetCents)}
               </strong>
-              <span>系统据此悄悄排除超支方案</span>
+              <span>生成和推荐方案时会优先贴合你的预算</span>
             </div>
             <div className="whisper-view-tile is-public">
-              <small>👀 同伴看到的你</small>
+              <small>同伴看到的提示</small>
               <strong className="whisper-safe-badge">
                 {myBudgetCents === null && !budgetDraft.trim()
-                  ? "未设置上限"
-                  : "预算内 ✓"}
+                  ? "未设上限"
+                  : "预算适配"}
               </strong>
-              <span>永远不显示具体数字，无需尴尬开口</span>
+              <span>只展示是否契合预算，不显示具体金额</span>
             </div>
           </div>
         </div>
@@ -497,7 +509,11 @@ export function TripCollaborateView({
         onChanged={onReloadWorkspace}
       />
 
-      <section className="panel span-6 consensus-planning-panel">
+      <section
+        className="panel span-6 consensus-planning-panel"
+        data-guide-target="consensus-panel"
+        data-focus-hide="participant"
+      >
         <div className="section-title">
           <h2 className="inline-icon-heading">
             <IconCheck size={18} />
@@ -641,7 +657,10 @@ export function TripCollaborateView({
         initialLodging={workspace.lodging ?? null}
       />
 
-      <details className="panel span-12 collapsible-panel">
+      <details
+        className="panel span-12 collapsible-panel"
+        data-guide-target="conflicts-panel"
+      >
         <summary className="collapsible-summary">
           <span className="collapsible-heading">
             <span className="collapsible-title inline-icon-heading">
@@ -693,7 +712,10 @@ export function TripCollaborateView({
         </div>
       </details>
 
-      <details className="panel span-12 collapsible-panel">
+      <details
+        className="panel span-12 collapsible-panel"
+        data-guide-target="add-constraint-panel"
+      >
         <summary className="collapsible-summary">
           <span className="collapsible-heading">
             <span className="collapsible-title">补充我的要求</span>
@@ -748,7 +770,11 @@ export function TripCollaborateView({
         </div>
       </details>
 
-      <details className="panel span-12 collapsible-panel">
+      <details
+        className="panel span-12 collapsible-panel"
+        data-guide-target="signals-panel"
+        data-focus-hide="participant"
+      >
         <summary className="collapsible-summary">
           <span className="collapsible-heading">
             <span className="collapsible-title inline-icon-heading">

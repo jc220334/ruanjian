@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Noto_Serif_SC, Plus_Jakarta_Sans } from "next/font/google";
+import Script from "next/script";
 import type { ReactNode } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
+import { TripGuideAssistant } from "@/components/assistant/TripGuideAssistant";
 
 import "./globals.css";
 
@@ -54,11 +56,14 @@ export default function RootLayout({ children }: RootLayoutProps) {
       className={`${notoSerifSc.variable} ${plusJakartaSans.variable}`}
       suppressHydrationWarning
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-      </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <Script id="theme-init" strategy="afterInteractive">
+          {THEME_INIT_SCRIPT}
+        </Script>
+        <ThemeProvider>
+          {children}
+          <TripGuideAssistant />
+        </ThemeProvider>
       </body>
     </html>
   );

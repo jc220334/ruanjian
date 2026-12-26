@@ -268,7 +268,11 @@ export function TripFinalView({
         )}
       </section>
 
-      <div className="no-print" style={{ marginTop: "1.1rem" }}>
+      <div
+        className="no-print"
+        style={{ marginTop: "1.1rem" }}
+        data-focus-hide="participant"
+      >
         <TripExportBar
           final={final}
           workspace={workspace}
@@ -280,7 +284,7 @@ export function TripFinalView({
       </div>
 
       <div className="bento-grid-12" style={{ marginTop: "1.1rem" }}>
-        <section className="panel span-7">
+        <section className="panel span-7" data-guide-target="final-itinerary">
           <div className="section-title">
             <h2 className="inline-icon-heading">
               <IconClock size={18} />
@@ -427,17 +431,19 @@ export function TripFinalView({
       </section>
 
       {view === "live" && workspace && (
-        <LiveChanges
-          tripId={tripId}
-          member={member}
-          workspace={workspace}
-          plan={final}
-          onPublished={onReload}
-          prefill={livePrefill}
-        />
+        <div data-guide-target="live-changes">
+          <LiveChanges
+            tripId={tripId}
+            member={member}
+            workspace={workspace}
+            plan={final}
+            onPublished={onReload}
+            prefill={livePrefill}
+          />
+        </div>
       )}
 
-      <div style={{ marginTop: "1.25rem" }}>
+      <div style={{ marginTop: "1.25rem" }} data-focus-hide="participant">
         <VersionDiffDrawer
           versions={versions}
           currentFinal={final}

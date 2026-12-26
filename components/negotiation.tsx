@@ -23,6 +23,7 @@ import {
   IconX,
 } from "@/components/ui-icons";
 import s from "./negotiation.module.css";
+import { notifyGuideRefresh } from "@/lib/assistant/spotlight";
 import { request, dateTime, money } from "@/lib/web-client";
 import {
   activities,
@@ -102,6 +103,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
       });
       setDepartureConsent(false);
       setNotice("已提交变更，请到行中变更页由受影响成员确认。");
+      notifyGuideRefresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -136,6 +138,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
       });
       await load();
       setNotice("私密设置已保存");
+      notifyGuideRefresh();
     } catch (e) {
       setError((e as Error).message);
     } finally {

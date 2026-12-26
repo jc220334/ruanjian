@@ -219,8 +219,9 @@
   left: 10px;
   padding: 0.2rem 0.55rem;
   border-radius: var(--radius-pill);
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
+  box-shadow: var(--accent-rim), var(--shadow-pill);
   font-size: var(--text-xs);
   font-weight: 700;
 }

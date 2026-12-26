@@ -141,19 +141,19 @@ details.panel.collapsible-panel {
   top: 0;
   left: 0;
   right: 0;
-  height: 360px;
-  background-image: url("/images/bg/workspace-paper-horizon.jpg");
+  height: 400px;
+  background-image: url("/images/bg/workspace-mineral-wash.jpg");
   background-size: cover;
-  background-position: center 30%;
-  opacity: 0.18;
-  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.4) 55%, transparent 100%);
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.4) 55%, transparent 100%);
+  background-position: center top;
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.5) 58%, transparent 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.5) 58%, transparent 100%);
   pointer-events: none;
   z-index: 0;
 }
 
 [data-theme="dark"] .coastal-shell::before {
-  opacity: 0.1;
+  opacity: 0.14;
 }
 
 .coastal-shell > * {
@@ -169,6 +169,8 @@ details.panel.collapsible-panel {
 
 /* 合并后的单一紧凑协作状态 + 步骤导航条 */
 .collab-unified-wrap {
+  position: relative;
+  z-index: 35;
   width: 100%;
   max-width: 1240px;
   margin: 0.7rem auto 0;
@@ -258,7 +260,7 @@ details.panel.collapsible-panel {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   flex-shrink: 0;
 }
 
@@ -457,7 +459,7 @@ details.panel.collapsible-panel {
 }
 
 .stepper-link.active .stepper-num {
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
 }
 
@@ -646,8 +648,9 @@ details.panel.collapsible-panel {
   width: fit-content;
   padding: 0.24rem 0.75rem;
   border-radius: var(--radius-pill);
-  background: var(--accent-soft);
-  color: var(--accent-destination);
+  background: var(--accent-wash-bg);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-wash-ink);
   font-size: var(--text-xs);
   font-weight: 700;
 }
@@ -656,7 +659,7 @@ details.panel.collapsible-panel {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   flex-shrink: 0;
 }
 
@@ -709,7 +712,7 @@ details.panel.collapsible-panel {
 }
 
 .postcard-avatar.is-me {
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
 }
 
@@ -906,8 +909,10 @@ details.panel.collapsible-panel {
 .journal-day-badge {
   padding: 0.26rem 0.85rem;
   border-radius: var(--radius-pill);
-  background: var(--accent-destination);
-  color: var(--accent-on);
+  background: var(--accent-wash-bg);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-wash-ink);
+  box-shadow: var(--accent-wash-rim);
   font-size: var(--text-xs);
   font-weight: 700;
 }
@@ -945,7 +950,7 @@ details.panel.collapsible-panel {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   border: 3px solid var(--bg-surface);
   box-shadow: 0 0 0 2px var(--accent-border);
 }
@@ -1096,8 +1101,9 @@ details.panel.collapsible-panel {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
+  box-shadow: var(--accent-rim);
   font-size: var(--text-xs);
   font-weight: 800;
   display: grid;
@@ -1265,8 +1271,9 @@ details.panel.collapsible-panel {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
+  box-shadow: var(--accent-rim);
   font-size: var(--text-xs);
   font-weight: 700;
   display: grid;
@@ -1502,8 +1509,9 @@ details.panel.collapsible-panel {
 }
 
 .date-cal-day.is-edge {
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
+  box-shadow: var(--accent-rim);
 }
 
 .date-time-row {
@@ -1872,16 +1880,17 @@ details.panel.collapsible-panel {
   min-height: 46px;
   padding: 0.68rem 1.55rem;
   border-radius: var(--radius-pill);
-  border: 0;
-  background: var(--accent-destination);
+  border: 1px solid
+    color-mix(in srgb, var(--accent-destination) 55%, rgba(255, 255, 255, 0.16));
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
   font-size: var(--text-base);
   font-weight: 700;
-  box-shadow: 0 12px 26px -12px var(--accent-destination);
+  box-shadow: var(--accent-rim), var(--accent-glow);
 }
 
 .composer-submit-pill:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-surface-hover);
   transform: translateY(-1px);
 }
 
@@ -2455,7 +2464,7 @@ input[aria-invalid="true"] {
 }
 
 .avatar.current {
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
 }
 
@@ -2582,8 +2591,10 @@ pre {
 }
 
 .plan-tier-badge.tier-safe {
-  background: var(--accent-destination);
-  color: var(--accent-on);
+  background: var(--accent-wash-bg);
+  color: var(--accent-wash-ink);
+  border: 1px solid var(--accent-border);
+  box-shadow: var(--accent-wash-rim);
 }
 
 .plan-tier-badge.tier-experience {
@@ -2930,7 +2941,7 @@ pre {
 .cost-bar-fill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
 }
 
 .cost-bar-fill.at-risk {
@@ -2985,7 +2996,11 @@ pre {
   top: 0.75rem;
   bottom: 0.75rem;
   width: 2px;
-  background: var(--accent-destination);
+  background: linear-gradient(
+    180deg,
+    var(--accent-destination) 0%,
+    var(--accent-border) 100%
+  );
 }
 
 .timeline-item {
@@ -3005,7 +3020,7 @@ pre {
   height: 12px;
   width: 12px;
   border-radius: 50%;
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   border: 2px solid var(--bg-surface);
 }
 
@@ -3146,9 +3161,10 @@ th {
 }
 
 .vote-btn.active {
-  background: var(--accent-destination);
-  border-color: var(--accent-destination);
-  color: var(--accent-on);
+  background: var(--accent-wash-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-wash-ink);
+  box-shadow: var(--accent-wash-rim);
 }
 
 .vote-list {
@@ -3781,9 +3797,10 @@ th {
 }
 
 .task-check-btn.checked {
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   border-color: var(--accent-destination);
-  color: #fff;
+  color: var(--accent-on);
+  box-shadow: var(--accent-rim);
 }
 
 .task-item-body {
@@ -4107,8 +4124,9 @@ th {
 }
 
 .whisper-view-tile.is-private {
-  border-color: var(--accent-destination);
-  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  background: var(--accent-wash-bg);
+  box-shadow: var(--accent-wash-rim);
 }
 
 .whisper-view-tile small {
@@ -4195,9 +4213,10 @@ th {
 }
 
 .participation-pill.is-active {
-  border-color: var(--accent-destination);
-  background: var(--accent-soft);
-  color: var(--accent-destination);
+  border-color: var(--accent-border);
+  background: var(--accent-wash-bg);
+  color: var(--accent-wash-ink);
+  box-shadow: var(--accent-wash-rim);
 }
 
 .proxy-select-row {
@@ -4274,6 +4293,47 @@ th {
   background: color-mix(in srgb, #b84a39 12%, var(--bg-surface));
   color: var(--status-danger-ink);
   border: 1px solid color-mix(in srgb, #b84a39 30%, transparent);
+}
+
+.decision-empty {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  padding: 1rem 1.25rem;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: linear-gradient(
+    135deg,
+    var(--bg-subtle-soft) 0%,
+    var(--bg-surface) 100%
+  );
+}
+
+.decision-empty-art {
+  width: 120px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: 12px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  background: #faf8f4;
+}
+
+.decision-empty-copy {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.decision-empty-copy strong {
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+}
+
+.decision-empty-copy p {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--ink-secondary);
 }
 
 .decision-list {
@@ -4784,4 +4844,42 @@ th {
   color: var(--ink-secondary);
   font-size: 0.68rem;
   font-weight: 600;
+}
+
+/* ==========================================================================
+   漫游小鸥：聚光高亮脉冲 & 参与者专注模式
+   ========================================================================== */
+@keyframes guideSpotlightPulse {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--accent-destination) 42%, transparent),
+      var(--shadow-card);
+  }
+  45% {
+    box-shadow:
+      0 0 0 6px color-mix(in srgb, var(--accent-destination) 18%, transparent),
+      0 14px 36px -10px color-mix(in srgb, var(--accent-destination) 26%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--accent-destination) 0%, transparent),
+      var(--shadow-card);
+  }
+}
+
+.guide-spotlight-pulse {
+  outline: 2px solid var(--accent-destination) !important;
+  outline-offset: 2px;
+  animation: guideSpotlightPulse 1.15s ease-out 2;
+  transition: outline-color 0.25s ease;
+}
+
+[data-participant-focus="true"] [data-focus-hide="participant"] {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-spotlight-pulse {
+    animation: none !important;
+  }
 }

@@ -108,16 +108,25 @@ button:disabled {
 
 button.primary,
 .button.primary {
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
-  border-color: var(--accent-destination);
-  box-shadow: 0 8px 20px -10px var(--accent-destination);
+  border-color: color-mix(
+    in srgb,
+    var(--accent-destination) 55%,
+    rgba(255, 255, 255, 0.16)
+  );
+  box-shadow: var(--accent-rim), var(--accent-glow);
 }
 
 button.primary:hover,
 .button.primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--accent-surface-hover);
+  border-color: color-mix(
+    in srgb,
+    var(--accent-hover) 62%,
+    rgba(255, 255, 255, 0.18)
+  );
+  transform: translateY(-1px);
 }
 
 input,
@@ -272,16 +281,31 @@ small {
   border-color: var(--accent-destination);
 }
 
-.glass-pill-btn.is-active,
+.glass-pill-btn.is-active {
+  background: var(--accent-wash-bg);
+  border-color: var(--accent-border);
+  color: var(--accent-wash-ink);
+  box-shadow: var(--accent-wash-rim);
+}
+
 .glass-pill-btn.accent {
-  background: var(--accent-destination);
-  border-color: var(--accent-destination);
+  background: var(--accent-surface-grad);
+  border-color: color-mix(
+    in srgb,
+    var(--accent-destination) 55%,
+    rgba(255, 255, 255, 0.16)
+  );
   color: var(--accent-on);
+  box-shadow: var(--accent-rim), var(--accent-glow);
 }
 
 .glass-pill-btn.accent:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--accent-surface-hover);
+  border-color: color-mix(
+    in srgb,
+    var(--accent-hover) 62%,
+    rgba(255, 255, 255, 0.18)
+  );
 }
 
 .glass-pill-btn.is-liked {
@@ -351,10 +375,10 @@ small {
   width: 34px;
   height: 34px;
   border-radius: var(--radius-sm);
-  background: var(--accent-destination);
+  background: var(--accent-surface-grad);
   color: var(--accent-on);
-  box-shadow: 0 6px 14px -6px var(--accent-destination);
-  transition: background-color 0.25s ease;
+  box-shadow: var(--accent-rim), var(--accent-glow);
+  transition: transform 0.2s var(--ease-fluid);
 }
 
 .accent-dot {
@@ -427,11 +451,26 @@ small {
 }
 
 .site-new-btn {
+  position: relative;
+  overflow: hidden;
   min-height: 36px;
-  padding: 0.36rem 0.95rem;
+  padding: 0.42rem 1.08rem;
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
+  letter-spacing: 0.01em;
   white-space: nowrap;
+}
+
+.site-new-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 48%;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
 }
 
 /* 第二层：行程上下文标签栏 */

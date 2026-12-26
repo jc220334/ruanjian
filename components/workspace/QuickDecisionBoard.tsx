@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import { IconCheck, IconShield, IconSparkles } from "@/components/ui-icons";
 import {
@@ -7,6 +8,7 @@ import {
   evaluateDecisionOutcome,
   resolveDecisionDomain,
 } from "@/lib/decision-policy";
+import { notifyGuideRefresh } from "@/lib/assistant/spotlight";
 import { money, request } from "@/lib/web-client";
 import type {
   DecisionCategory,
@@ -20,27 +22,23 @@ import type {
 
 const PARTICIPATION_OPTIONS: Array<{
   mode: ParticipationMode;
-  emoji: string;
   label: string;
   hint: string;
 }> = [
   {
     mode: "active",
-    emoji: "🙋",
-    label: "亲自参与",
-    hint: "大小决定我都愿意看一眼并表态。",
+    label: "每项都看",
+    hint: "每条提议都会亲自看看再表态。",
   },
   {
     mode: "follow_group",
-    emoji: "🛋️",
-    label: "你们定，钱和隐私问我",
-    hint: "选餐厅、选座位我沉默就是随大流；涉及加钱或隐私必须问我。",
+    label: "日常随大家",
+    hint: "选餐厅、排座位随大家安排，涉及额外费用或个人信息时会提醒我确认。",
   },
   {
     mode: "delegated",
-    emoji: "🤝",
-    label: "授权同伴代理日常决定",
-    hint: "允许指定同伴代我确认日常非敏感项；涉及钱和隐私仍不可代理。",
+    label: "请同伴帮忙定",
+    hint: "常规行程可由指定同伴代为确认，涉及费用或个人信息的事项仍需本人确认。",
   },
 ];
 
@@ -53,28 +51,28 @@ const DECISION_TEMPLATES: Array<{
 }> = [
   {
     category: "dining",
-    chip: "🍜 选餐厅（沉默=你们定）",
+    chip: "晚餐选餐厅",
     title: "晚餐餐厅推荐",
-    proposal: "发起人先定一家人均适中、口碑好的餐厅，有忌口或想换随时否决。",
+    proposal: "先定一家人均适中、口碑好的餐厅，有忌口或想换随时提议。",
   },
   {
     category: "seating",
-    chip: "💺 选座位/分车（沉默=你们定）",
+    chip: "座位与拼车",
     title: "高铁连座与打车分组",
-    proposal: "默认按报名顺序安排相邻座位和出发车辆，想调整直接说。",
+    proposal: "按报名顺序安排相邻座位和出发车辆，想调整随时沟通。",
   },
   {
     category: "money",
-    chip: "💰 费用/加预算（沉默≠同意）",
+    chip: "住宿升级（需加费）",
     title: "住宿升级（需额外付费）",
-    proposal: "将基础房型升级为体验更好的房型，需确认大家是否接受加价。",
+    proposal: "将基础房型升级为体验更好的房型，需大家本人确认是否接受加价。",
     deltaYuan: "150",
   },
   {
     category: "privacy",
-    chip: "🔒 隐私授权（沉默≠同意）",
+    chip: "代订实名信息",
     title: "代购票实名信息确认",
-    proposal: "仅限发起人用于本次统一买票/预约，行程结束后删除，需本人同意。",
+    proposal: "仅用于本次统一订票与预约，行程结束后清理，需本人确认同意。",
   },
 ];
 
@@ -154,6 +152,7 @@ export function QuickDecisionBoard({
     try {
       const msg = await fn();
       await onChanged();
+      notifyGuideRefresh();
       if (msg) setFeedback({ kind: "ok", text: msg });
     } catch (err) {
       setFeedback({
@@ -178,12 +177,12 @@ export function QuickDecisionBoard({
         }),
       });
       if (mode === "delegated" && proxyMemberId) {
-        return `已授权「${memberName(proxyMemberId)}」代理你的日常非敏感决定；涉及钱和隐私仍会问你本人。`;
+        return `已委托「${memberName(proxyMemberId)}」帮忙确认常规行程安排；涉及费用或个人信息仍会提醒你本人确认。`;
       }
       if (mode === "follow_group") {
-        return "已设为「你们定，钱和隐私问我」，可以放心潜水，重要花费一定会等你本人确认。";
+        return "已设为「日常随大家」，选餐厅和排座位会按大家意见推进，涉及费用或个人信息时会等你本人确认。";
       }
-      return "已切换为「亲自参与」模式。";
+      return "已切换为「每项都看」。";
     });
   }
 
@@ -209,7 +208,7 @@ export function QuickDecisionBoard({
       setProposal("");
       setDeltaYuan("");
       setShowCreator(false);
-      return "已发出默认提议，并自动记入你本人的采纳。同伴可一键采纳、否决或随时撤销。";
+      return "已发布小决定，并记录你本人赞成。同伴可随时表态或调整。";
     });
   }
 
@@ -236,9 +235,9 @@ export function QuickDecisionBoard({
       setVetoDraftId(null);
       setVetoReason("");
       if (options?.onBehalfOfMemberId) {
-        return `已代「${memberName(options.onBehalfOfMemberId)}」采纳日常提议（本人可随时反悔撤销）。`;
+        return `已代「${memberName(options.onBehalfOfMemberId)}」确认常规安排（本人可随时调整）。`;
       }
-      return stance === "adopt" ? "已采纳该提议，可随时撤销反悔。" : "已否决该提议，大家会看到你的理由。";
+      return stance === "adopt" ? "已记录你的赞成，可随时调整。" : "已提交你的调整建议，大家会一起参考。";
     });
   }
 
@@ -252,7 +251,7 @@ export function QuickDecisionBoard({
         requestMemberId,
         { method: "DELETE" },
       );
-      return targetMemberId ? "已撤销代理表态。" : "已撤销你的表态，可以重新选择。";
+      return targetMemberId ? "已撤回代为确认的表态。" : "已撤回你的表态，可以重新选择。";
     });
   }
 
@@ -270,7 +269,7 @@ export function QuickDecisionBoard({
         },
       );
       return status === "adopted"
-        ? "已确认落地该决定！"
+        ? "已确认采用该决定！"
         : status === "canceled"
           ? "已取消该提议。"
           : "已重新打开讨论。";
@@ -280,34 +279,35 @@ export function QuickDecisionBoard({
   const activeMode: ParticipationMode = myPref?.participationMode ?? "active";
 
   return (
-    <section className="panel span-12 governance-board">
+    <section
+      className="panel span-12 governance-board"
+      data-guide-target="quick-decisions"
+    >
       <div className="section-title">
         <h2 className="inline-icon-heading">
           <IconSparkles size={18} />
-          省心拍板 · 沉默规则与代理
+          同行小决定
         </h2>
         <button
           type="button"
           className="ghost-btn"
           onClick={() => setShowCreator((v) => !v)}
         >
-          {showCreator ? "收起新建" : member.role === "organizer" ? "+ 发起一个默认提议" : "+ 我也提个小决定"}
+          {showCreator ? "收起" : "+ 发起小决定"}
         </button>
       </div>
 
       <p className="hint" style={{ padding: 0, margin: 0 }}>
-        默认由发起人先给方案，大家只需<strong>一键采纳 / 否决 / 随时反悔</strong>。系统严格区分两种沉默：
-        <strong className="rule-inline-casual">选餐厅/选座位时沉默 =「你们定」</strong>；
-        <strong className="rule-inline-sensitive">涉及钱和隐私时沉默 ≠ 同意，且不可代理</strong>。
+        选餐厅、分座位或升级房型等细节都可以在这里快速定下来；日常安排随心表态，涉及额外费用或个人信息时会等大家各自确认。
       </p>
 
-      {/* 我的参与姿势条 */}
+      {/* 我的参与方式 */}
       <div className="participation-strip">
         <div className="participation-strip-head">
-          <strong>我的参与姿势</strong>
+          <strong>我的参与方式</strong>
           {delegatorsToMe.length > 0 && (
             <span className="proxy-badge">
-              你已被 {delegatorsToMe.map((m) => m.name).join("、")} 授权代理日常非敏感决定（钱/隐私不可代签）
+              已接受 {delegatorsToMe.map((m) => m.name).join("、")} 的委托，可代为确认常规行程安排
             </span>
           )}
         </div>
@@ -329,7 +329,7 @@ export function QuickDecisionBoard({
                     if (!target) {
                       setFeedback({
                         kind: "error",
-                        text: "当前还没有其他同伴可设为代理人，等朋友加入后再选即可。",
+                        text: "当前还没有其他同伴可设为委托对象，等朋友加入后再选即可。",
                       });
                       return;
                     }
@@ -340,7 +340,6 @@ export function QuickDecisionBoard({
                   void savePreference(opt.mode, null);
                 }}
               >
-                <span aria-hidden="true">{opt.emoji}</span>
                 <span>{opt.label}</span>
               </button>
             );
@@ -349,7 +348,7 @@ export function QuickDecisionBoard({
         {activeMode === "delegated" && otherMembers.length > 0 && (
           <div className="proxy-select-row">
             <label>
-              指定日常代理人
+              委托同伴
               <select
                 value={effectiveProxyId}
                 disabled={busy}
@@ -367,7 +366,7 @@ export function QuickDecisionBoard({
               </select>
             </label>
             <span className="hint" style={{ padding: 0 }}>
-              随时可改回自己决定；代理人代签后你也能一键撤销。
+              随时可改回自己确认；同伴帮忙确认后你也可以调整。
             </span>
           </div>
         )}
@@ -433,15 +432,15 @@ export function QuickDecisionBoard({
                   setCategory(e.target.value as DecisionCategory)
                 }
               >
-                <option value="dining">选餐厅（日常 · 沉默=你们定）</option>
-                <option value="seating">选座位/分车（日常 · 沉默=你们定）</option>
-                <option value="spot_order">景点微调（日常 · 沉默=你们定）</option>
-                <option value="money">涉及费用/加预算（敏感 · 沉默≠同意）</option>
-                <option value="privacy">涉及隐私/证件（敏感 · 沉默≠同意）</option>
+                <option value="dining">选餐厅（常规安排）</option>
+                <option value="seating">选座位 / 拼车（常规安排）</option>
+                <option value="spot_order">景点顺序微调（常规安排）</option>
+                <option value="money">费用或预算调整（需本人确认）</option>
+                <option value="privacy">实名 / 订票信息（需本人确认）</option>
               </select>
             </label>
             <label>
-              人均额外费用（元，选填；填大于 0 会自动升为敏感项）
+              人均额外费用（元，选填；大于 0 将自动提醒大家本人确认）
               <input
                 type="number"
                 min={0}
@@ -454,14 +453,14 @@ export function QuickDecisionBoard({
             </label>
           </div>
           <label>
-            你的默认方案（发出后默认记你本人已采纳）
+            推荐方案（发布后默认记录你本人赞成）
             <textarea
               required
               maxLength={300}
               rows={2}
               value={proposal}
               disabled={busy}
-              placeholder="直接写一个推荐选项，让大家只需点「采纳」或「否决」"
+              placeholder="写一个推荐方案，方便同伴快速确认或提出调整"
               onChange={(e) => setProposal(e.target.value)}
             />
           </label>
@@ -474,15 +473,15 @@ export function QuickDecisionBoard({
               }
             >
               {previewDomain === "sensitive"
-                ? "🛡️ 敏感项 · 沉默 ≠ 同意 · 不可代理"
-                : "🕊️ 日常项 · 沉默 =「你们定」· 可代理"}
+                ? "需本人确认 · 涉及费用或个人信息"
+                : "常规安排 · 大家没异议即可推进"}
             </span>
             <button
               type="submit"
               className="primary"
               disabled={busy || !title.trim() || !proposal.trim()}
             >
-              发出默认提议
+              发布小决定
             </button>
           </div>
         </form>
@@ -491,9 +490,25 @@ export function QuickDecisionBoard({
       {/* 决议列表 */}
       {governance.quickDecisions.length === 0 ? (
         <div className="decision-empty">
-          <p className="muted" style={{ margin: 0 }}>
-            还没有发起小决定。点击右上角「+ 发起一个默认提议」，体验“选餐厅沉默算你们定，加预算沉默不算同意”。
-          </p>
+          <Image
+            src="/images/bg/decision-empty-vignette.jpg"
+            alt=""
+            width={160}
+            height={120}
+            className="decision-empty-art"
+          />
+          <div className="decision-empty-copy">
+            <strong>
+              {member.role === "organizer"
+                ? "还没有待定的小事"
+                : "暂时还没有待确认的小决定"}
+            </strong>
+            <p>
+              {member.role === "organizer"
+                ? "需要定餐厅、分座位或升级房型时，点右上角「+ 发起小决定」，同伴就能轻松确认。"
+                : "发起人或同伴提出选餐厅、拼车等安排时，会自动出现在这里等你查看。"}
+            </p>
+          </div>
         </div>
       ) : (
         <div className="decision-list">
@@ -548,7 +563,7 @@ export function QuickDecisionBoard({
                           {outcome.silenceRuleLabel}
                         </>
                       ) : (
-                        <>🕊️ {outcome.silenceRuleLabel}</>
+                        outcome.silenceRuleLabel
                       )}
                     </span>
                     {decision.estimatedDeltaCents ? (
@@ -564,7 +579,7 @@ export function QuickDecisionBoard({
                             : "pill"
                         }
                       >
-                        {decision.status === "adopted" ? "已落地" : "已取消"}
+                        {decision.status === "adopted" ? "已采用" : "已取消"}
                       </span>
                     )}
                   </div>
@@ -586,8 +601,8 @@ export function QuickDecisionBoard({
                           <IconCheck size={11} />
                           {memberName(id)}
                           {resp?.isProxy
-                            ? `（${memberName(resp.actedByMemberId)}代）`
-                            : " 采纳"}
+                            ? `（${memberName(resp.actedByMemberId)}代确认）`
+                            : " 赞成"}
                         </span>
                       );
                     })}
@@ -597,14 +612,14 @@ export function QuickDecisionBoard({
                       );
                       return (
                         <span key={`v-${id}`} className="pill is-veto">
-                          {memberName(id)} 否决
+                          {memberName(id)} 建议调整
                           {resp?.reason ? `：${resp.reason}` : ""}
                         </span>
                       );
                     })}
                     {outcome.silentFollowMemberIds.map((id) => (
                       <span key={`sf-${id}`} className="pill is-silent-follow">
-                        {memberName(id)}（沉默=你们定）
+                        {memberName(id)}（随大家）
                       </span>
                     ))}
                     {outcome.awaitingExplicitMemberIds.map((id) => (
@@ -625,7 +640,7 @@ export function QuickDecisionBoard({
                       }
                       onClick={() => void respond(decision, "adopt")}
                     >
-                      ✓ 一键采纳
+                      赞成
                     </button>
                     <button
                       type="button"
@@ -642,7 +657,7 @@ export function QuickDecisionBoard({
                         );
                       }}
                     >
-                      ✕ 否决
+                      想换个方案
                     </button>
                     {myResponse && (
                       <button
@@ -651,7 +666,7 @@ export function QuickDecisionBoard({
                         className="ghost-btn"
                         onClick={() => void revoke(decision.id)}
                       >
-                        ↩ 撤销我的表态（反悔）
+                        撤回表态
                       </button>
                     )}
 
@@ -667,7 +682,7 @@ export function QuickDecisionBoard({
                           })
                         }
                       >
-                        🤝 代 {m.name} 采纳
+                        代 {m.name} 确认
                       </button>
                     ))}
                     {myProxiedResponses.map((r) => (
@@ -678,13 +693,13 @@ export function QuickDecisionBoard({
                         className="ghost-btn"
                         onClick={() => void revoke(decision.id, r.memberId)}
                       >
-                        撤销代 {memberName(r.memberId)} 表态
+                        撤回代 {memberName(r.memberId)} 确认
                       </button>
                     ))}
                     {proxyBlockedSilent.length > 0 && (
                       <span className="proxy-locked-hint">
-                        🔒 涉及钱/隐私，不可代{" "}
-                        {proxyBlockedSilent.map((m) => m.name).join("、")} 表态
+                        涉及费用或个人信息，需等待{" "}
+                        {proxyBlockedSilent.map((m) => m.name).join("、")} 本人确认
                       </span>
                     )}
 
@@ -701,7 +716,7 @@ export function QuickDecisionBoard({
                         }
                         onClick={() => void setStatus(decision.id, "adopted")}
                       >
-                        {outcome.canProceed ? "确认落地" : "等待本人确认 / 协商"}
+                        {outcome.canProceed ? "确认采用" : "等待本人确认"}
                       </button>
                     )}
                   </div>
@@ -715,7 +730,7 @@ export function QuickDecisionBoard({
                       className="ghost-btn"
                       onClick={() => void setStatus(decision.id, "open")}
                     >
-                      ↩ 重新打开（反悔重议）
+                      重新讨论
                     </button>
                   </div>
                 )}
@@ -736,7 +751,7 @@ export function QuickDecisionBoard({
                       onChange={(e) => setVetoReason(e.target.value)}
                     />
                     <button type="submit" className="primary" disabled={busy}>
-                      提交否决
+                      提交建议
                     </button>
                     <button
                       type="button"

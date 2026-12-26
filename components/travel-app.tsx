@@ -48,6 +48,7 @@ import {
   IconWallet,
   IconZap,
 } from "@/components/ui-icons";
+import { notifyGuideRefresh } from "@/lib/assistant/spotlight";
 import {
   request,
   RequestError,
@@ -249,6 +250,7 @@ export function TravelApp({
     setRain(false);
     setRepair(null);
     setIdentity(value);
+    notifyGuideRefresh();
   }
   async function act(task: () => Promise<void>) {
     if (busy) return;
@@ -257,6 +259,7 @@ export function TravelApp({
     setNotice("");
     try {
       await task();
+      notifyGuideRefresh();
     } catch (e) {
       setError(e as RequestError);
     } finally {
@@ -829,7 +832,7 @@ export function TravelApp({
                     </>
                   }
                 />
-                <div className="progress-rings-row">
+                <div className="progress-rings-row" data-focus-hide="participant">
                   <ProgressRingPill
                     percent={Math.min(100, Math.round((workspace.consensus.agreed.length / Math.max(1, workspace.signals.length)) * 100))}
                     title={`${workspace.consensus.agreed.length} 项共识已对齐`}
@@ -843,7 +846,11 @@ export function TravelApp({
                   />
                 </div>
                 <div className="bento-grid-12">
-                  <section className="panel span-5">
+                  <section
+                    className="panel span-5"
+                    data-guide-target="consensus-panel"
+                    data-focus-hide="participant"
+                  >
                     <div className="section-title">
                       <h2 className="inline-icon-heading">
                         <IconCheck size={18} />
@@ -865,7 +872,10 @@ export function TravelApp({
                       <p key={u.id}>{u.question}</p>
                     ))}
                   </section>
-                  <section className="panel span-7">
+                  <section
+                    className="panel span-7"
+                    data-guide-target="conflicts-panel"
+                  >
                     <div className="section-title">
                       <h2 className="inline-icon-heading">
                         <IconShield size={18} />
@@ -935,7 +945,11 @@ export function TravelApp({
                       </article>
                     ))}
                   </section>
-                  <section className="panel span-12">
+                  <section
+                    className="panel span-12"
+                    data-guide-target="signals-panel"
+                    data-focus-hide="participant"
+                  >
                     <div className="section-title">
                       <h2 className="inline-icon-heading">
                         <IconFileText size={18} />
@@ -1148,7 +1162,10 @@ export function TravelApp({
                   }
                 />
                 <div className="bento-grid-12">
-                  <section className="panel span-7">
+                  <section
+                    className="panel span-7"
+                    data-guide-target="conflicts-panel"
+                  >
                     <div className="section-title">
                       <h2 className="inline-icon-heading">
                         <IconClock size={18} />

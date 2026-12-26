@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FinalizePlanResult } from "@/ai";
 import { FinalDraftEditor } from "@/components/final-draft-editor";
 import {
@@ -213,6 +213,11 @@ export function TripPlansView({
   readable: (text: string) => string;
 }) {
   const [mapDestination, setMapDestination] = useState<string | null>(null);
+  const receiptRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!finalPreview?.finalizationId) return;
+    receiptRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [finalPreview?.finalizationId]);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       try {
@@ -270,7 +275,7 @@ export function TripPlansView({
           {destinationReady ? (
             <>
               {organizer && (
-                <section className="panel">
+                <section className="panel" data-guide-target="generate-plans">
                   <div className="section-title">
                     <h2>AI 生成三套备选方案</h2>
                     <button
@@ -303,7 +308,10 @@ export function TripPlansView({
                 });
                 const isExplicitRec = explicitRecommendedId === recommendedPlan.id;
                 return (
-                  <section className="panel recommended-quick-bar">
+                  <section
+                    className="panel recommended-quick-bar"
+                    data-guide-target="recommended-plan"
+                  >
                     <div className="recommended-quick-head">
                       <div>
                         <span className="recommended-kicker">
@@ -330,7 +338,7 @@ export function TripPlansView({
                             void onVotePlan(recommendedPlan.id, "acceptable")
                           }
                         >
-                          ✓ 一键采纳主推
+                          赞成主推方案
                         </button>
                         <button
                           type="button"
@@ -349,7 +357,7 @@ export function TripPlansView({
                             )
                           }
                         >
-                          ✕ 否决
+                          想换个方案
                         </button>
                         {recMyStance && (
                           <button
@@ -360,29 +368,42 @@ export function TripPlansView({
                               void onRevokeVotePlan(recommendedPlan.id)
                             }
                           >
-                            ↩ 撤销（反悔）
+                            撤回表态
                           </button>
                         )}
+                        {organizer &&
+                          recommendedPlan.hardConstraintStatus !== "failed" && (
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={busy}
+                              onClick={() =>
+                                void onFinalizePlan(recommendedPlan.id)
+                              }
+                            >
+                              {busy ? "正在整理定稿…" : "选定主推并预览定稿"}
+                            </button>
+                          )}
                       </div>
                     </div>
                     <div className="recommended-silence-strip">
                       <span>
                         已表态 {recSilence.votedCount}/{workspace.members.length} 人
-                        {recSilence.proxyCount > 0 ? `（含代理 ${recSilence.proxyCount} 人）` : ""}
+                        {recSilence.proxyCount > 0 ? `（含代确认 ${recSilence.proxyCount} 人）` : ""}
                       </span>
                       {recSilence.awaitingSensitiveConsentMemberIds.length > 0 ? (
                         <span className="silence-pill is-sensitive">
-                          🛡️ {names(recSilence.awaitingSensitiveConsentMemberIds)}{" "}
-                          未表态且涉及预算/冲突：沉默 ≠ 同意，须本人确认
+                          {names(recSilence.awaitingSensitiveConsentMemberIds)}{" "}
+                          尚未表态，涉及预算或行程冲突，需本人确认
                         </span>
                       ) : recSilence.silentFollowMemberIds.length > 0 ? (
                         <span className="silence-pill is-casual">
-                          🕊️ {names(recSilence.silentFollowMemberIds)}{" "}
-                          沉默且无预算风险，默认视为「你们定」
+                          {names(recSilence.silentFollowMemberIds)}{" "}
+                          无预算冲突，暂按大家意见推进
                         </span>
                       ) : (
                         <span className="silence-pill is-casual">
-                          ✓ 全员已表达态度，可直接定稿预览
+                          全员已表达态度，可直接定稿预览
                         </span>
                       )}
                     </div>
@@ -629,7 +650,7 @@ export function TripPlansView({
                                           void onRevokeVotePlan(p.id)
                                         }
                                       >
-                                        ↩ 撤销我的表态（反悔）
+                                        撤回表态
                                       </button>
                                     )}
                                     {silentDelegators.map((m) => {
@@ -654,7 +675,7 @@ export function TripPlansView({
                                               )
                                             }
                                           >
-                                            🤝 代 {m.name} 采纳
+                                            代 {m.name} 确认
                                           </button>
                                         );
                                       }
@@ -663,7 +684,7 @@ export function TripPlansView({
                                           key={`proxy-lock-${m.id}`}
                                           className="proxy-locked-hint"
                                         >
-                                          🔒 涉及钱/底线，不可代 {m.name} 表态
+                                          涉及预算或行程冲突，需等待 {m.name} 本人确认
                                         </span>
                                       );
                                     })}
@@ -677,7 +698,7 @@ export function TripPlansView({
                                           void onRevokeVotePlan(p.id, v.memberId)
                                         }
                                       >
-                                        撤销代 {name(v.memberId)} 表态
+                                        撤回代 {name(v.memberId)} 确认
                                       </button>
                                     ))}
                                   </div>
@@ -760,8 +781,8 @@ export function TripPlansView({
                                     {silenceInfo
                                       .awaitingSensitiveConsentMemberIds.length >
                                     0
-                                      ? `🛡️ ${names(silenceInfo.awaitingSensitiveConsentMemberIds)} 未表态且涉及预算/冲突（沉默 ≠ 同意）`
-                                      : `🕊️ ${names(silenceInfo.silentFollowMemberIds)} 沉默且无预算风险（默认「你们定」）`}
+                                      ? `${names(silenceInfo.awaitingSensitiveConsentMemberIds)} 尚未表态，涉及预算或行程冲突，需本人确认`
+                                      : `${names(silenceInfo.silentFollowMemberIds)} 无预算冲突，暂按大家意见推进`}
                                   </p>
                                 )}
                                 {rejectVotes.map((v) => (
@@ -831,7 +852,11 @@ export function TripPlansView({
       )}
 
       {selected && (
-        <section className="panel final-receipt-shell">
+        <section
+          ref={receiptRef}
+          data-guide-target="final-receipt"
+          className="panel final-receipt-shell"
+        >
           {finalPreview ? (
             <>
               <header className="receipt-header">

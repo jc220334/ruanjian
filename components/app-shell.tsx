@@ -112,7 +112,10 @@ export function AppShell({
                   </nav>
 
                   {tripId && (
-                    <details className="collab-dropdown-menu">
+                    <details
+                      className="collab-dropdown-menu"
+                      data-focus-hide="participant"
+                    >
                       <summary
                         className={
                           hasActiveSecondary

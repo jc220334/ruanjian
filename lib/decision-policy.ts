@@ -43,7 +43,7 @@ export function canActAsProxy(params: {
     return {
       allowed: false,
       reason:
-        "涉及钱与隐私的决定不能由他人代理，且沉默不等于同意，必须由本人亲自确认",
+        "涉及费用或个人信息的决定需由本人亲自确认，暂不能由他人代为确认",
     };
   }
   const pref = params.memberPreferences[params.targetMemberId];
@@ -55,7 +55,7 @@ export function canActAsProxy(params: {
   }
   return {
     allowed: false,
-    reason: "该成员尚未授权你代理日常决定",
+    reason: "该成员尚未委托你代为确认常规行程安排",
   };
 }
 
@@ -110,18 +110,18 @@ export function evaluateDecisionOutcome(params: {
 
   const silenceRuleLabel =
     domain === "sensitive"
-      ? "涉及钱/隐私：沉默 ≠ 同意，不可代理"
-      : "日常决定：沉默 = 你们定，可代理";
+      ? "涉及费用或个人信息 · 需本人确认"
+      : "常规安排 · 随大家意见推进";
 
   let summaryText: string;
   if (vetoedMemberIds.length > 0) {
-    summaryText = `有 ${vetoedMemberIds.length} 人否决，需先调整提议`;
+    summaryText = `有 ${vetoedMemberIds.length} 人建议调整方案`;
   } else if (awaitingExplicitMemberIds.length > 0) {
-    summaryText = `仍有 ${awaitingExplicitMemberIds.length} 人未本人确认（沉默 ≠ 同意），暂不可直接落地`;
+    summaryText = `还有 ${awaitingExplicitMemberIds.length} 人尚未本人确认，确认后即可采用`;
   } else if (silentFollowMemberIds.length > 0) {
-    summaryText = `${adoptedMemberIds.length} 人采纳 · ${silentFollowMemberIds.length} 人沉默视为「你们定」→ 可直接推进`;
+    summaryText = `${adoptedMemberIds.length} 人赞成 · ${silentFollowMemberIds.length} 人随大家意见，可直接采用`;
   } else {
-    summaryText = `${adoptedMemberIds.length} 人已全部确认采纳 → 可直接推进`;
+    summaryText = `${adoptedMemberIds.length} 人已全部确认赞成，可直接采用`;
   }
 
   return {
@@ -172,7 +172,7 @@ export function canProxyPlanVote(params: {
       allowed: false,
       sensitiveBlocked: true,
       reason:
-        "该方案触及该成员的预算/硬冲突底线，涉及钱或底线时不可代理，须由本人亲自确认",
+        "该方案涉及该成员的预算或行程冲突，需由本人亲自确认",
     };
   }
   const proxyCheck = canActAsProxy({
