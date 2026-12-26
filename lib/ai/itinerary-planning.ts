@@ -13,6 +13,8 @@ export type ItineraryPlace = {
 };
 
 export type ItineraryStop = {
+  kind: "place" | "meal";
+  mealType?: "breakfast" | "lunch" | "dinner";
   place: ItineraryPlace;
   startAt: string;
   endAt: string;
@@ -52,8 +54,35 @@ type DayWindow = {
   weekday: number;
 };
 
+type MealWindow = {
+  kind: "breakfast" | "lunch" | "dinner";
+  title: string;
+  startMs: number;
+  endMs: number;
+};
+
 const SHANGHAI_OFFSET_MINUTES = 8 * 60;
 const MINUTE_MS = 60_000;
+const MEAL_TEMPLATES = [
+  {
+    kind: "breakfast",
+    title: "早餐时间",
+    startMinute: 8 * 60 + 30,
+    endMinute: 9 * 60,
+  },
+  {
+    kind: "lunch",
+    title: "午餐时间",
+    startMinute: 12 * 60,
+    endMinute: 13 * 60,
+  },
+  {
+    kind: "dinner",
+    title: "晚餐时间",
+    startMinute: 18 * 60 + 30,
+    endMinute: 19 * 60 + 30,
+  },
+] as const;
 
 function localDateParts(epochMs: number) {
   const shifted = new Date(
@@ -330,24 +359,142 @@ function buildDayWindows(
   return windows;
 }
 
-function visitDurationMinutes(
+function buildMealWindows(day: DayWindow, tripEndMs: number): MealWindow[] {
+  return MEAL_TEMPLATES.map((meal) => {
+    const durationMs =
+      (meal.endMinute - meal.startMinute) * MINUTE_MS;
+    if (meal.kind === "dinner") {
+      const earliestStartMs = day.dayMidnightMs + 17.5 * 60 * MINUTE_MS;
+      const preferredStartMs =
+        day.dayMidnightMs + meal.startMinute * MINUTE_MS;
+      const startMs = Math.max(
+        earliestStartMs,
+        Math.min(preferredStartMs, tripEndMs - durationMs),
+      );
+      return {
+        kind: meal.kind,
+        title: meal.title,
+        startMs,
+        endMs: startMs + durationMs,
+      };
+    }
+    const startMs = day.dayMidnightMs + meal.startMinute * MINUTE_MS;
+    return {
+      kind: meal.kind,
+      title: meal.title,
+      startMs,
+      endMs: startMs + durationMs,
+    };
+  }).filter(
+    (meal) => meal.startMs >= day.startMs && meal.endMs <= tripEndMs,
+  );
+}
+
+function avoidMealWindows(
+  startMs: number,
+  durationMs: number,
+  meals: readonly MealWindow[],
+  fromIndex: number,
+): number {
+  let candidate = startMs;
+  for (let index = fromIndex; index < meals.length; index += 1) {
+    const meal = meals[index];
+    if (candidate + durationMs <= meal.startMs) break;
+    if (candidate >= meal.endMs) continue;
+    candidate = meal.endMs;
+  }
+  return candidate;
+}
+
+function visitTimeBudgetMinutes(
   profile: ItineraryProfile,
   placeCount: number,
   dayWindows: DayWindow[],
+  reservedMealMinutes: number,
 ): number {
-  const preferred =
-    profile === "safe" ? 90 : profile === "experience" ? 90 : 60;
   const maximum =
-    profile === "safe" ? 135 : profile === "experience" ? 150 : 90;
+    profile === "safe" ? 180 : profile === "experience" ? 240 : 120;
   const totalMinutes = dayWindows.reduce(
     (sum, window) => sum + (window.endMs - window.startMs) / MINUTE_MS,
     0,
-  );
+  ) - reservedMealMinutes;
   const roughTravelReserve = Math.max(15, placeCount > 1 ? 25 : 0);
   const fairShare = Math.floor(
     (totalMinutes / Math.max(1, placeCount + 1) - roughTravelReserve) * 0.85,
   );
-  return Math.max(30, Math.min(maximum, preferred, fairShare || preferred));
+  return Math.max(30, Math.min(maximum, fairShare || 90));
+}
+
+const VISIT_DURATION_RULES = [
+  {
+    pattern: /迪士尼|环球影城|长隆|欢乐谷|主题乐园|游乐园|海洋公园|野生动物园/,
+    minutes: 210,
+  },
+  {
+    pattern: /国家公园|森林公园|自然保护区|大峡谷|雪山|登山|索道|古镇|古城|水乡|度假区|风景区/,
+    minutes: 120,
+  },
+  {
+    pattern: /博物馆|博物院|美术馆|科技馆|展览馆/,
+    minutes: 90,
+  },
+  {
+    pattern: /动物园|植物园|水族馆|乐园/,
+    minutes: 105,
+  },
+  {
+    pattern: /纪念馆|故居|遗址|石窟|陵墓|宫殿|故宫|城墙|古建筑/,
+    minutes: 75,
+  },
+  {
+    pattern: /湿地|公园|广场|海滩|沙滩|湖|江边|滨江|滨湖|步道/,
+    minutes: 60,
+  },
+  {
+    pattern: /寺|庙|祠|教堂|观景台|钟楼|鼓楼|塔/,
+    minutes: 45,
+  },
+  {
+    pattern: /街|巷|路|夜市|市场|商圈|购物|美食|集市/,
+    minutes: 45,
+  },
+] as const;
+
+export function estimateVisitDurationMinutes(
+  place: ItineraryPlace,
+  profile: ItineraryProfile,
+  fairShareMinutes: number,
+): number {
+  const searchable = `${place.name} ${place.category ?? ""}`.toLocaleLowerCase(
+    "zh-CN",
+  );
+  let baseMinutes: number =
+    VISIT_DURATION_RULES.find((rule) => rule.pattern.test(searchable))
+      ?.minutes ?? 75;
+  const openingRule = parseOpeningHours(place.openingHours);
+  if (openingRule.known && openingRule.windows.length > 0) {
+    const longestWindow = Math.max(
+      ...openingRule.windows.map(
+        (window) => window.endMinute - window.startMinute,
+      ),
+    );
+    if (longestWindow >= 30) {
+      baseMinutes = Math.min(baseMinutes, Math.max(30, longestWindow - 15));
+    }
+  }
+  if ((place.ticketPriceCents ?? 0) >= 15_000 && baseMinutes < 120) {
+    baseMinutes += 30;
+  }
+  const profileFactor =
+    profile === "budget" ? 0.85 : profile === "experience" ? 1.05 : 1;
+  const desiredMinutes = Math.round((baseMinutes * profileFactor) / 5) * 5;
+  const profileMaximum =
+    profile === "safe" ? 180 : profile === "experience" ? 240 : 120;
+  const fairCap = Math.max(45, fairShareMinutes);
+  return Math.max(
+    30,
+    Math.min(desiredMinutes, profileMaximum, fairCap),
+  );
 }
 
 function nextWeekday(weekday: number): number {
@@ -415,10 +562,20 @@ export function buildItinerarySchedule(params: {
   }
 
   const dayWindows = buildDayWindows(startMs, endMs, params.profile);
-  const durationMinutes = visitDurationMinutes(
+  const mealWindowsByDay = dayWindows.map((day) =>
+    buildMealWindows(day, endMs),
+  );
+  const reservedMealMinutes = mealWindowsByDay
+    .flat()
+    .reduce(
+      (sum, meal) => sum + (meal.endMs - meal.startMs) / MINUTE_MS,
+      0,
+    );
+  const visitBudgetMinutes = visitTimeBudgetMinutes(
     params.profile,
     validPlaces.length,
     dayWindows,
+    reservedMealMinutes,
   );
   const preferredIndex = new Map(
     (params.preferredOrder ?? []).map((name, index) => [
@@ -433,11 +590,48 @@ export function buildItinerarySchedule(params: {
   }));
   const stops: ItineraryStop[] = [];
 
-  for (const day of dayWindows) {
+  for (const [dayIndex, day] of dayWindows.entries()) {
     let cursorMs = day.startMs;
     let previousPlace: ItineraryPlace | null = params.lodging ?? null;
+    const mealWindows = mealWindowsByDay[dayIndex];
+    let mealIndex = 0;
+    const pushMealStop = (meal: MealWindow) => {
+      const anchor = previousPlace ?? params.lodging ?? validPlaces[0];
+      stops.push({
+        kind: "meal",
+        mealType: meal.kind,
+        place: {
+          id: `meal-${meal.kind}`,
+          name: meal.title,
+          address: "就近用餐，具体餐厅待确认",
+          category: "用餐",
+          latitude: anchor.latitude,
+          longitude: anchor.longitude,
+        },
+        startAt: formatShanghai(meal.startMs),
+        endAt: formatShanghai(meal.endMs),
+        travelFromPreviousMinutes: 0,
+        estimatedTravelCostCents: 0,
+        reason: "固定预留用餐时间",
+      });
+      cursorMs = Math.max(cursorMs, meal.endMs);
+    };
 
-    while (remaining.length > 0 && cursorMs < day.endMs) {
+    while (true) {
+      while (
+        mealIndex < mealWindows.length &&
+        mealWindows[mealIndex].startMs <= cursorMs
+      ) {
+        pushMealStop(mealWindows[mealIndex]);
+        mealIndex += 1;
+      }
+      if (remaining.length === 0 || cursorMs >= day.endMs) {
+        while (mealIndex < mealWindows.length) {
+          pushMealStop(mealWindows[mealIndex]);
+          mealIndex += 1;
+        }
+        break;
+      }
       const options = remaining
         .map((item) => {
           const openingWindows = item.openingRule.known
@@ -462,8 +656,18 @@ export function buildItinerarySchedule(params: {
           const returnMs = returnTravel.minutes * MINUTE_MS;
           const arrivalMs =
             cursorMs + travel.minutes * MINUTE_MS;
+          const durationMinutes = estimateVisitDurationMinutes(
+            item.place,
+            params.profile,
+            visitBudgetMinutes,
+          );
           const durationMs = durationMinutes * MINUTE_MS;
-          let startCandidate = arrivalMs;
+          let startCandidate = avoidMealWindows(
+            arrivalMs,
+            durationMs,
+            mealWindows,
+            mealIndex,
+          );
           let endCandidate = startCandidate + durationMs;
 
           if (openingWindows) {
@@ -475,7 +679,12 @@ export function buildItinerarySchedule(params: {
               const closesAt =
                 day.dayMidnightMs +
                 openingWindow.endMinute * MINUTE_MS;
-              const start = Math.max(arrivalMs, opensAt);
+              const start = avoidMealWindows(
+                Math.max(arrivalMs, opensAt),
+                durationMs,
+                mealWindows,
+                mealIndex,
+              );
               if (
                 start + durationMs <= closesAt &&
                 start + durationMs + returnMs <= day.endMs
@@ -550,9 +759,25 @@ export function buildItinerarySchedule(params: {
         .sort((left, right) => left.score - right.score);
 
       const chosen = options[0];
-      if (!chosen) break;
+      if (!chosen) {
+        if (mealIndex < mealWindows.length) {
+          pushMealStop(mealWindows[mealIndex]);
+          mealIndex += 1;
+          continue;
+        }
+        break;
+      }
+
+      while (
+        mealIndex < mealWindows.length &&
+        mealWindows[mealIndex].endMs <= chosen.startMs
+      ) {
+        pushMealStop(mealWindows[mealIndex]);
+        mealIndex += 1;
+      }
 
       stops.push({
+        kind: "place",
         place: chosen.place,
         startAt: formatShanghai(chosen.startMs),
         endAt: formatShanghai(chosen.endMs),
@@ -582,7 +807,9 @@ export function buildItinerarySchedule(params: {
         ? "开放时段与旅行时间不足，需要改期、延长时间或替换"
         : "缺少开放时间且行程余量不足，请核对后调整",
     })),
-    visitOrder: stops.map((stop) => stop.place.name),
+    visitOrder: stops
+      .filter((stop) => stop.kind === "place")
+      .map((stop) => stop.place.name),
   };
 }
 

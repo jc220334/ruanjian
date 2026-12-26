@@ -137,15 +137,24 @@ export async function finalizeDatabaseCandidate(
       })
     : null;
   const sharedSegments = itinerary?.stops.length
-    ? itinerary.stops.map((stop, index) => ({
-        id: `selected-place-${index}`,
-        title: `${stop.place.name} · ${stop.reason}`,
-        location: stop.place.address || stop.place.name,
-        startAt: stop.startAt,
-        endAt: stop.endAt,
-        participantIds: allIds,
-        status: "planned" as const,
-      }))
+    ? itinerary.stops.map((stop, index) => {
+        const isMeal = stop.kind === "meal";
+        return {
+          id: isMeal
+            ? `meal-${stop.mealType ?? "meal"}-${index}`
+            : `selected-place-${index}`,
+          title: isMeal
+            ? `${stop.place.name} · 餐厅与费用待确认`
+            : `${stop.place.name} · ${stop.reason}`,
+          location: isMeal
+            ? "就近用餐，具体餐厅待确认"
+            : stop.place.address || stop.place.name,
+          startAt: stop.startAt,
+          endAt: stop.endAt,
+          participantIds: allIds,
+          status: "planned" as const,
+        };
+      })
     : undefined;
   const schedulingRisks =
     itinerary?.unscheduled.map(
