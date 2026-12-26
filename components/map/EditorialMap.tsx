@@ -17,7 +17,6 @@ import { useTheme } from "@/components/theme-provider";
 import {
   IconLayers,
   IconList,
-  IconMaximize,
   IconPlus,
 } from "@/components/ui-icons";
 import { resolveCityMapContext } from "@/lib/city-map-context";
@@ -270,7 +269,10 @@ function EditorialMapInner({
     Record<string, ResolvedDayRouteLeg[]>
   >({});
   const [routesLoading, setRoutesLoading] = useState(false);
-  const [routeAnimationEnabled, setRouteAnimationEnabled] = useState(true);
+  // Read-only journal/preview maps start stable; animation remains opt-in.
+  const [routeAnimationEnabled, setRouteAnimationEnabled] = useState(
+    () => !readOnly,
+  );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 720, height: 560 });
@@ -314,25 +316,6 @@ function EditorialMapInner({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const onWheel = (event: WheelEvent) => {
-      // Capture the wheel before Baidu GL or the page can scroll the window.
-      event.preventDefault();
-      if (isBaiduMode) return;
-      const delta = event.deltaY > 0 ? -0.35 : 0.35;
-      setViewport((prev) => ({
-        ...prev,
-        zoom: Math.max(8.5, Math.min(16, prev.zoom + delta)),
-      }));
-    };
-    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
-    return () => {
-      el.removeEventListener("wheel", onWheel, { capture: true });
-    };
-  }, [isBaiduMode]);
 
   const animateViewportTo = useCallback(
     (targetCenter: [number, number], targetZoom: number, durationMs = 500) => {
@@ -618,54 +601,6 @@ function EditorialMapInner({
     [viewport.center, viewport.zoom, size.width, size.height],
   );
 
-  const handleRecenter = useCallback(() => {
-    if (isBaiduMode && baiduHandleRef.current) {
-      const pts =
-        activeDay && activeDay.items.length > 0
-          ? activeDay.items.map((i) => ({
-              coords: i.coordinates,
-              coordSystem: i.coordSystem,
-            }))
-          : days.flatMap((d) =>
-              d.items.map((i) => ({
-                coords: i.coordinates,
-                coordSystem: i.coordSystem,
-              })),
-            );
-      baiduHandleRef.current.fitPoints(
-        pts.length
-          ? pts
-          : [{ coords: center, coordSystem: centerCoordSystem }],
-      );
-      return;
-    }
-
-    const pts =
-      activeDay && activeDay.items.length > 0
-        ? activeDay.items.map((i) =>
-            toGcj02Coords(i.coordinates, i.coordSystem),
-          )
-        : allGcjCoords;
-    const fallbackCenter = toGcj02Coords(center, centerCoordSystem);
-    const fitted = computeFitBounds(
-      pts.length ? pts : [fallbackCenter],
-      size.width,
-      size.height,
-      getSafeFitPadding(size.height),
-    );
-    animateViewportTo(fitted.center, fitted.zoom, 460);
-  }, [
-    isBaiduMode,
-    activeDay,
-    days,
-    allGcjCoords,
-    center,
-    centerCoordSystem,
-    size.width,
-    size.height,
-    animateViewportTo,
-  ]);
-
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isBaiduMode) return;
     if ((e.target as HTMLElement).closest("[data-map-interactive='true']")) {
@@ -760,7 +695,8 @@ function EditorialMapInner({
         const dist = Math.hypot(dx, dy);
         if (dist < 36) {
           const angle = dist < 1 ? j * 1.1 : Math.atan2(dy, dx);
-          const push = Math.min(18, (36 - dist) / 2 + 4);
+          // Keep displacement continuous to zero at the collision threshold.
+          const push = Math.min(18, (36 - dist) / 2);
           adjusted[i].x -= Math.cos(angle) * push;
           adjusted[i].y -= Math.sin(angle) * push;
           adjusted[j].x += Math.cos(angle) * push;
@@ -1020,21 +956,6 @@ function EditorialMapInner({
       role="region"
       aria-label="目的地路线地图"
       tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "+" || e.key === "=") {
-          if (isBaiduMode) {
-            baiduHandleRef.current?.zoomIn();
-          } else {
-            setViewport((v) => ({ ...v, zoom: Math.min(16, v.zoom + 0.5) }));
-          }
-        } else if (e.key === "-") {
-          if (isBaiduMode) {
-            baiduHandleRef.current?.zoomOut();
-          } else {
-            setViewport((v) => ({ ...v, zoom: Math.max(8.5, v.zoom - 0.5) }));
-          }
-        }
-      }}
     >
       {isBaiduMode ? (
         <div className="editorial-map-plane">
@@ -1489,45 +1410,6 @@ function EditorialMapInner({
             </span>
           </button>
         )}
-        <button
-          type="button"
-          className="glass-icon-btn"
-          onClick={handleRecenter}
-          aria-label="居中显示当天路线"
-          title="居中当天路线"
-        >
-          <IconMaximize size={15} />
-        </button>
-        <div className="glass-zoom-group" role="group" aria-label="地图缩放">
-          <button
-            type="button"
-            className="glass-icon-btn"
-            onClick={() => {
-              if (isBaiduMode) {
-                baiduHandleRef.current?.zoomIn();
-              } else {
-                setViewport((v) => ({ ...v, zoom: Math.min(16, v.zoom + 0.7) }));
-              }
-            }}
-            aria-label="放大地图"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="glass-icon-btn"
-            onClick={() => {
-              if (isBaiduMode) {
-                baiduHandleRef.current?.zoomOut();
-              } else {
-                setViewport((v) => ({ ...v, zoom: Math.max(8.5, v.zoom - 0.7) }));
-              }
-            }}
-            aria-label="缩小地图"
-          >
-            −
-          </button>
-        </div>
         {showDegradeToggle && (
           <button
             type="button"

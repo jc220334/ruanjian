@@ -56,6 +56,8 @@ export interface BMapGLLabel extends BMapGLOverlay {
 export interface BMapGLMapInstance {
   centerAndZoom(point: BMapGLPoint, zoom: number): void;
   enableScrollWheelZoom(enable?: boolean): void;
+  disableDoubleClickZoom?(): void;
+  disablePinchToZoom?(): void;
   setMapStyleV2(style: { styleJson?: unknown[]; styleId?: string }): void;
   setMapType?(mapType: unknown): void;
   setDisplayOptions?(options: BMapGLDisplayOptions): void;
@@ -72,8 +74,6 @@ export interface BMapGLMapInstance {
   setZoom?(zoom: number): void;
   flyTo?(point: BMapGLPoint, zoom?: number): void;
   setTilt(tilt: number): void;
-  zoomIn(): void;
-  zoomOut(): void;
   getZoom(): number;
   getCenter(): BMapGLPoint;
   pointToPixel(point: BMapGLPoint): BMapGLPixel;

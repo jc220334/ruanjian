@@ -288,11 +288,6 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
                   }
                   onClick={() => {
                     tripCanvasActions.setActiveDay(d.dayIndex);
-                    if (d.items.length > 0) {
-                      tripCanvasActions.fitBounds(
-                        d.items.map((i) => i.coordinates),
-                      );
-                    }
                   }}
                 >
                   Day {d.dayIndex}
