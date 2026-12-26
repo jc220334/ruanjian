@@ -871,10 +871,45 @@ export const BaiduMapGLCanvas = forwardRef<
       const bPoints: BMapGLPoint[] = resolved.map(
         ([lng, lat]) => new BMapGL.Point(lng, lat),
       );
-      map.setViewport(bPoints, {
-        margins: [64, 140, 72, 64],
-        enableAnimation: false,
-      });
+      const host = hostRef.current;
+      const rect = host?.getBoundingClientRect();
+      if (rect && rect.width > 60 && rect.height > 60) {
+        const lngs = resolved.map(([lng]) => lng);
+        const lats = resolved.map(([, lat]) => lat);
+        const centerPoint = new BMapGL.Point(
+          (Math.min(...lngs) + Math.max(...lngs)) / 2,
+          (Math.min(...lats) + Math.max(...lats)) / 2,
+        );
+        const paddingX = Math.min(52, rect.width * 0.12);
+        const paddingY = Math.min(46, rect.height * 0.16);
+        let low = 7;
+        let high = 18;
+        let best = low;
+        for (let step = 0; step < 10; step += 1) {
+          const zoom = (low + high) / 2;
+          map.centerAndZoom(centerPoint, zoom);
+          const pixels = bPoints.map((point) => map.pointToPixel(point));
+          const fits = pixels.every(
+            (pixel) =>
+              pixel.x >= paddingX &&
+              pixel.x <= rect.width - paddingX &&
+              pixel.y >= paddingY &&
+              pixel.y <= rect.height - paddingY,
+          );
+          if (fits) {
+            best = zoom;
+            low = zoom;
+          } else {
+            high = zoom;
+          }
+        }
+        map.centerAndZoom(centerPoint, best);
+      } else {
+        map.setViewport(bPoints, {
+          margins: [56, 56, 56, 56],
+          enableAnimation: false,
+        });
+      }
       mapMotionRef.current = false;
       emitViewport();
     },
@@ -1089,6 +1124,12 @@ export const BaiduMapGLCanvas = forwardRef<
         `${i.id}:${i.coordinates[0].toFixed(4)},${i.coordinates[1].toFixed(4)}`,
     )
     .join("|");
+  const activeDayLegsSignature = activeDayLegs
+    .map(
+      (leg) =>
+        `${leg.id}:${leg.polyline.length}:${leg.polyline[0]?.join(",") ?? ""}:${leg.polyline.at(-1)?.join(",") ?? ""}`,
+    )
+    .join("|");
 
   useEffect(() => {
     if (!mapReady || !mapRef.current || !didInitialViewportRef.current) return;
@@ -1103,7 +1144,12 @@ export const BaiduMapGLCanvas = forwardRef<
       emitViewport();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapReady, activeDayIndex, activeDayCoordsSignature]);
+  }, [
+    mapReady,
+    activeDayIndex,
+    activeDayCoordsSignature,
+    activeDayLegsSignature,
+  ]);
 
   // 使用纯 React 托管的兄弟层 Canvas 绘制动态流光，不侵入 BMapGL 独占容器 DOM
   useEffect(() => {

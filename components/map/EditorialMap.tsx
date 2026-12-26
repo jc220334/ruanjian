@@ -385,6 +385,16 @@ function EditorialMapInner({
     }
     return resolvedDayRoutes[activeDayCoordsKey] ?? [];
   }, [externalRouteLegs, resolvedDayRoutes, activeDayCoordsKey]);
+  const activeDayLegsSignature = useMemo(
+    () =>
+      activeDayLegs
+        .map(
+          (leg) =>
+            `${leg.id}:${leg.polyline.length}:${leg.polyline[0]?.join(",") ?? ""}:${leg.polyline.at(-1)?.join(",") ?? ""}`,
+        )
+        .join("|"),
+    [activeDayLegs],
+  );
 
   const onDayRoutesResolvedRef = useRef(onDayRoutesResolved);
   useEffect(() => {
@@ -470,7 +480,7 @@ function EditorialMapInner({
   // 非百度 SVG 底图模式下：容器尺寸就绪或切换 Day 时，按当天点位自动缩放居中
   useEffect(() => {
     if (!hasMeasuredSize || isBaiduMode) return;
-    const pts =
+    const itemPoints =
       activeDay && activeDay.items.length > 0
         ? activeDay.items.map((i) =>
             toGcj02Coords(i.coordinates, i.coordSystem),
@@ -478,13 +488,23 @@ function EditorialMapInner({
         : allGcjCoords.length > 0
           ? allGcjCoords
           : [toGcj02Coords([centerLng, centerLat], centerCoordSystem)];
+    const routePoints =
+      activeDay && activeDay.items.length >= 2
+        ? activeDayLegs.flatMap((leg) =>
+            leg.polyline
+              .filter((_, index) => index % 8 === 0)
+              .map((point) => toGcj02Coords(point, "bd09")),
+          )
+        : [];
+    const pts = [...itemPoints, ...routePoints];
     const fitted = computeFitBounds(
       pts,
       size.width,
       size.height,
       getSafeFitPadding(size.height),
     );
-    const duration = didInitialFitRef.current ? 460 : 0;
+    const duration =
+      didInitialFitRef.current && !readOnly ? 460 : 0;
     didInitialFitRef.current = true;
     const rafId = requestAnimationFrame(() => {
       animateViewportTo(fitted.center, fitted.zoom, duration);
@@ -496,10 +516,12 @@ function EditorialMapInner({
     isBaiduMode,
     activeDayIndex,
     activeDayCoordsKey,
+    activeDayLegsSignature,
     centerLng,
     centerLat,
     size.width,
     size.height,
+    readOnly,
   ]);
 
   // 查找某坐标对应的原始 coordSystem，确保 flyTo 精确落位
