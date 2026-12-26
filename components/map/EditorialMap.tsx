@@ -315,6 +315,25 @@ function EditorialMapInner({
     return () => ro.disconnect();
   }, []);
 
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      // Capture the wheel before Baidu GL or the page can scroll the window.
+      event.preventDefault();
+      if (isBaiduMode) return;
+      const delta = event.deltaY > 0 ? -0.35 : 0.35;
+      setViewport((prev) => ({
+        ...prev,
+        zoom: Math.max(8.5, Math.min(16, prev.zoom + delta)),
+      }));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => {
+      el.removeEventListener("wheel", onWheel, { capture: true });
+    };
+  }, [isBaiduMode]);
+
   const animateViewportTo = useCallback(
     (targetCenter: [number, number], targetZoom: number, durationMs = 500) => {
       if (animFrameRef.current) {
@@ -694,16 +713,6 @@ function EditorialMapInner({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (isBaiduMode) return;
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? -0.35 : 0.35;
-    setViewport((prev) => ({
-      ...prev,
-      zoom: Math.max(8.5, Math.min(16, prev.zoom + delta)),
-    }));
-  };
-
   const mapFeatures = useMemo(
     () =>
       isBaiduMode
@@ -1008,7 +1017,6 @@ function EditorialMapInner({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onWheel={handleWheel}
       role="region"
       aria-label="目的地路线地图"
       tabIndex={0}

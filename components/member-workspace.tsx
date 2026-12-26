@@ -625,7 +625,9 @@ export function MemberWorkspace({
           result.recoveryCode,
         );
       }
-      router.push(result.nextPage);
+      // The API just set the new member session cookie; a full navigation
+      // guarantees the destination document is loaded with that session.
+      window.location.assign(result.nextPage);
     });
   }
 

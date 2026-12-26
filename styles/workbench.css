@@ -725,6 +725,7 @@
   cursor: grab;
   user-select: none;
   touch-action: none;
+  overscroll-behavior: contain;
 }
 
 .editorial-map-stage:active {

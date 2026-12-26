@@ -16,6 +16,7 @@ import {
   IconRefresh,
   IconRoute,
   IconUsers,
+  IconX,
 } from "@/components/ui-icons";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
@@ -278,6 +279,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       DestinationRecommendation[]
     >([]),
     [recommendationNotice, setRecommendationNotice] = useState(""),
+    [showRecommendations, setShowRecommendations] = useState(true),
     [lastSearch, setLastSearch] = useState<{
       region: string;
       query: string;
@@ -837,6 +839,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
   }
   async function recommendCities() {
     if (recommendationBusy) return;
+    setShowRecommendations(true);
     setRecommendationBusy(true);
     setRecommendationError("");
     setRecommendationSummary("");
@@ -905,6 +908,7 @@ export function MapPlaces({ tripId }: { tripId: string }) {
   }
   function selectRecommendedCity(city: string) {
     setRegion(city);
+    setShowRecommendations(false);
     sessionStorage.setItem(regionDraftKey(tripId), city);
     if (queryInputRef.current && !queryInputRef.current.value.trim()) {
       queryInputRef.current.value = "景点";
@@ -1139,14 +1143,6 @@ export function MapPlaces({ tripId }: { tripId: string }) {
           </button>
           <button
             type="button"
-            disabled={busy || !lastSearch}
-            onClick={() => void refreshPlaces()}
-          >
-            <IconRefresh size={15} />
-            刷新景点（下一批）
-          </button>
-          <button
-            type="button"
             disabled={recommendationBusy || busy}
             onClick={() => void recommendCities()}
           >
@@ -1160,61 +1156,68 @@ export function MapPlaces({ tripId }: { tripId: string }) {
             {recommendationError}
           </p>
         )}
-        {refreshNotice && (
-          <p className="feedback" role="status">
-            {refreshNotice}
-          </p>
-        )}
         {recommendationNotice && (
           <p className="feedback" role="status">
             {recommendationNotice}
           </p>
         )}
-        {recommendations.length > 0 && (
-          <div className="signal-grid">
-            {recommendations.map((item) => (
-              <article className="signal" key={`${item.city}-${item.region}`}>
-                <div className="section-title">
-                  <h3>
-                    {item.city} · {item.theme}
-                  </h3>
-                  <span className="pill">
-                    {item.withinBudget === null
-                      ? "预算待填写"
-                      : item.withinBudget
-                        ? "预算内"
-                        : "可能超预算"}
-                  </span>
-                </div>
-                <p>{item.whyFit}</p>
-                <p className="hint">
-                  参考总费用 ¥
-                  {(item.estimatedTotalPerPersonCents / 100).toFixed(0)}
-                  /人
-                  {item.distanceKm === null
-                    ? ""
-                    : ` · 距出发地约 ${item.distanceKm} 公里（直线）`}
-                </p>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => selectRecommendedCity(item.city)}
-                >
-                  用 {item.city} 搜索景点
-                </button>
-              </article>
-            ))}
+        {recommendations.length > 0 && showRecommendations && (
+          <div
+            id="destination-recommendations"
+            className="recommendation-results"
+          >
+            <div className="section-title">
+              <h3>推荐城市</h3>
+              <button
+                type="button"
+                className="ghost-btn"
+                aria-label="关闭推荐城市"
+                onClick={() => setShowRecommendations(false)}
+              >
+                <IconX size={15} />
+                关闭
+              </button>
+            </div>
+            <div className="signal-grid">
+              {recommendations.map((item) => (
+                <article className="signal" key={`${item.city}-${item.region}`}>
+                  <div className="section-title">
+                    <h3>
+                      {item.city} · {item.theme}
+                    </h3>
+                    <span className="pill">
+                      {item.withinBudget === null
+                        ? "预算待填写"
+                        : item.withinBudget
+                          ? "预算内"
+                          : "可能超预算"}
+                    </span>
+                  </div>
+                  <p>{item.whyFit}</p>
+                  <p className="hint">
+                    参考总费用 ¥
+                    {(item.estimatedTotalPerPersonCents / 100).toFixed(0)}
+                    /人
+                    {item.distanceKm === null
+                      ? ""
+                      : ` · 距出发地约 ${item.distanceKm} 公里（直线）`}
+                  </p>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => selectRecommendedCity(item.city)}
+                  >
+                    用 {item.city} 搜索景点
+                  </button>
+                </article>
+              ))}
+            </div>
           </div>
         )}
-        {recommendationSummary && (
+        {recommendationSummary && showRecommendations && (
           <p className="hint">
             {recommendationSummary}
             。费用为 AI 估算，距离为百度坐标之间的直线距离。
-          </p>
-        )}
-        {lastSearch && places.length > 0 && (
-          <p className="hint">
-            当前为第 {lastSearch.page + 1} 批搜索结果；刷新会用下一批替换当前卡片。
           </p>
         )}
       </form>
@@ -1297,6 +1300,32 @@ export function MapPlaces({ tripId }: { tripId: string }) {
       </section>
       <div className="bento-grid-12">
         <div className="span-7">
+          {lastSearch && (
+            <div className="places-results-toolbar">
+              <div className="places-results-heading">
+                <strong>
+                  {lastSearch.query || "景点"} · 第 {lastSearch.page + 1} 批
+                </strong>
+                <span>
+                  {places.length} 个可选地点 · 已选 {selected.length} 个
+                </span>
+              </div>
+              <button
+                type="button"
+                className="ghost-btn"
+                disabled={busy}
+                onClick={() => void refreshPlaces()}
+              >
+                <IconRefresh size={15} />
+                {busy ? "正在刷新…" : "刷新地点（下一批）"}
+              </button>
+            </div>
+          )}
+          {refreshNotice && (
+            <p className="feedback places-refresh-notice" role="status">
+              {refreshNotice}
+            </p>
+          )}
           <div className="signal-grid">
             {places.map((p, i) => (
               <article className="panel" key={p.id ?? i}>
