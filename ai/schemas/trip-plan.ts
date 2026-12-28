@@ -232,6 +232,14 @@ export const SharedSegmentSchema = z
     location: NonEmptyStringSchema,
     participantIds: z.array(NonEmptyStringSchema).min(1),
     status: SegmentStatusSchema,
+    // 地图选点使用百度 BD09 坐标；用餐等就近节点复用前一个地点的坐标作为地图锚点。
+    coordinates: z
+      .tuple([
+        z.number().min(-180).max(180),
+        z.number().min(-90).max(90),
+      ])
+      .optional(),
+    coordSystem: z.enum(["gcj02", "bd09"]).optional(),
   })
   .superRefine((seg, ctx) => {
     if (Date.parse(seg.endAt) <= Date.parse(seg.startAt)) {
@@ -269,6 +277,7 @@ export type TravelBranch = z.infer<typeof TravelBranchSchema>;
 export const CostItemSchema = z.object({
   id: NonEmptyStringSchema,
   title: NonEmptyStringSchema,
+  category: z.string().trim().max(80).optional(),
   amountCents: CentsSchema,
   scope: CostScopeSchema,
   participantIds: z.array(NonEmptyStringSchema).min(1),
@@ -410,6 +419,7 @@ export const DraftPlanSchema = z
     destination: NonEmptyStringSchema,
     summary: NonEmptyStringSchema,
     estimatedTotalCostCents: CentsSchema,
+    estimatedLocalTransportCostCents: CentsSchema.optional(),
     estimatedPerPersonRangeCents: z.object({
       min: CentsSchema,
       max: CentsSchema,

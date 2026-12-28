@@ -396,6 +396,57 @@ export async function deleteTripForOrganizer(params: {
   return { deletedTripId: params.tripId };
 }
 
+export async function updateDatabaseTripDates(params: {
+  request: Request;
+  tripId: string;
+  startAt: string;
+  endAt: string;
+}): Promise<{ tripId: string; startAt: string; endAt: string }> {
+  const context = await getActiveMemberContext(
+    params.request,
+    params.tripId,
+  );
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可以修改旅行日期",
+    );
+  }
+  if (context.trip.currentVersion > 0) {
+    throw new MockServiceError(
+      409,
+      "VERSION_CONFLICT",
+      "方案已经发布，不能直接修改旅行日期",
+    );
+  }
+  const start = new Date(params.startAt);
+  const end = new Date(params.endAt);
+  if (
+    !Number.isFinite(start.getTime()) ||
+    !Number.isFinite(end.getTime()) ||
+    end.getTime() <= start.getTime()
+  ) {
+    throw new MockServiceError(
+      400,
+      "INVALID_DATE_RANGE",
+      "返程时间必须晚于出发时间",
+      "endAt",
+    );
+  }
+  const updated = await prisma.trip.update({
+    where: { id: params.tripId },
+    data: { startAt: start, endAt: end },
+    select: { id: true, startAt: true, endAt: true },
+  });
+  notifyTripLiveSync(params.tripId);
+  return {
+    tripId: updated.id,
+    startAt: updated.startAt.toISOString(),
+    endAt: updated.endAt.toISOString(),
+  };
+}
+
 export async function updateDatabaseLodging(params: {
   request: Request;
   tripId: string;

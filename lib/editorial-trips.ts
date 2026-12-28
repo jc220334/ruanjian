@@ -10,6 +10,7 @@ import type { FinalTripPlan, TripWorkspace } from "@/types/trip";
 
 export const CITY_CENTER_COORDS: Record<string, [number, number]> = {
   青岛: [120.33, 36.068],
+  成都: [104.066, 30.572],
   杭州: [120.148, 30.242],
   西安: [108.948, 34.263],
   重庆: [106.578, 29.563],
@@ -3129,6 +3130,24 @@ export function convertFinalPlanToEditorialTrip(
   const baseTemplate = CURATED_TRIP_PLANS.find((t) =>
     rawDest.includes(t.destination.name) || finalPlan.title.includes(t.destination.name),
   );
+  const persistedCoordinates = finalPlan.sharedSegments
+    .map((segment) => segment.coordinates)
+    .filter(
+      (coordinates): coordinates is [number, number] =>
+        Array.isArray(coordinates) &&
+        coordinates.length === 2 &&
+        Number.isFinite(coordinates[0]) &&
+        Number.isFinite(coordinates[1]),
+    );
+  const mapCenter: [number, number] | null =
+    persistedCoordinates.length > 0
+      ? [
+          persistedCoordinates.reduce((sum, point) => sum + point[0], 0) /
+            persistedCoordinates.length,
+          persistedCoordinates.reduce((sum, point) => sum + point[1], 0) /
+            persistedCoordinates.length,
+        ]
+      : null;
   const tripStartIso =
     workspace?.trip.startAt ??
     finalPlan.sharedSegments[0]?.startAt ??
@@ -3164,6 +3183,9 @@ export function convertFinalPlanToEditorialTrip(
       });
       const lngOffset = (idx % 3) * 0.012 - 0.012;
       const latOffset = Math.floor(idx / 3) * 0.008 - 0.004;
+      const persistedSegmentCoordinates = Array.isArray(seg.coordinates)
+        ? seg.coordinates
+        : null;
       return {
         id: seg.id,
         name: displayName,
@@ -3172,9 +3194,14 @@ export function convertFinalPlanToEditorialTrip(
           : seg.title.includes("餐")
             ? "food"
             : "sight",
-        coordinates: templateSpot
-          ? templateSpot.coordinates
-          : [profile.center[0] + lngOffset, profile.center[1] + latOffset],
+        coordinates: persistedSegmentCoordinates
+          ? persistedSegmentCoordinates
+          : templateSpot
+            ? templateSpot.coordinates
+            : [profile.center[0] + lngOffset, profile.center[1] + latOffset],
+        coordSystem: persistedSegmentCoordinates
+          ? seg.coordSystem ?? "bd09"
+          : templateSpot?.coordSystem,
         coverUrl: localPhoto?.url ?? templateSpot?.coverUrl ?? profile.coverUrl,
         startTime: formatTimeHHMM(seg.startAt),
         durationMin: diffMinutes(seg.startAt, seg.endAt),
@@ -3300,7 +3327,9 @@ export function convertFinalPlanToEditorialTrip(
     destination: {
       name: baseTemplate?.destination.name ?? rawDest,
       themeAccent: ACCENT_PALETTES[accentKey].hex,
-      center: baseTemplate?.destination.center ?? profile.center,
+      center:
+        mapCenter ?? baseTemplate?.destination.center ?? profile.center,
+      coordSystem: mapCenter ? "bd09" : baseTemplate?.destination.coordSystem,
     },
     dateRange: { start: startDate, end: endDate },
     pace: "balanced",

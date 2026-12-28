@@ -224,4 +224,104 @@ describe("AI itinerary planning", () => {
       estimateVisitDurationMinutes(place("武侯祠"), "experience", 240),
     ).toBe(45);
   });
+
+  it("records walking and paid taxi transport modes for itinerary legs", () => {
+    const result = buildItinerarySchedule({
+      places: [
+        {
+          name: "酒店旁公园",
+          latitude: 30.652,
+          longitude: 104.053,
+          openingHours: "全天开放",
+        },
+        {
+          name: "远郊景区",
+          latitude: 30.4,
+          longitude: 103.8,
+          openingHours: "08:00-18:00",
+        },
+      ],
+      startAt: "2027-01-10T07:00:00+08:00",
+      endAt: "2027-01-10T22:00:00+08:00",
+      profile: "safe",
+      travelerCount: 2,
+      lodging: {
+        name: "春熙路酒店",
+        latitude: 30.65,
+        longitude: 104.05,
+      },
+    });
+    const placeStops = result.stops.filter((stop) => stop.kind === "place");
+    expect(placeStops.some((stop) => stop.travelMode === "walking")).toBe(true);
+    const paidTaxi = placeStops.find(
+      (stop) =>
+        stop.travelMode === "driving" && stop.estimatedTravelCostCents > 0,
+    );
+    expect(paidTaxi).toBeDefined();
+    expect(paidTaxi?.travelModeLabel).toBe("打车");
+    expect(paidTaxi?.travelStartAt).toBeDefined();
+    expect(paidTaxi?.travelEndAt).toBeDefined();
+    expect(Date.parse(paidTaxi!.travelEndAt!)).toBeGreaterThan(
+      Date.parse(paidTaxi!.travelStartAt!),
+    );
+  });
+
+  it("distributes attractions across all travel days instead of packing early days", () => {
+    const result = buildItinerarySchedule({
+      places: ["第一站", "第二站", "第三站", "第四站"].map((name, index) => ({
+        name,
+        latitude: 30.65 + index * 0.002,
+        longitude: 104.05 + index * 0.002,
+        openingHours: "全天开放",
+      })),
+      startAt: "2027-01-01T08:00:00+08:00",
+      endAt: "2027-01-04T20:00:00+08:00",
+      profile: "safe",
+      travelerCount: 2,
+    });
+    const placeDates = result.stops
+      .filter((stop) => stop.kind === "place")
+      .map((stop) => stop.startAt.slice(0, 10));
+    expect(new Set(placeDates).size).toBe(4);
+    expect(result.unscheduled).toEqual([]);
+  });
+
+  it("uses the morning gap for long-distance transport before lunch", () => {
+    const result = buildItinerarySchedule({
+      places: [
+        {
+          name: "任意远郊景区",
+          latitude: 31.0,
+          longitude: 103.62,
+          openingHours: "08:00-17:30",
+        },
+      ],
+      startAt: "2027-01-04T07:00:00+08:00",
+      endAt: "2027-01-04T22:00:00+08:00",
+      profile: "safe",
+      travelerCount: 2,
+      lodging: {
+        name: "任意城市酒店",
+        latitude: 30.65,
+        longitude: 104.05,
+      },
+    });
+    const visit = result.stops.find((stop) => stop.kind === "place");
+    expect(visit?.travelMode).toBe("driving");
+    expect(visit?.roundTrip).toBe(true);
+    expect(visit?.includedMealLabels).toContain("午餐时间");
+    expect(visit?.travelStartAt).toContain("T09:00:00");
+    expect(Date.parse(visit!.travelEndAt!)).toBeLessThanOrEqual(
+      Date.parse("2027-01-04T12:00:00+08:00"),
+    );
+    expect(visit?.startAt).toContain("T09:00:00");
+    expect(Date.parse(visit!.endAt)).toBeGreaterThanOrEqual(
+      Date.parse("2027-01-04T15:00:00+08:00"),
+    );
+    expect(
+      result.stops.some(
+        (stop) => stop.kind === "meal" && stop.mealType === "lunch",
+      ),
+    ).toBe(false);
+  });
 });

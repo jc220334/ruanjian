@@ -76,6 +76,7 @@ const inviteKey = (id: string) => `weekend:invite:${id}`;
 const recoveryKey = (id: string) => `weekend:recovery:${id}`;
 const previewDraftKey = (id: string) => `weekend:final-preview:${id}`;
 const groupDraftKey = (id: string) => `weekend:groups:${id}`;
+const PREVIEW_DRAFT_VERSION = 2;
 
 const VOTE_STANCE_LABELS: Record<PlanVoteStance, string> = {
   love: "很想体验",
@@ -92,7 +93,11 @@ function savePreviewDraft(
   try {
     sessionStorage.setItem(
       previewDraftKey(tripId),
-      JSON.stringify({ selected, finalPreview }),
+      JSON.stringify({
+        scheduleVersion: PREVIEW_DRAFT_VERSION,
+        selected,
+        finalPreview,
+      }),
     );
   } catch {
     // ignore storage quota errors
@@ -107,10 +112,12 @@ function loadPreviewDraft(tripId: string): {
     const raw = sessionStorage.getItem(previewDraftKey(tripId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
+      scheduleVersion?: unknown;
       selected?: { id?: unknown; version?: unknown };
       finalPreview?: FinalPreviewData;
     };
     if (
+      parsed?.scheduleVersion === PREVIEW_DRAFT_VERSION &&
       typeof parsed?.selected?.id === "string" &&
       typeof parsed?.selected?.version === "number" &&
       parsed?.finalPreview?.finalizationId

@@ -238,6 +238,9 @@ export function TripPlansView({
   const workspaceDestination = resolveConcreteDestination(
     workspace.trip.destinationPreference,
   );
+  const unscheduledWarnings = (finalPreview?.finalPlan.risks ?? []).filter(
+    (risk) => risk.description.includes("暂未排入"),
+  );
   const hasConcretePlan = (plans?.plans ?? []).some((plan) =>
     Boolean(resolveConcreteDestination(plan.destination)),
   );
@@ -908,6 +911,20 @@ export function TripPlansView({
                   </strong>
                 </div>
               </div>
+
+              {unscheduledWarnings.length > 0 && (
+                <div className="unscheduled-stop-alert" role="alert">
+                  <strong>时间不足，以下景点未排入最终行程：</strong>
+                  <ul>
+                    {unscheduledWarnings.map((risk) => (
+                      <li key={risk.id}>{readable(risk.description)}</li>
+                    ))}
+                  </ul>
+                  <p>
+                    可以延长旅行天数、增加当天可用时间、减少景点，或调整返程时间后重新生成最终行程。
+                  </p>
+                </div>
+              )}
 
               {finalPreview.confirmationSummary.blockingReasons.length > 0 && (
                 <div className="feedback error" role="alert">

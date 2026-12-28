@@ -407,6 +407,7 @@ export type PlanSummary = {
   destination: string;
   summary: string;
   estimatedTotalCostCents: number;
+  estimatedLocalTransportCostCents?: number;
   estimatedPerPersonRangeCents: {
     min: number;
     max: number;
@@ -439,6 +440,9 @@ export type TravelSegment = {
   title: string;
   location: string;
   participantIds: string[];
+  /** [经度, 纬度]。旧版本定稿数据可能没有该字段，展示层会按地址补齐。 */
+  coordinates?: [number, number];
+  coordSystem?: "gcj02" | "bd09";
   status:
     | "planned"
     | "confirmed"

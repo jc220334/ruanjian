@@ -7,6 +7,7 @@ import {
   DEMO_FIVE_PERSON_TRAVELOGUE,
   convertFinalPlanToEditorialTrip,
 } from "@/lib/editorial-trips";
+import { hydrateFinalPlanCoordinates } from "@/lib/editorial-plan-coordinates";
 import {
   computeFitBounds,
   detectDayDetour,
@@ -142,6 +143,115 @@ describe("editorial canvas theme & geo utilities", () => {
     expect(converted.days.some((d) => d.items.some((i) => i.isBranch))).toBe(
       true,
     );
+  });
+
+  it("keeps real selected-place coordinates and centers a non-template city on them", () => {
+    const source = demoFinalPlans["plan-experience"];
+    const sharedSegments = [
+      {
+        ...source.sharedSegments[0]!,
+        id: "chengdu-kuanzhai",
+        title: "宽窄巷子",
+        location: "四川省成都市青羊区宽巷子27号",
+        coordinates: [104.0599, 30.6703] as [number, number],
+        coordSystem: "bd09" as const,
+      },
+      {
+        ...source.sharedSegments[1]!,
+        id: "chengdu-museum",
+        title: "成都博物馆",
+        location: "四川省成都市青羊区小河街1号",
+        coordinates: [104.0701, 30.6634] as [number, number],
+        coordSystem: "bd09" as const,
+      },
+    ];
+    const converted = convertFinalPlanToEditorialTrip(
+      {
+        ...source,
+        title: "成都城市漫游",
+        sharedSegments,
+        branches: [],
+      },
+      {
+        ...demoWorkspace,
+        trip: {
+          ...demoWorkspace.trip,
+          destinationPreference: "成都",
+          startAt: "2026-12-18T09:00:00+08:00",
+          endAt: "2026-12-19T18:00:00+08:00",
+        },
+      },
+    );
+
+    expect(converted.destination.name).toBe("成都");
+    expect(converted.destination.center[0]).toBeCloseTo(104.065, 4);
+    expect(converted.destination.center[1]).toBeCloseTo(30.66685, 4);
+    expect(converted.destination.coordSystem).toBe("bd09");
+    const items = converted.days.flatMap((day) => day.items);
+    expect(items.find((item) => item.id === "chengdu-kuanzhai")?.coordinates).toEqual(
+      [104.0599, 30.6703],
+    );
+    expect(items.find((item) => item.id === "chengdu-museum")?.coordinates).toEqual(
+      [104.0701, 30.6634],
+    );
+  });
+
+  it("geocodes legacy addresses once and anchors generic meal stops to real places", async () => {
+    const source = demoFinalPlans["plan-experience"].sharedSegments[0]!;
+    const plan = {
+      ...demoFinalPlans["plan-experience"],
+      branches: [],
+      sharedSegments: [
+        {
+          ...source,
+          id: "legacy-place-a",
+          title: "宽窄巷子",
+          location: "四川省成都市青羊区宽巷子27号",
+          coordinates: undefined,
+          coordSystem: undefined,
+        },
+        {
+          ...source,
+          id: "legacy-meal",
+          title: "午餐时间",
+          location: "就近用餐，具体餐厅待确认",
+          coordinates: undefined,
+          coordSystem: undefined,
+        },
+        {
+          ...source,
+          id: "legacy-place-b",
+          title: "成都博物馆",
+          location: "四川省成都市青羊区小河街1号",
+          coordinates: undefined,
+          coordSystem: undefined,
+        },
+      ],
+    };
+    const geocode = vi.fn(async ({ address }: { address: string }) =>
+      address.includes("宽巷子")
+        ? { longitude: 104.0599, latitude: 30.6703 }
+        : { longitude: 104.0701, latitude: 30.6634 },
+    );
+
+    const hydrated = await hydrateFinalPlanCoordinates(plan, "成都", geocode);
+
+    expect(hydrated.changed).toBe(true);
+    expect(geocode).toHaveBeenCalledTimes(2);
+    expect(hydrated.plan.sharedSegments[0]?.coordinates).toEqual([
+      104.0599, 30.6703,
+    ]);
+    expect(hydrated.plan.sharedSegments[1]?.coordinates).toEqual([
+      104.0599, 30.6703,
+    ]);
+    expect(hydrated.plan.sharedSegments[2]?.coordinates).toEqual([
+      104.0701, 30.6634,
+    ]);
+    expect(
+      hydrated.plan.sharedSegments.every(
+        (segment) => segment.coordSystem === "bd09",
+      ),
+    ).toBe(true);
   });
 
   it("provides a complete and realistic five-person Qingdao travelogue", () => {

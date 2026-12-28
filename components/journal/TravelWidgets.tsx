@@ -11,6 +11,7 @@ import {
 import {
   IconCloudSun,
   IconCompass,
+  IconEdit,
   IconGitBranch,
   IconMapPin,
   IconRefresh,
@@ -427,6 +428,8 @@ export function PostcardHeroBanner({
   members,
   currentMemberId,
   weatherText,
+  onWeatherClick,
+  weatherActive = false,
   actions,
 }: {
   statusBadge: string;
@@ -438,6 +441,8 @@ export function PostcardHeroBanner({
   members: Array<{ id: string; name: string }>;
   currentMemberId?: string;
   weatherText?: string;
+  onWeatherClick?: () => void;
+  weatherActive?: boolean;
   actions?: ReactNode;
 }) {
   const scenicStamp = resolveScenicCityStamp(destinationName);
@@ -498,7 +503,21 @@ export function PostcardHeroBanner({
             </span>
           </div>
 
-          {weatherText && (
+          {weatherText && onWeatherClick && (
+            <button
+              type="button"
+              className={`postcard-weather-pill postcard-date-trigger ${weatherActive ? "is-active" : ""}`}
+              onClick={onWeatherClick}
+              aria-label="修改旅行日期"
+              aria-expanded={weatherActive}
+              title="修改旅行日期"
+            >
+              <IconCloudSun size={15} />
+              <span>{weatherText}</span>
+              <IconEdit size={13} />
+            </button>
+          )}
+          {weatherText && !onWeatherClick && (
             <span className="postcard-weather-pill">
               <IconCloudSun size={15} />
               <span>{weatherText}</span>

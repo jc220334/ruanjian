@@ -42,10 +42,10 @@ const PlansOutputSchema = z
 
 type PlansOutput = z.infer<typeof PlansOutputSchema>;
 
-function recommendedVisitOrder(
+function buildPlanSchedule(
   context: PlanAgentContext,
   profile: PlansOutput["plans"][number]["type"],
-): string[] {
+) {
   return buildItinerarySchedule({
     places: context.selectedPlaces,
     startAt: context.startAt,
@@ -53,7 +53,7 @@ function recommendedVisitOrder(
     profile,
     travelerCount: context.members.length,
     lodging: context.lodging,
-  }).visitOrder;
+  });
 }
 
 function attachVisitOrders(
@@ -69,7 +69,14 @@ function attachVisitOrders(
   }
 
   return plans.map((plan) => {
-    const recommended = recommendedVisitOrder(context, plan.type);
+    const schedule = buildPlanSchedule(context, plan.type);
+    const recommended = schedule.visitOrder;
+    const transportCostCents = schedule.stops.reduce(
+      (sum, stop) =>
+        sum +
+        (stop.kind === "place" ? stop.estimatedTravelCostCents : 0),
+      0,
+    );
     const byName = new Map(
       context.selectedPlaces.map((place) => [
         place.name.trim().toLocaleLowerCase("zh-CN"),
@@ -93,7 +100,32 @@ function attachVisitOrders(
       visitOrder.push(fallbackName);
     }
 
-    return { ...plan, visitOrder };
+    const memberCount = Math.max(1, context.members.length);
+    const sharedShare = Math.floor(transportCostCents / memberCount);
+    const remainder = transportCostCents - sharedShare * memberCount;
+    const memberCosts = plan.memberCosts?.map((memberCost, index) => ({
+      ...memberCost,
+      estimatedCostCents:
+        memberCost.estimatedCostCents +
+        sharedShare +
+        (index === 0 ? remainder : 0),
+    }));
+    return {
+      ...plan,
+      visitOrder,
+      estimatedLocalTransportCostCents: transportCostCents,
+      estimatedTotalCostCents:
+        plan.estimatedTotalCostCents + transportCostCents,
+      estimatedPerPersonRangeCents: {
+        min:
+          plan.estimatedPerPersonRangeCents.min +
+          Math.floor(transportCostCents / memberCount),
+        max:
+          plan.estimatedPerPersonRangeCents.max +
+          Math.ceil(transportCostCents / memberCount),
+      },
+      ...(memberCosts ? { memberCosts } : {}),
+    };
   });
 }
 

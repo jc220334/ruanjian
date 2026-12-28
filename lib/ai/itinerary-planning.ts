@@ -15,6 +15,13 @@ export type ItineraryPlace = {
 export type ItineraryStop = {
   kind: "place" | "meal";
   mealType?: "breakfast" | "lunch" | "dinner";
+  travelMode: "none" | "walking" | "transit" | "driving";
+  travelModeLabel: string;
+  travelFromLabel?: string;
+  travelStartAt?: string;
+  travelEndAt?: string;
+  includedMealLabels?: string[];
+  roundTrip?: boolean;
   place: ItineraryPlace;
   startAt: string;
   endAt: string;
@@ -63,6 +70,10 @@ type MealWindow = {
 
 const SHANGHAI_OFFSET_MINUTES = 8 * 60;
 const MINUTE_MS = 60_000;
+const WALK_MAX_DISTANCE_KM = 1;
+const TAXI_MIN_DISTANCE_KM = 2.5;
+const TAXI_TIME_ADVANTAGE_MINUTES = 20;
+const ROUND_TRIP_EXCURSION_MIN_MINUTES = 45;
 const MEAL_TEMPLATES = [
   {
     kind: "breakfast",
@@ -274,31 +285,61 @@ function estimateTravel(
   to: ItineraryPlace,
   profile: ItineraryProfile,
   travelerCount: number,
-): { minutes: number; costCents: number; distanceKm: number } {
-  if (!from) return { minutes: 0, costCents: 0, distanceKm: 0 };
+): {
+  minutes: number;
+  costCents: number;
+  distanceKm: number;
+  mode: "none" | "walking" | "transit" | "driving";
+  label: string;
+} {
+  if (!from) {
+    return {
+      minutes: 0,
+      costCents: 0,
+      distanceKm: 0,
+      mode: "none",
+      label: "",
+    };
+  }
   const distanceKm = haversineKm(from, to);
 
-  if (profile === "budget" && distanceKm <= 1.5) {
+  if (distanceKm <= WALK_MAX_DISTANCE_KM) {
     return {
       distanceKm,
-      minutes: Math.max(8, Math.round(distanceKm * 15)),
+      minutes: Math.max(5, Math.round(distanceKm * 14)),
       costCents: 0,
-    };
-  }
-  if (profile === "budget") {
-    return {
-      distanceKm,
-      minutes: Math.max(15, Math.round(distanceKm * 4.5 + 10)),
-      costCents: Math.round(Math.max(1, travelerCount) * 200),
+      mode: "walking",
+      label: "步行",
     };
   }
 
-  const minutesPerKm = profile === "safe" ? 3 : 2.8;
-  const pricePerKmCents = profile === "safe" ? 280 : 320;
+  const passengers = Math.max(1, travelerCount);
+  const transitMinutes = Math.max(12, Math.round(distanceKm * 4.3 + 9));
+  const taxiMinutes = Math.max(8, Math.round(distanceKm * 2.7 + 6));
+  const transitCostCents = passengers * 200;
+  const taxiCostCents = Math.round(
+    1000 + Math.max(0, distanceKm - 3) * 220,
+  );
+  const preferTaxi =
+    profile !== "budget" &&
+    distanceKm > TAXI_MIN_DISTANCE_KM &&
+    transitMinutes - taxiMinutes >= TAXI_TIME_ADVANTAGE_MINUTES;
+
+  if (preferTaxi) {
+    return {
+      distanceKm,
+      minutes: taxiMinutes,
+      costCents: taxiCostCents,
+      mode: "driving",
+      label: "打车",
+    };
+  }
   return {
     distanceKm,
-    minutes: Math.max(10, Math.round(distanceKm * minutesPerKm + 8)),
-    costCents: Math.round(800 + distanceKm * pricePerKmCents),
+    minutes: transitMinutes,
+    costCents: transitCostCents,
+    mode: "transit",
+    label: "公共交通",
   };
 }
 
@@ -404,6 +445,24 @@ function avoidMealWindows(
     candidate = meal.endMs;
   }
   return candidate;
+}
+
+function avoidMealTravel(
+  departureMs: number,
+  travelMs: number,
+  meals: readonly MealWindow[],
+  fromIndex: number,
+): number {
+  let departure = departureMs;
+  let arrival = departure + travelMs;
+  for (let index = fromIndex; index < meals.length; index += 1) {
+    const meal = meals[index];
+    if (arrival <= meal.startMs) break;
+    if (departure >= meal.endMs) continue;
+    departure = meal.endMs;
+    arrival = departure + travelMs;
+  }
+  return departure;
 }
 
 function visitTimeBudgetMinutes(
@@ -595,11 +654,19 @@ export function buildItinerarySchedule(params: {
     let previousPlace: ItineraryPlace | null = params.lodging ?? null;
     const mealWindows = mealWindowsByDay[dayIndex];
     let mealIndex = 0;
+    let scheduledToday = 0;
+    const remainingDays = dayWindows.length - dayIndex;
+    const dailyTarget = Math.max(
+      1,
+      Math.ceil(remaining.length / remainingDays),
+    );
     const pushMealStop = (meal: MealWindow) => {
       const anchor = previousPlace ?? params.lodging ?? validPlaces[0];
       stops.push({
         kind: "meal",
         mealType: meal.kind,
+        travelMode: "none",
+        travelModeLabel: "",
         place: {
           id: `meal-${meal.kind}`,
           name: meal.title,
@@ -632,6 +699,25 @@ export function buildItinerarySchedule(params: {
         }
         break;
       }
+      const mustScheduleToday = remaining.some((item) => {
+        if (!item.openingRule.known) return false;
+        return !dayWindows
+          .slice(dayIndex + 1)
+          .some(
+            (futureDay) =>
+              openingWindowsForWeekday(
+                item.openingRule,
+                futureDay.weekday,
+              ).length > 0,
+          );
+      });
+      if (scheduledToday >= dailyTarget && !mustScheduleToday) {
+        while (mealIndex < mealWindows.length) {
+          pushMealStop(mealWindows[mealIndex]);
+          mealIndex += 1;
+        }
+        break;
+      }
       const options = remaining
         .map((item) => {
           const openingWindows = item.openingRule.known
@@ -645,6 +731,7 @@ export function buildItinerarySchedule(params: {
             params.profile,
             params.travelerCount ?? 1,
           );
+          const travelMs = travel.minutes * MINUTE_MS;
           const returnTravel = params.lodging
             ? estimateTravel(
                 item.place,
@@ -653,21 +740,34 @@ export function buildItinerarySchedule(params: {
                 params.travelerCount ?? 1,
               )
             : { minutes: 0, distanceKm: 0, costCents: 0 };
+          // Any location requiring a long trip from lodging becomes a
+          // round-trip excursion block, independent of its name or city.
+          const isExcursion =
+            Boolean(params.lodging) &&
+            (travel.minutes >= ROUND_TRIP_EXCURSION_MIN_MINUTES ||
+              returnTravel.minutes >= ROUND_TRIP_EXCURSION_MIN_MINUTES);
+          const travelStartMs = avoidMealTravel(
+            cursorMs,
+            travelMs,
+            mealWindows,
+            mealIndex,
+          );
+          const arrivalMs = travelStartMs + travelMs;
           const returnMs = returnTravel.minutes * MINUTE_MS;
-          const arrivalMs =
-            cursorMs + travel.minutes * MINUTE_MS;
           const durationMinutes = estimateVisitDurationMinutes(
             item.place,
             params.profile,
             visitBudgetMinutes,
           );
           const durationMs = durationMinutes * MINUTE_MS;
-          let startCandidate = avoidMealWindows(
-            arrivalMs,
-            durationMs,
-            mealWindows,
-            mealIndex,
-          );
+          let startCandidate = isExcursion
+            ? arrivalMs
+            : avoidMealWindows(
+                arrivalMs,
+                durationMs,
+                mealWindows,
+                mealIndex,
+              );
           let endCandidate = startCandidate + durationMs;
 
           if (openingWindows) {
@@ -679,12 +779,14 @@ export function buildItinerarySchedule(params: {
               const closesAt =
                 day.dayMidnightMs +
                 openingWindow.endMinute * MINUTE_MS;
-              const start = avoidMealWindows(
-                Math.max(arrivalMs, opensAt),
-                durationMs,
-                mealWindows,
-                mealIndex,
-              );
+              const start = isExcursion
+                ? Math.max(arrivalMs, opensAt)
+                : avoidMealWindows(
+                    Math.max(arrivalMs, opensAt),
+                    durationMs,
+                    mealWindows,
+                    mealIndex,
+                  );
               if (
                 start + durationMs <= closesAt &&
                 start + durationMs + returnMs <= day.endMs
@@ -750,6 +852,16 @@ export function buildItinerarySchedule(params: {
           return {
             ...item,
             travel,
+            travelStartMs,
+            travelEndMs: arrivalMs,
+            travelFromLabel:
+              previousPlace?.name ?? params.lodging?.name ?? "出发点",
+            isExcursion,
+            excursionEndMs: endCandidate + returnMs,
+            totalTravelMinutes:
+              travel.minutes + (isExcursion ? returnTravel.minutes : 0),
+            totalTravelCostCents:
+              travel.costCents + (isExcursion ? returnTravel.costCents : 0),
             startMs: startCandidate,
             endMs: endCandidate,
             score,
@@ -776,13 +888,37 @@ export function buildItinerarySchedule(params: {
         mealIndex += 1;
       }
 
+      const includedMealLabels: string[] = [];
+      if (chosen.isExcursion) {
+        while (
+          mealIndex < mealWindows.length &&
+          mealWindows[mealIndex].startMs < chosen.excursionEndMs
+        ) {
+          includedMealLabels.push(mealWindows[mealIndex].title);
+          mealIndex += 1;
+        }
+      }
+
       stops.push({
         kind: "place",
+        travelMode: chosen.travel.mode,
+        travelModeLabel: chosen.travel.label,
+        travelFromLabel: chosen.travelFromLabel,
+        travelStartAt: formatShanghai(chosen.travelStartMs),
+        travelEndAt: formatShanghai(chosen.travelEndMs),
         place: chosen.place,
-        startAt: formatShanghai(chosen.startMs),
-        endAt: formatShanghai(chosen.endMs),
-        travelFromPreviousMinutes: chosen.travel.minutes,
-        estimatedTravelCostCents: chosen.travel.costCents,
+        startAt: formatShanghai(
+          chosen.isExcursion ? chosen.travelStartMs : chosen.startMs,
+        ),
+        endAt: formatShanghai(
+          chosen.isExcursion ? chosen.excursionEndMs : chosen.endMs,
+        ),
+        travelFromPreviousMinutes: chosen.totalTravelMinutes,
+        estimatedTravelCostCents: chosen.totalTravelCostCents,
+        ...(includedMealLabels.length
+          ? { includedMealLabels }
+          : {}),
+        ...(chosen.isExcursion ? { roundTrip: true } : {}),
         reason: routeReason({
           profile: params.profile,
           openingRule: chosen.openingRule,
@@ -791,8 +927,13 @@ export function buildItinerarySchedule(params: {
           ticketPriceCents: chosen.place.ticketPriceCents ?? null,
         }),
       });
-      cursorMs = chosen.endMs;
-      previousPlace = chosen.place;
+      cursorMs = chosen.isExcursion
+        ? chosen.excursionEndMs
+        : chosen.endMs;
+      previousPlace = chosen.isExcursion
+        ? (params.lodging ?? null)
+        : chosen.place;
+      scheduledToday += 1;
       remaining = remaining.filter(
         (item) => item.place !== chosen.place,
       );

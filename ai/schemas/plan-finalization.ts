@@ -13,6 +13,7 @@ import { ConflictItemSchema } from "./group-signal";
 import { DataProvenanceSchema } from "./provenance";
 import { MemberSchema } from "./trip-brief";
 import {
+  CostItemSchema,
   DraftPlanSchema,
   RiskItemSchema,
   SharedSegmentSchema,
@@ -76,6 +77,7 @@ export const FinalizePlanInputSchema = z.object({
   sharedSegments: z.array(SharedSegmentSchema).optional(),
   branches: z.array(TravelBranchSchema).optional(),
   quoteReferences: z.array(FinalPlanQuoteReferenceSchema).optional(),
+  additionalCostItems: z.array(CostItemSchema).optional(),
   risks: z.array(RiskItemSchema).optional(),
   tasks: z.array(TaskItemSchema).optional(),
   teamBudgetMaxCents: CentsSchema.nullable().optional(),

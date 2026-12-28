@@ -19,11 +19,10 @@ if %errorlevel%==0 (
 )
 
 set "NODE_EXE="
-where node >nul 2>nul
-if %errorlevel%==0 set "NODE_EXE=node"
-
-if not defined NODE_EXE set "NODE_EXE=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"
-if /I not "%NODE_EXE%"=="node" if not exist "%NODE_EXE%" set "NODE_EXE="
+if exist "%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe" set "NODE_EXE=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"
+if not defined NODE_EXE for /f "delims=" %%I in ('where.exe node.exe 2^>nul') do if not defined NODE_EXE set "NODE_EXE=%%I"
+if not defined NODE_EXE if exist "%ProgramFiles%\nodejs\node.exe" set "NODE_EXE=%ProgramFiles%\nodejs\node.exe"
+if defined NODE_EXE if not exist "%NODE_EXE%" set "NODE_EXE="
 
 if not defined NODE_EXE (
   echo.
@@ -45,7 +44,7 @@ if not exist ".\node_modules\next\dist\bin\next" (
 )
 
 for %%I in ("%NODE_EXE%") do set "NODE_DIR=%%~dpI"
-if /I not "%NODE_EXE%"=="node" set "PATH=%NODE_DIR%;%PATH%"
+if defined NODE_DIR set "PATH=%NODE_DIR%;%PATH%"
 
 if not defined TRIP_PREVIEW_NO_BROWSER start "" /b powershell -NoProfile -WindowStyle Hidden -Command "$deadline=(Get-Date).AddSeconds(90); while((Get-Date) -lt $deadline){ try { $response=Invoke-WebRequest -UseBasicParsing -Uri 'http://localhost:3000/api/health' -TimeoutSec 2; if($response.StatusCode -eq 200){ Start-Process 'http://localhost:3000'; break } } catch {}; Start-Sleep -Milliseconds 800 }"
 

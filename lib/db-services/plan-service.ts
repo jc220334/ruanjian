@@ -159,6 +159,12 @@ function toCandidatePlanSummary(
       (sum, cost) => sum + cost.estimatedCostCents,
       0,
     ),
+    ...(plan.estimatedLocalTransportCostCents !== undefined
+      ? {
+          estimatedLocalTransportCostCents:
+            plan.estimatedLocalTransportCostCents,
+        }
+      : {}),
     estimatedPerPersonRangeCents: plan.estimatedPerPersonRangeCents,
     memberCosts,
     durationText: plan.durationText,
