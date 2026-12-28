@@ -8,7 +8,7 @@ import {
   PostcardHeroBanner,
 } from "@/components/journal/TravelWidgets";
 import { LiveChanges } from "@/components/live-changes";
-import { EditorialMap } from "@/components/map/EditorialMap";
+import { EditorialMap } from "@/components/map/DynamicEditorialMap";
 import {
   IconAlert,
   IconClock,

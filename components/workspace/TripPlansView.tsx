@@ -315,7 +315,7 @@ export function TripPlansView({
                     <div className="recommended-quick-head">
                       <div>
                         <span className="recommended-kicker">
-                          {isExplicitRec ? "★ 发起人主推方案" : "★ 系统首推方案"} · 3 秒快决
+                          {isExplicitRec ? "发起人主推方案" : "系统首推方案"} · 3 秒快决
                         </span>
                         <h3>
                           {recommendedPlan.title}（{money(recommendedPlan.estimatedTotalCostCents)} ·{" "}
@@ -459,7 +459,7 @@ export function TripPlansView({
                             <div className="plan-card-kicker-row">
                               <p className="plan-card-kicker">{p.destination}</p>
                               {explicitRecommendedId === p.id ? (
-                                <span className="recommended-chip">★ 发起人主推</span>
+                                <span className="recommended-chip">发起人主推</span>
                               ) : organizer ? (
                                 <button
                                   type="button"

@@ -26,7 +26,7 @@ import {
   RouteBoardingTicket,
   TravelerAvatarStepper,
 } from "@/components/journal/TravelWidgets";
-import { EditorialMap } from "@/components/map/EditorialMap";
+import { EditorialMap } from "@/components/map/DynamicEditorialMap";
 import {
   convertFinalPlanToEditorialTrip,
   inferCityProfile,
@@ -199,25 +199,41 @@ export function TravelApp({
     setError(null);
     try {
       if (view === "new" || view === "join" || !identity) return;
-      const w = await request<TripWorkspace>(
-        `/api/trips/${encodeURIComponent(tripId)}/workspace`,
-        identity,
-      );
-      if (current !== generation.current) return;
-      setWorkspace(w);
       if (view === "plans") {
-        const p = await request<PlanList>(
-          `/api/trips/${encodeURIComponent(tripId)}/plans`,
+        const [w, p] = await Promise.all([
+          request<TripWorkspace>(
+            `/api/trips/${encodeURIComponent(tripId)}/workspace`,
+            identity,
+          ),
+          request<PlanList>(
+            `/api/trips/${encodeURIComponent(tripId)}/plans`,
+            identity,
+          ),
+        ]);
+        if (current !== generation.current) return;
+        setWorkspace(w);
+        setPlans(p);
+      } else if (view === "plan" || view === "live") {
+        const [w, p] = await Promise.all([
+          request<TripWorkspace>(
+            `/api/trips/${encodeURIComponent(tripId)}/workspace`,
+            identity,
+          ),
+          request<FinalTripPlan>(
+            `/api/trips/${encodeURIComponent(tripId)}/final`,
+            identity,
+          ),
+        ]);
+        if (current !== generation.current) return;
+        setWorkspace(w);
+        setFinal(p);
+      } else {
+        const w = await request<TripWorkspace>(
+          `/api/trips/${encodeURIComponent(tripId)}/workspace`,
           identity,
         );
-        if (current === generation.current) setPlans(p);
-      }
-      if (view === "plan" || view === "live") {
-        const p = await request<FinalTripPlan>(
-          `/api/trips/${encodeURIComponent(tripId)}/final`,
-          identity,
-        );
-        if (current === generation.current) setFinal(p);
+        if (current !== generation.current) return;
+        setWorkspace(w);
       }
     } catch (e) {
       if (current === generation.current) setError(e as RequestError);

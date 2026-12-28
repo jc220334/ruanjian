@@ -1,0 +1,33 @@
+export default function ShareEditorialLoading() {
+  return (
+    <div
+      className="coastal-shell"
+      role="status"
+      aria-live="polite"
+      aria-label="分享页加载中"
+    >
+      <div
+        className="coastal-stage"
+        style={{
+          maxWidth: 960,
+          margin: "0 auto",
+          padding: "96px 20px 40px",
+          width: "100%",
+        }}
+      >
+        <div className="skeleton-stack">
+          <div className="skeleton-line title" style={{ maxWidth: 360, height: 24 }} />
+          <div className="skeleton-line long" style={{ maxWidth: 520 }} />
+          <div className="itinerary-skeleton-card" style={{ marginTop: 12 }}>
+            <div className="skeleton-thumb" />
+            <div className="skeleton-body">
+              <div className="skeleton-line short" />
+              <div className="skeleton-line title" />
+              <div className="skeleton-line long" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

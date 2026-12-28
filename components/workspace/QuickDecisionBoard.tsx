@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useState, type FormEvent } from "react";
 import { IconCheck, IconShield, IconSparkles } from "@/components/ui-icons";
 import {
@@ -490,13 +489,9 @@ export function QuickDecisionBoard({
       {/* 决议列表 */}
       {governance.quickDecisions.length === 0 ? (
         <div className="decision-empty">
-          <Image
-            src="/images/bg/decision-empty-vignette.jpg"
-            alt=""
-            width={160}
-            height={120}
-            className="decision-empty-art"
-          />
+          <div className="decision-empty-icon" aria-hidden="true">
+            <IconSparkles size={20} />
+          </div>
           <div className="decision-empty-copy">
             <strong>
               {member.role === "organizer"

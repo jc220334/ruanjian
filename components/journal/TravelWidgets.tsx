@@ -3,18 +3,17 @@
 import Image from "next/image";
 import {
   useEffect,
-  useId,
   useState,
   type ReactNode,
   type RefObject,
 } from "react";
 import {
   IconCloudSun,
-  IconCompass,
   IconGitBranch,
+  IconLock,
   IconMapPin,
   IconRefresh,
-  IconShield,
+  IconRepeat,
   IconTrain,
   IconUsers,
 } from "@/components/ui-icons";
@@ -151,7 +150,7 @@ export function ProgressRingPill({
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
   const r = 17;
   const c = 2 * Math.PI * r;
-  const dash = (clamped / 100) * c;
+  const targetOffset = c - (clamped / 100) * c;
 
   return (
     <div className={`progress-ring-pill tone-${tone}`}>
@@ -177,7 +176,13 @@ export function ProgressRingPill({
             }
             strokeWidth="4"
             strokeLinecap="round"
-            strokeDasharray={`${dash} ${c}`}
+            strokeDasharray={c}
+            strokeDashoffset={targetOffset}
+            className="ring-draw-anim"
+            style={{
+              ["--ring-circ" as string]: c,
+              ["--ring-target" as string]: targetOffset,
+            }}
             transform="rotate(-90 22 22)"
           />
         </svg>
@@ -320,32 +325,6 @@ export function resolveOriginCode(originName: string): string {
   return matched ? matched[1] : "DEP";
 }
 
-function ScenicMotionLayer() {
-  return (
-    <div className="scenic-motion-layer" aria-hidden="true">
-      <div className="scenic-cloud scenic-cloud-1" />
-      <div className="scenic-cloud scenic-cloud-2" />
-      <svg
-        className="scenic-breeze-svg"
-        viewBox="0 0 360 420"
-        preserveAspectRatio="none"
-      >
-        <path
-          className="scenic-breeze-path"
-          d="M -24 128 C 72 96, 178 158, 384 114"
-        />
-        <path
-          className="scenic-breeze-path scenic-breeze-path-2"
-          d="M -18 286 C 98 258, 224 312, 382 272"
-        />
-      </svg>
-      <span className="scenic-glint scenic-glint-1" />
-      <span className="scenic-glint scenic-glint-2" />
-      <span className="scenic-glint scenic-glint-3" />
-    </div>
-  );
-}
-
 export function RealScenicArchStage({
   destinationName,
   originName,
@@ -357,60 +336,35 @@ export function RealScenicArchStage({
   memberCount?: number;
   priority?: boolean;
 }) {
-  const uid = useId().replace(/:/g, "");
   const stamp = resolveScenicCityStamp(destinationName);
   const originLabel = originName?.trim() || "北京";
-  const ringPathId = `scenic-orbit-ring-${uid}`;
+  const originCode = resolveOriginCode(originLabel);
 
   return (
-    <div className="scenic-arch-stage">
-      <div className="scenic-arch-frame">
+    <div className="pass-preview-media-wrap">
+      <div className="pass-preview-media">
         <Image
           key={stamp.file}
           src={stamp.file}
           alt={stamp.landmark}
           fill
-          sizes="(max-width: 1024px) 100vw, 440px"
-          className="object-cover scenic-ken-burns"
+          sizes="(max-width: 1024px) 100vw, 420px"
+          className="object-cover scenic-photo-animated"
           priority={priority}
         />
-        <ScenicMotionLayer />
-
-        <div className="scenic-arch-caption">
-          <span className="scenic-caption-route tabular-nums">
-            {originLabel} ⇢ {stamp.city} · {memberCount} 人周末
+        <div className="pass-preview-scrim" />
+        <div className="pass-preview-top">
+          <span className="glass-badge tabular-nums">
+            <span className="live-pulse-dot" aria-hidden="true" />
+            {originCode} → {stamp.code}
+          </span>
+          <span className="glass-badge tabular-nums">{memberCount} 人</span>
+        </div>
+        <div className="pass-preview-caption">
+          <span className="pass-preview-route tabular-nums">
+            {originLabel} → {stamp.city}
           </span>
           <strong>{stamp.landmark}</strong>
-        </div>
-      </div>
-
-      <span className="scenic-live-pill">
-        <span className="scenic-live-dot" aria-hidden="true" />
-        实景动效
-      </span>
-
-      <div
-        key={stamp.city}
-        className="scenic-orbit-stamp"
-        aria-hidden="true"
-      >
-        <svg className="scenic-orbit-svg" viewBox="0 0 120 120">
-          <defs>
-            <path
-              id={ringPathId}
-              d="M 60,60 m -43,0 a 43,43 0 1,1 86,0 a 43,43 0 1,1 -86,0"
-            />
-          </defs>
-          <text className="scenic-orbit-text">
-            <textPath href={`#${ringPathId}`} startOffset="0%">
-              {`${stamp.en} · 2026 · CO-CREATE · `}
-            </textPath>
-          </text>
-        </svg>
-        <div className="scenic-orbit-core">
-          <IconCompass size={14} />
-          <strong>{stamp.city}</strong>
-          <span>{stamp.code}</span>
         </div>
       </div>
     </div>
@@ -422,7 +376,6 @@ export function PostcardHeroBanner({
   title,
   subtitle,
   destinationName,
-  stampTitle,
   stampSubtitle,
   members,
   currentMemberId,
@@ -451,15 +404,12 @@ export function PostcardHeroBanner({
             src={scenicStamp.file}
             alt={scenicStamp.landmark}
             fill
-            sizes="(max-width: 768px) 100vw, 320px"
-            className="object-cover scenic-ken-burns"
+            sizes="(max-width: 768px) 100vw, 220px"
+            className="object-cover"
           />
-          <ScenicMotionLayer />
-        </div>
-        <div className="postcard-stamp stamp-orbit-slow" aria-hidden="true">
-          <small>{stampTitle}</small>
-          <strong>{destinationName}</strong>
-          <span>{stampSubtitle}</span>
+          <span className="postcard-cover-chip tabular-nums">
+            {destinationName} · {stampSubtitle}
+          </span>
         </div>
       </div>
 
@@ -1016,8 +966,7 @@ export function RouteBoardingTicket({
   originPlaceholder?: string;
   destinationPlaceholder?: string;
 }) {
-  const uid = useId().replace(/:/g, "");
-  const arcPathId = `ticket-arc-${uid}`;
+  const [swapped, setSwapped] = useState(false);
   const originCode = resolveOriginCode(origin);
   const destTrimmed = destination.trim();
   const destStamp = destTrimmed ? resolveScenicCityStamp(destTrimmed) : null;
@@ -1027,58 +976,55 @@ export function RouteBoardingTicket({
       ? "DEST"
       : "TBD";
 
+  const handleSwap = () => {
+    setSwapped((v) => !v);
+    const prevOrigin = origin;
+    const prevDest = destination;
+    onOriginChange(prevDest);
+    onDestinationChange(prevOrigin);
+  };
+
   return (
-    <div className="composer-boarding-ticket">
-      <div className="ticket-station ticket-station-origin">
-        <span className="ticket-station-kicker">出发地</span>
+    <div className="route-selector-card">
+      <div className="route-selector-box">
+        <div className="route-selector-head">
+          <span className="route-selector-label">出发地</span>
+          <span className="route-selector-code tabular-nums">{originCode}</span>
+        </div>
         <input
           name="origin"
           required
           value={origin}
           aria-invalid={originInvalid}
           placeholder={originPlaceholder}
-          className="ticket-station-input"
+          className="route-selector-input"
           onChange={(e) => onOriginChange(e.target.value)}
         />
-        <span className="ticket-station-code tabular-nums">{originCode} · ORIGIN</span>
       </div>
 
-      <div className="ticket-flight-bridge" aria-hidden="true">
-        <svg className="ticket-flight-svg" viewBox="0 0 180 48" fill="none">
-          <path
-            id={arcPathId}
-            d="M 12 34 Q 90 4 168 34"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeDasharray="4 4"
-            strokeLinecap="round"
-          />
-          <circle cx="12" cy="34" r="3" fill="currentColor" />
-          <circle cx="168" cy="34" r="3" fill="currentColor" />
-          <g className="ticket-plane-glyph">
-            <path
-              d="M -6 -3.5 L 7 0 L -6 3.5 L -3.5 0 Z"
-              fill="currentColor"
-            />
-            <animateMotion dur="4.2s" repeatCount="indefinite" rotate="auto">
-              <mpath href={`#${arcPathId}`} />
-            </animateMotion>
-          </g>
-        </svg>
-        <span className="ticket-bridge-caption">双休日直达 / 高铁漫游</span>
-      </div>
+      <button
+        type="button"
+        className={`route-swap-btn ${swapped ? "is-swapped" : ""}`}
+        aria-label="互换出发地与目的地"
+        title="互换出发地与目的地"
+        onClick={handleSwap}
+      >
+        <IconRepeat size={14} />
+      </button>
 
-      <div className="ticket-station ticket-station-dest">
-        <span className="ticket-station-kicker">目的地偏好</span>
+      <div className="route-selector-box">
+        <div className="route-selector-head">
+          <span className="route-selector-label">目的地偏好</span>
+          <span className="route-selector-code tabular-nums">{destCode}</span>
+        </div>
         <input
           ref={destinationInputRef}
           name="destination"
           value={destination}
           placeholder={destinationPlaceholder}
-          className="ticket-station-input"
+          className="route-selector-input"
           onChange={(e) => onDestinationChange(e.target.value)}
         />
-        <span className="ticket-station-code tabular-nums">{destCode} · GOAL</span>
       </div>
     </div>
   );
@@ -1096,16 +1042,16 @@ export function TravelerAvatarStepper({
   label?: string;
 }) {
   const safeCount = Math.max(1, Math.min(50, Math.round(count) || 1));
-  const visibleAvatars = Math.min(safeCount, 6);
-  const extraCount = Math.max(0, safeCount - 6);
+  const visibleAvatars = Math.min(safeCount, 5);
+  const extraCount = Math.max(0, safeCount - 5);
 
   return (
-    <div className="composer-people-field">
-      <span className="composer-field-caption">{label}</span>
-      <div className="composer-people-stepper">
+    <div className="studio-field">
+      <span className="studio-label">{label}</span>
+      <div className="stepper-shell">
         <button
           type="button"
-          className="composer-stepper-circle"
+          className="stepper-btn"
           aria-label="减少同行人数"
           disabled={safeCount <= 1}
           onClick={() => onChange(Math.max(1, safeCount - 1))}
@@ -1113,13 +1059,13 @@ export function TravelerAvatarStepper({
           −
         </button>
 
-        <div className="composer-avatar-cluster" aria-hidden="true">
+        <div className="stepper-avatars" aria-hidden="true">
           {Array.from({ length: visibleAvatars }).map((_, idx) => {
             const tone = AVATAR_TONES[idx % AVATAR_TONES.length];
             return (
               <span
                 key={idx}
-                className="composer-avatar-bubble"
+                className="stepper-avatar pop-in-spring"
                 style={{ backgroundColor: tone.bg, color: tone.fg }}
               >
                 {tone.label}
@@ -1127,13 +1073,13 @@ export function TravelerAvatarStepper({
             );
           })}
           {extraCount > 0 && (
-            <span className="composer-avatar-bubble is-extra tabular-nums">
+            <span className="stepper-avatar is-extra tabular-nums">
               +{extraCount}
             </span>
           )}
         </div>
 
-        <label className="composer-count-readout">
+        <label className="stepper-readout">
           <input
             type="number"
             name="count"
@@ -1143,10 +1089,14 @@ export function TravelerAvatarStepper({
             value={safeCount}
             aria-invalid={invalid}
             aria-label={label}
-            className="composer-count-input tabular-nums"
+            className="stepper-num-input tabular-nums"
             onChange={(e) => {
               const next = Number(e.target.value);
-              onChange(Number.isFinite(next) && next >= 1 ? Math.min(50, Math.round(next)) : 1);
+              onChange(
+                Number.isFinite(next) && next >= 1
+                  ? Math.min(50, Math.round(next))
+                  : 1,
+              );
             }}
           />
           <span>人</span>
@@ -1154,7 +1104,7 @@ export function TravelerAvatarStepper({
 
         <button
           type="button"
-          className="composer-stepper-circle"
+          className="stepper-btn"
           aria-label="增加同行人数"
           disabled={safeCount >= 50}
           onClick={() => onChange(Math.min(50, safeCount + 1))}
@@ -1166,11 +1116,13 @@ export function TravelerAvatarStepper({
   );
 }
 
+const BUDGET_QUICK_PRESETS = ["500", "800", "1200", "2000"];
+
 export function PrivacyBudgetSlider({
   value,
   onChange,
   placeholder = "可留空",
-  label = "个人预算",
+  label = "个人预算上限",
   privacyBadge = "仅本人可见",
 }: {
   value: string;
@@ -1180,35 +1132,37 @@ export function PrivacyBudgetSlider({
   privacyBadge?: string;
 }) {
   const numericVal = Number(value);
-  const hasValue = value.trim() !== "" && Number.isFinite(numericVal) && numericVal >= 0;
+  const hasValue =
+    value.trim() !== "" && Number.isFinite(numericVal) && numericVal >= 0;
   const sliderVal = hasValue ? Math.min(3000, Math.max(0, numericVal)) : 0;
+  const pct = Math.round((sliderVal / 3000) * 100);
 
   return (
-    <div className="composer-budget-field">
-      <div className="composer-budget-head">
-        <span className="composer-field-caption">{label}</span>
-        <span className="composer-privacy-pill">
-          <IconShield size={12} />
+    <div className="budget-control-card">
+      <div className="budget-control-head">
+        <span className="studio-label">{label}</span>
+        <span className="budget-privacy-badge">
+          <IconLock size={11} />
           {privacyBadge}
         </span>
       </div>
 
-      <div className="composer-budget-row">
+      <div className="budget-control-row">
         <input
           type="range"
           min={0}
           max={3000}
           step={50}
           value={sliderVal}
-          data-empty={!hasValue}
           aria-label={`${label}滑块`}
-          className="composer-budget-range"
+          className="budget-range-input"
+          style={{ ["--budget-pct" as string]: `${pct}%` }}
           onChange={(e) => {
             const next = Number(e.target.value);
             onChange(next === 0 ? "" : String(next));
           }}
         />
-        <label className="composer-budget-number">
+        <label className="budget-number-box">
           <span aria-hidden="true">¥</span>
           <input
             name="budget"
@@ -1218,10 +1172,35 @@ export function PrivacyBudgetSlider({
             value={value}
             placeholder={placeholder}
             aria-label={`${label}（元）`}
-            className="composer-budget-input tabular-nums"
+            className="budget-number-input tabular-nums"
             onChange={(e) => onChange(e.target.value)}
           />
         </label>
+      </div>
+
+      <div className="budget-quick-row">
+        {BUDGET_QUICK_PRESETS.map((preset) => {
+          const active = value.trim() === preset;
+          return (
+            <button
+              key={preset}
+              type="button"
+              className={`budget-preset-chip tabular-nums ${active ? "is-active" : ""}`}
+              onClick={() => onChange(active ? "" : preset)}
+            >
+              ¥{preset}
+            </button>
+          );
+        })}
+        {hasValue && (
+          <button
+            type="button"
+            className="budget-preset-chip is-clear"
+            onClick={() => onChange("")}
+          >
+            不设上限
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1254,6 +1233,7 @@ export function JourneyComposerPreview({
   preferences?: string;
 }) {
   const [stampPage, setStampPage] = useState<0 | 1>(0);
+  const [spinCount, setSpinCount] = useState(0);
   const displayDest = destination.trim() || "青岛";
   const activeStamp = resolveScenicCityStamp(displayDest);
   const visibleStamps = stampPage === 0 ? STAMP_PAGE_0 : STAMP_PAGE_1;
@@ -1269,91 +1249,105 @@ export function JourneyComposerPreview({
   })();
 
   return (
-    <aside className="composer-visual-stage" aria-label="目的地实景明信片与行程摘要">
-      <RealScenicArchStage
-        destinationName={displayDest}
-        originName={origin}
-        memberCount={memberCount}
-        priority
-      />
+    <aside className="pass-preview-shell" aria-label="目的地预览与实时行程摘要">
+      <div className="pass-preview-glow" aria-hidden="true" />
+      <div className="pass-preview-card">
+        <RealScenicArchStage
+          destinationName={displayDest}
+          originName={origin}
+          memberCount={memberCount}
+          priority
+        />
 
-      <div className="scenic-postage-section">
-        <div className="scenic-postage-head">
-          <span>点选实景邮票切换目的地</span>
-          <button
-            type="button"
-            className="scenic-rotate-btn"
-            onClick={() => setStampPage((prev) => (prev === 0 ? 1 : 0))}
-          >
-            <IconRefresh size={13} />
-            <span>换一批实景</span>
-          </button>
+        <div className="pass-dest-section">
+          <div className="pass-dest-head">
+            <span>快速切换目的地</span>
+            <button
+              type="button"
+              className="pass-rotate-btn"
+              onClick={() => {
+                setStampPage((prev) => (prev === 0 ? 1 : 0));
+                setSpinCount((c) => c + 1);
+              }}
+            >
+              <IconRefresh
+                size={12}
+                style={{
+                  transform: `rotate(${spinCount * 180}deg)`,
+                  transition: "transform 360ms var(--ease-spring)",
+                }}
+              />
+              <span>换一批</span>
+            </button>
+          </div>
+
+          <div className="pass-dest-grid">
+            {visibleStamps.map((item, idx) => {
+              const isSelected =
+                activeStamp.file === item.file &&
+                Boolean(destination.trim() || item.city === "青岛");
+              return (
+                <button
+                  key={`${stampPage}-${item.file}-${idx}`}
+                  type="button"
+                  className={`pass-dest-tile ${isSelected ? "is-selected" : ""}`}
+                  onClick={() => onPickDestination(item.city)}
+                >
+                  <span className="pass-dest-thumb">
+                    <Image
+                      src={item.file}
+                      alt={item.landmark}
+                      fill
+                      sizes="(max-width: 768px) 30vw, 120px"
+                      className="object-cover"
+                    />
+                  </span>
+                  <span className="pass-dest-name">
+                    {item.chipLabel ?? item.city}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="scenic-postage-grid">
-          {visibleStamps.map((item, idx) => {
-            const isSelected = activeStamp.file === item.file && Boolean(destination.trim() || item.city === "青岛");
-            return (
-              <button
-                key={`${stampPage}-${item.file}-${idx}`}
-                type="button"
-                className={
-                  isSelected
-                    ? "scenic-postage-stamp is-selected"
-                    : "scenic-postage-stamp"
-                }
-                onClick={() => onPickDestination(item.city)}
-              >
-                <span className="scenic-postage-thumb">
-                  <Image
-                    src={item.file}
-                    alt={item.landmark}
-                    fill
-                    sizes="(max-width: 768px) 30vw, 130px"
-                    className="object-cover"
-                  />
-                </span>
-                <span className="scenic-postage-city">{item.chipLabel ?? item.city}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <section className="composer-live-summary" aria-label="实时行程摘要">
-        <div className="composer-live-summary-head">
-          <h3>行程摘要</h3>
-          <span className="pill tabular-nums">{daysCount} 天 · {memberCount} 人</span>
-        </div>
-        <dl className="composer-summary-list tabular-nums">
-          <div>
-            <dt>行程名称</dt>
-            <dd>{title?.trim() || `${origin.trim() || "北京"} → ${displayDest}`}</dd>
+        <section className="pass-summary-section" aria-label="实时行程摘要">
+          <div className="pass-summary-head">
+            <h3>行程实时摘要</h3>
+            <span className="pill tabular-nums">
+              {daysCount} 天 · {memberCount} 人
+            </span>
           </div>
-          <div>
-            <dt>发起人与人数</dt>
-            <dd>{organizerName?.trim() || "待填昵称"} 等 {memberCount} 位同伴</dd>
-          </div>
-          <div>
-            <dt>出行档期</dt>
-            <dd>
-              {startAt && endAt
-                ? `${startAt.slice(5, 10)} 至 ${endAt.slice(5, 10)}`
-                : "待选日期"}
-            </dd>
-          </div>
-          <div>
-            <dt>个人预算</dt>
-            <dd>{budget?.trim() ? `约 ¥${budget.trim()}/人（保密）` : "暂未设上限"}</dd>
-          </div>
-          {preferences?.trim() && (
+          <dl className="pass-summary-list tabular-nums">
             <div>
-              <dt>共同偏好</dt>
-              <dd>{preferences.trim()}</dd>
+              <dt>行程名称</dt>
+              <dd>{title?.trim() || `${origin.trim() || "北京"} → ${displayDest}`}</dd>
             </div>
-          )}
-        </dl>
-      </section>
+            <div>
+              <dt>发起人与人数</dt>
+              <dd>{organizerName?.trim() || "待填昵称"} 等 {memberCount} 人</dd>
+            </div>
+            <div>
+              <dt>出行档期</dt>
+              <dd>
+                {startAt && endAt
+                  ? `${startAt.slice(5, 10)} 至 ${endAt.slice(5, 10)}`
+                  : "待选日期"}
+              </dd>
+            </div>
+            <div>
+              <dt>个人预算</dt>
+              <dd>{budget?.trim() ? `¥${budget.trim()}/人（保密）` : "不设上限"}</dd>
+            </div>
+            {preferences?.trim() && (
+              <div>
+                <dt>游玩偏好</dt>
+                <dd>{preferences.trim()}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      </div>
     </aside>
   );
 }

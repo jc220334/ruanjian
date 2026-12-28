@@ -59,7 +59,10 @@ export function AiCanvasDock({
         />
       </div>
 
-      <form className="ai-dock-form" onSubmit={handleSubmit}>
+      <form
+        className={`ai-dock-form ${isGenerating ? "ai-glow-border" : ""}`}
+        onSubmit={handleSubmit}
+      >
         <span className="ai-dock-badge">
           <IconSparkles size={14} />
           <span>Day {activeDayIndex}</span>

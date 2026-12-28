@@ -1,14 +1,15 @@
-import { MemberWorkspace } from "@/components/member-workspace";
-import { TravelApp } from "@/components/travel-app";
+import { WorkspaceEntry } from "@/components/workspace/WorkspaceEntry";
 export default async function Page({
   params,
 }: {
   params: Promise<{ tripId: string }>;
 }) {
   const { tripId } = await params;
-  return process.env.TRIP_DATA_MODE === "db" ? (
-    <MemberWorkspace view="join" tripId={tripId} />
-  ) : (
-    <TravelApp view="join" tripId={tripId} />
+  return (
+    <WorkspaceEntry
+      useDb={process.env.TRIP_DATA_MODE === "db"}
+      view="join"
+      tripId={tripId}
+    />
   );
 }

@@ -160,15 +160,15 @@ export function DateRangePicker({
       <input type="hidden" name="end" value={endValue} />
 
       <div className="date-range-head">
-        <span className="composer-field-caption">
-          <IconCalendar size={12} />
+        <span className="studio-label">
+          <IconCalendar size={13} />
           出行日期与时间（北京时间）
         </span>
 
         <div className="date-range-presets">
           <button
             type="button"
-            className="date-preset-btn"
+            className={`date-preset-btn ${totalDays === 2 ? "is-hint" : ""}`}
             onClick={() => applyPreset(0, 2)}
           >
             本周末
@@ -182,10 +182,10 @@ export function DateRangePicker({
           </button>
           <button
             type="button"
-            className="date-preset-btn"
+            className={`date-preset-btn ${totalDays === 3 ? "is-hint" : ""}`}
             onClick={() => applyPreset(0, 3)}
           >
-            3天小长假
+            3 天小长假
           </button>
         </div>
       </div>

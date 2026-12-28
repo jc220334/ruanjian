@@ -11,35 +11,35 @@ export type AccentPalette = {
 export const ACCENT_PALETTES: Record<AccentKey, AccentPalette> = {
   sand: {
     key: "sand",
-    label: "暖砂金",
+    label: "琥珀砂",
     subtitle: "古城 · 丝路 · 山野日落",
-    hex: "#8B5633",
-    deepHex: "#3B2F28",
+    hex: "#C25E00",
+    deepHex: "#92400E",
   },
   maple: {
     key: "maple",
-    label: "京都枫红",
+    label: "绯红",
     subtitle: "夜色 · 巷弄 · 人文烟火",
-    hex: "#9A4B3F",
-    deepHex: "#3D2827",
+    hex: "#E11D48",
+    deepHex: "#9F1239",
   },
   cobalt: {
     key: "cobalt",
-    label: "海雾青釉",
+    label: "旗舰蓝",
     subtitle: "海岸 · 岛屿 · 清透晴空",
-    hex: "#2F5A67",
-    deepHex: "#25363F",
+    hex: "#1668DC",
+    deepHex: "#0E4494",
   },
   aurora: {
     key: "aurora",
-    label: "极光青",
+    label: "青松绿",
     subtitle: "山水 · 江南 · 湖光竹影",
-    hex: "#2C625F",
-    deepHex: "#213433",
+    hex: "#0D9488",
+    deepHex: "#115E59",
   },
 };
 
-export const ACCENT_KEYS: AccentKey[] = ["sand", "cobalt", "aurora", "maple"];
+export const ACCENT_KEYS: AccentKey[] = ["cobalt", "aurora", "sand", "maple"];
 
 /** 根据目的地名称或氛围标签自动映射动态主题色。 */
 export function resolveDestinationAccent(destinationName: string): AccentKey {

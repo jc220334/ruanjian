@@ -8,7 +8,7 @@ import { UndoChangeBanner } from "@/components/ai-dock/UndoChangeBanner";
 import { CollabInviteModal } from "@/components/canvas/CollabInviteModal";
 import { DaySection } from "@/components/canvas/DaySection";
 import { SpotDetailDrawer } from "@/components/detail/SpotDetailDrawer";
-import { EditorialMap } from "@/components/map/EditorialMap";
+import { EditorialMap } from "@/components/map/DynamicEditorialMap";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { BottomSheet } from "@/components/ui/BottomSheet";

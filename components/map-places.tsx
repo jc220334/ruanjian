@@ -2,7 +2,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AppShell } from "@/components/app-shell";
-import { EditorialMap } from "@/components/map/EditorialMap";
+import { EditorialMap } from "@/components/map/DynamicEditorialMap";
 import { RouteMapPreview } from "@/components/route-map-preview";
 import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
 import { inferCityProfile } from "@/lib/editorial-trips";

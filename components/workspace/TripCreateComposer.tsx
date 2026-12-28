@@ -1,6 +1,6 @@
 "use client";
 
-import type { FormEvent, RefObject } from "react";
+import { useEffect, useState, type FormEvent, type RefObject } from "react";
 import {
   DateRangePicker,
   getDefaultWeekendRange,
@@ -13,9 +13,19 @@ import {
   RouteBoardingTicket,
   TravelerAvatarStepper,
 } from "@/components/journal/TravelWidgets";
-import { IconArrowRight, IconCompass, IconEdit } from "@/components/ui-icons";
+import {
+  AmbientAura,
+  MotionReveal,
+  SpotlightCard,
+} from "@/components/motion/MotionPrimitives";
+import {
+  IconArrowRight,
+  IconCheck,
+  IconCompass,
+  IconSparkles,
+  IconUsers,
+} from "@/components/ui-icons";
 import { money } from "@/lib/web-client";
-import { useEffect, useState } from "react";
 
 export type DestinationRecommendation = {
   city: string;
@@ -99,6 +109,7 @@ export function TripCreateComposer({
     });
     return () => window.cancelAnimationFrame(rafId);
   }, []);
+
   const [titleDraft, setTitleDraft] = useState(
     destinationParam
       ? `一起周末去${destinationParam}`
@@ -108,234 +119,229 @@ export function TripCreateComposer({
   );
   const [organizerNameDraft, setOrganizerNameDraft] = useState("");
 
+  const completionSteps = [
+    Boolean(titleDraft.trim()),
+    Boolean(originDraft.trim()),
+    Boolean(dateRange.start && dateRange.end),
+    Boolean(organizerNameDraft.trim()),
+    Boolean(preferencesDraft.trim() || destinationDraft.trim()),
+  ];
+  const completedCount = completionSteps.filter(Boolean).length;
+  const completionPct = Math.round((completedCount / completionSteps.length) * 100);
+
   return (
-    <section className="composer-editorial-shell">
-      <div className="composer-editorial-grid">
-        <form className="composer-open-form" onSubmit={onCreate}>
-          <header className="composer-open-head">
-            <div className="composer-head-title-row">
-              <span className="composer-compass-badge" aria-hidden="true">
-                <IconCompass size={20} />
+    <section className="studio-composer-root">
+      <AmbientAura className="studio-aura" />
+
+      <div className="studio-composer-grid">
+        <form className="studio-form-col" onSubmit={onCreate}>
+          {/* 实时完成度进度条 */}
+          <div className="studio-progress-card">
+            <div className="studio-progress-meta">
+              <div className="studio-progress-title">
+                <span className="live-pulse-dot" aria-hidden="true" />
+                <span>协作空间准备度</span>
+              </div>
+              <span className="studio-progress-pct tabular-nums">
+                {completedCount} / {completionSteps.length} 项已就绪
+              </span>
+            </div>
+            <div className="studio-progress-track" aria-hidden="true">
+              <div
+                className="studio-progress-fill"
+                style={{ width: `${Math.max(12, completionPct)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* 卡片一：行程与路线 */}
+          <SpotlightCard className="studio-card">
+            <header className="studio-card-head">
+              <span className="studio-card-icon" aria-hidden="true">
+                <IconCompass size={17} />
               </span>
               <div>
-                <span className="composer-kicker-stamp">1 分钟发起同行计划</span>
-                <h2>这次想和朋友去哪儿？</h2>
+                <h2>行程与路线</h2>
+                <p>确认出发地、目的地偏好与出行档期，创建后即可生成专属邀请链接。</p>
               </div>
-            </div>
-            <p className="composer-head-lead">
-              填好出发地、时间和人数就能建好协作空间，点右侧实景邮票可随时切换目的地。
-            </p>
-          </header>
+            </header>
 
-          <div className="composer-step-block">
-            <div className="composer-step-head">
-              <span className="composer-step-circle" aria-hidden="true">
-                01
-              </span>
-              <span className="composer-step-title">路线与出行时间</span>
-              <svg
-                className="composer-wave-divider"
-                viewBox="0 0 240 12"
-                fill="none"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6 T 150 6 T 180 6 T 210 6 T 240 6"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                />
-              </svg>
-            </div>
-
-            <label className="composer-underline-field">
-              <span className="composer-field-caption">旅行名称</span>
-              <span className="composer-underline-input-wrap">
+            <div className="studio-card-body">
+              <label className="studio-field">
+                <span className="studio-label">旅行名称</span>
                 <input
                   name="title"
                   required
                   maxLength={80}
                   value={titleDraft}
                   onChange={(e) => setTitleDraft(e.target.value)}
-                  className="composer-underline-input is-title"
-                  placeholder="例如：五个人周末去青岛"
+                  className="studio-input-lg"
+                  placeholder="例如：五个人周末去青岛看海"
                 />
-                <IconEdit size={15} className="composer-input-trailing" />
-              </span>
-            </label>
+              </label>
 
-            <RouteBoardingTicket
-              origin={originDraft}
-              originInvalid={invalidRecommendationFields.includes("origin")}
-              onOriginChange={(next) => {
-                onOriginChange(next);
-                onClearRecommendationField("origin");
-              }}
-              destination={destinationDraft}
-              onDestinationChange={(next) => onDestinationChange(next)}
-              destinationInputRef={destinationInputRef}
-            />
+              <RouteBoardingTicket
+                origin={originDraft}
+                originInvalid={invalidRecommendationFields.includes("origin")}
+                onOriginChange={(next) => {
+                  onOriginChange(next);
+                  onClearRecommendationField("origin");
+                }}
+                destination={destinationDraft}
+                onDestinationChange={(next) => onDestinationChange(next)}
+                destinationInputRef={destinationInputRef}
+              />
 
-            <DateRangePicker
-              startValue={dateRange.start}
-              endValue={dateRange.end}
-              invalid={
-                invalidRecommendationFields.includes("start") ||
-                invalidRecommendationFields.includes("end")
-              }
-              onChange={(next) => {
-                setDateRange(next);
-                onClearRecommendationField("start");
-                onClearRecommendationField("end");
-              }}
-            />
-          </div>
-
-          <div className="composer-tear-divider" aria-hidden="true" />
-
-          <div className="composer-step-block">
-            <div className="composer-step-head">
-              <span className="composer-step-circle is-coral" aria-hidden="true">
-                02
-              </span>
-              <span className="composer-step-title">同行人、预算与偏好</span>
-              <svg
-                className="composer-wave-divider"
-                viewBox="0 0 240 12"
-                fill="none"
-                preserveAspectRatio="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M 0 6 Q 15 1 30 6 T 60 6 T 90 6 T 120 6 T 150 6 T 180 6 T 210 6 T 240 6"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                />
-              </svg>
-            </div>
-
-            <div className="composer-people-nick-row">
-              <TravelerAvatarStepper
-                count={countDraft}
-                invalid={invalidRecommendationFields.includes("count")}
+              <DateRangePicker
+                startValue={dateRange.start}
+                endValue={dateRange.end}
+                invalid={
+                  invalidRecommendationFields.includes("start") ||
+                  invalidRecommendationFields.includes("end")
+                }
                 onChange={(next) => {
-                  onCountChange(next);
-                  onClearRecommendationField("count");
+                  setDateRange(next);
+                  onClearRecommendationField("start");
+                  onClearRecommendationField("end");
                 }}
               />
+            </div>
+          </SpotlightCard>
 
-              <label className="composer-underline-field">
-                <span className="composer-field-caption">你的昵称</span>
+          {/* 卡片二：同行人、隐私预算与偏好 */}
+          <SpotlightCard className="studio-card">
+            <header className="studio-card-head">
+              <span className="studio-card-icon is-coral" aria-hidden="true">
+                <IconUsers size={17} />
+              </span>
+              <div>
+                <h2>同行人与偏好</h2>
+                <p>个人预算与年龄严格保密，同伴仅看到是否在各自预算范围内。</p>
+              </div>
+            </header>
+
+            <div className="studio-card-body">
+              <div className="studio-two-col">
+                <TravelerAvatarStepper
+                  count={countDraft}
+                  invalid={invalidRecommendationFields.includes("count")}
+                  onChange={(next) => {
+                    onCountChange(next);
+                    onClearRecommendationField("count");
+                  }}
+                />
+
+                <label className="studio-field">
+                  <span className="studio-label">你的昵称</span>
+                  <input
+                    name="name"
+                    maxLength={20}
+                    required
+                    value={organizerNameDraft}
+                    onChange={(e) => setOrganizerNameDraft(e.target.value)}
+                    placeholder="例如：小张"
+                  />
+                </label>
+              </div>
+
+              <label className="studio-field">
+                <span className="studio-label">
+                  年龄
+                  <span className="studio-optional-tag">选填 · 仅本人可见</span>
+                </span>
                 <input
-                  name="name"
-                  maxLength={20}
-                  required
-                  value={organizerNameDraft}
-                  onChange={(e) => setOrganizerNameDraft(e.target.value)}
-                  className="composer-underline-input"
-                  placeholder="例如：小张"
+                  name="age"
+                  type="number"
+                  min={6}
+                  max={100}
+                  step={1}
+                  placeholder="例如：28（用于判断是否推荐骑行）"
                 />
               </label>
-            </div>
 
-            <label className="composer-underline-field">
-              <span className="composer-field-caption">年龄（选填，用于判断能否骑行）</span>
-              <input
-                name="age"
-                type="number"
-                min={6}
-                max={100}
-                step={1}
-                className="composer-underline-input"
-                placeholder="例如：28"
+              <PrivacyBudgetSlider
+                value={createBudgetDraft}
+                onChange={onCreateBudgetChange}
+                placeholder="可留空"
               />
-              <small className="field-note">
-                仅用于判断单车或电瓶车骑行资格，同伴看不到具体年龄；不填则默认不推荐骑行。
-              </small>
-            </label>
 
-            <PrivacyBudgetSlider
-              value={createBudgetDraft}
-              onChange={onCreateBudgetChange}
-              placeholder="可留空"
-            />
+              <div className="studio-tag-block">
+                <label className="studio-field">
+                  <span className="studio-label">大家想玩什么</span>
+                  <input
+                    name="preferences"
+                    value={preferencesDraft}
+                    onChange={(event) => onPreferencesChange(event.target.value)}
+                    placeholder="看海、拍照、地道小吃，或直接点选下方标签"
+                  />
+                </label>
+                <div className="studio-chip-pool" aria-label="常用游玩偏好">
+                  {PRESET_PREFERENCES.map((pref) => {
+                    const tokens = preferencesDraft
+                      .split(/[，,、]/)
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    const isPicked = tokens.includes(pref);
+                    return (
+                      <button
+                        key={pref}
+                        type="button"
+                        aria-pressed={isPicked}
+                        className={`studio-chip ${isPicked ? "is-picked" : ""}`}
+                        onClick={() => {
+                          const nextTokens = isPicked
+                            ? tokens.filter((t) => t !== pref)
+                            : [...tokens, pref];
+                          onPreferencesChange(nextTokens.join("、"));
+                        }}
+                      >
+                        {isPicked && <IconCheck size={12} />}
+                        <span>{pref}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-            <div className="composer-sticker-section">
-              <label className="composer-underline-field">
-                <span className="composer-field-caption">大家想玩什么</span>
-                <input
-                  name="preferences"
-                  value={preferencesDraft}
-                  className="composer-underline-input"
-                  onChange={(event) => onPreferencesChange(event.target.value)}
-                  placeholder="看海、拍照，或点选下方标签"
-                />
-              </label>
-              <div className="composer-sticker-pool" aria-label="常用游玩偏好">
-                {PRESET_PREFERENCES.map((pref, idx) => {
-                  const tokens = preferencesDraft
-                    .split(/[，,、]/)
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                  const isPicked = tokens.includes(pref);
-                  return (
-                    <button
-                      key={pref}
-                      type="button"
-                      className={`composer-sticker ${isPicked ? "is-picked" : ""} ${idx % 2 === 1 ? "is-stamp-shape" : ""}`}
-                      onClick={() => {
-                        const nextTokens = isPicked
-                          ? tokens.filter((t) => t !== pref)
-                          : [...tokens, pref];
-                        onPreferencesChange(nextTokens.join("、"));
-                      }}
-                    >
-                      {isPicked ? "✓ " : "+ "}
-                      {pref}
-                    </button>
-                  );
-                })}
+              <div className="studio-tag-block">
+                <label className="studio-field">
+                  <span className="studio-label">必须满足的时间或安排底线</span>
+                  <input
+                    name="constraint"
+                    value={constraintDraft}
+                    onChange={(event) => onConstraintChange(event.target.value)}
+                    placeholder="例如：周日晚八点前必须回到家、少爬坡"
+                  />
+                </label>
+                <div className="studio-chip-pool" aria-label="常见出行底线">
+                  {PRESET_CONSTRAINTS.map((c) => {
+                    const tokens = constraintDraft
+                      .split(/[；;]/)
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    const isPicked = tokens.includes(c);
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-pressed={isPicked}
+                        className={`studio-chip is-constraint ${isPicked ? "is-picked" : ""}`}
+                        onClick={() => {
+                          const nextTokens = isPicked
+                            ? tokens.filter((t) => t !== c)
+                            : [...tokens, c];
+                          onConstraintChange(nextTokens.join("；"));
+                        }}
+                      >
+                        {isPicked && <IconCheck size={12} />}
+                        <span>{c}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-
-            <div className="composer-sticker-section">
-              <label className="composer-underline-field">
-                <span className="composer-field-caption">必须满足的时间或安排底线</span>
-                <input
-                  name="constraint"
-                  value={constraintDraft}
-                  className="composer-underline-input"
-                  onChange={(event) => onConstraintChange(event.target.value)}
-                  placeholder="例如：周日晚八点前必须回到家、少爬坡"
-                />
-              </label>
-              <div className="composer-sticker-pool" aria-label="常见出行底线">
-                {PRESET_CONSTRAINTS.map((c) => {
-                  const tokens = constraintDraft
-                    .split(/[；;]/)
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                  const isPicked = tokens.includes(c);
-                  return (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`composer-sticker is-coral-tint ${isPicked ? "is-picked" : ""}`}
-                      onClick={() => {
-                        const nextTokens = isPicked
-                          ? tokens.filter((t) => t !== c)
-                          : [...tokens, c];
-                        onConstraintChange(nextTokens.join("；"));
-                      }}
-                    >
-                      {isPicked ? "✓ " : "+ "}
-                      {c}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
+          </SpotlightCard>
 
           {destinationRecommendationError && (
             <div className="recommendation-alert" role="alert" aria-live="assertive">
@@ -344,69 +350,91 @@ export function TripCreateComposer({
             </div>
           )}
 
-          <div className="composer-open-actions">
-            <button className="composer-submit-pill" disabled={busy}>
-              <span>{busy ? "正在创建…" : "建好旅行并邀请同伴"}</span>
-              <IconArrowRight size={16} />
+          {/* 底部行动栏 */}
+          <div className="studio-action-bar">
+            <button
+              type="submit"
+              className="button primary studio-submit-btn"
+              disabled={busy}
+            >
+              <span>{busy ? "正在创建空间…" : "建好旅行并邀请同伴"}</span>
+              <IconArrowRight size={15} />
             </button>
+
             <button
               type="button"
-              className="composer-recommend-link"
+              className={`studio-ai-btn ${destinationRecommendationBusy ? "ai-glow-border" : ""}`}
               disabled={destinationRecommendationBusy || busy}
               onClick={(event) =>
                 onRecommendDestination(event.currentTarget.form)
               }
             >
-              {destinationRecommendationBusy
-                ? "正在帮你想去哪…"
-                : "还没想好去哪，帮我推荐城市"}
+              <IconSparkles size={15} />
+              <span>
+                {destinationRecommendationBusy
+                  ? "正在匹配最佳城市…"
+                  : "AI 帮我推荐城市"}
+              </span>
             </button>
           </div>
 
           {destinationRecommendations.length > 0 && (
-            <div className="signal-grid" style={{ marginTop: "0.75rem" }}>
-              {destinationRecommendations.map((item) => (
-                <article className="signal" key={`${item.city}-${item.region}`}>
-                  <div className="section-title">
-                    <h3>
-                      {item.city} · {item.theme}
-                    </h3>
-                    <span className="pill">
-                      {item.withinBudget === null
-                        ? "预算未填"
-                        : item.withinBudget
-                          ? "预算内"
-                          : "可能偏高"}
-                    </span>
-                  </div>
-                  <p>{item.whyFit}</p>
-                  <p className="hint">
-                    参考人均 {money(item.estimatedTotalPerPersonCents)} · 交通{" "}
-                    {money(item.estimatedTransportPerPersonCents)}
-                    {item.distanceKm === null
-                      ? ""
-                      : ` · 距离约 ${item.distanceKm} 公里`}
-                  </p>
-                  <p className="hint">
-                    建议交通：{item.suggestedTransport} · 亮点：
-                    {item.highlights.join("、")}
-                  </p>
-                  {item.tradeoffs.length > 0 && (
-                    <p className="warning-text">
-                      留意：{item.tradeoffs.join("、")}
+            <div className="studio-rec-grid">
+              {destinationRecommendations.map((item, idx) => (
+                <MotionReveal key={`${item.city}-${item.region}`} delay={idx * 60}>
+                  <SpotlightCard className="studio-rec-card">
+                    <div className="studio-rec-head">
+                      <div>
+                        <h3>{item.city}</h3>
+                        <span className="studio-rec-theme">
+                          {item.region} · {item.theme}
+                        </span>
+                      </div>
+                      <span
+                        className={`studio-rec-badge ${
+                          item.withinBudget === true
+                            ? "is-ok"
+                            : item.withinBudget === false
+                              ? "is-warn"
+                              : ""
+                        }`}
+                      >
+                        {item.withinBudget === null
+                          ? "预算未填"
+                          : item.withinBudget
+                            ? "预算内"
+                            : "略偏高"}
+                      </span>
+                    </div>
+                    <p>{item.whyFit}</p>
+                    <div className="studio-rec-meta tabular-nums">
+                      <span>人均 {money(item.estimatedTotalPerPersonCents)}</span>
+                      <span>交通 {money(item.estimatedTransportPerPersonCents)}</span>
+                      {item.distanceKm !== null && (
+                        <span>约 {item.distanceKm} km</span>
+                      )}
+                    </div>
+                    <p className="studio-rec-sub">
+                      {item.suggestedTransport} · 亮点：{item.highlights.join("、")}
                     </p>
-                  )}
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={() => onSelectRecommendedCity(item.city)}
-                  >
-                    选 {item.city} 作为目的地
-                  </button>
-                </article>
+                    {item.tradeoffs.length > 0 && (
+                      <p className="studio-rec-warn">
+                        留意：{item.tradeoffs.join("、")}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      className="button primary studio-rec-pick"
+                      onClick={() => onSelectRecommendedCity(item.city)}
+                    >
+                      选 {item.city} 作为目的地
+                    </button>
+                  </SpotlightCard>
+                </MotionReveal>
               ))}
             </div>
           )}
+
           {destinationRecommendationSummary && (
             <p className="hint">{destinationRecommendationSummary}</p>
           )}

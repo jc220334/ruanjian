@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   useCallback,
@@ -11,17 +12,64 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { MemberAuthEmptyState } from "@/components/workspace/MemberAuthEmptyState";
-import { TripCollaborateView } from "@/components/workspace/TripCollaborateView";
-import {
-  TripCreateComposer,
-  type DestinationRecommendation,
-} from "@/components/workspace/TripCreateComposer";
-import { TripFinalView } from "@/components/workspace/TripFinalView";
-import { TripJoinView } from "@/components/workspace/TripJoinView";
-import {
-  TripPlansView,
-  type FinalPreviewData,
-} from "@/components/workspace/TripPlansView";
+import type { DestinationRecommendation } from "@/components/workspace/TripCreateComposer";
+import type { FinalPreviewData } from "@/components/workspace/TripPlansView";
+
+function WorkspaceSubviewLoading() {
+  return (
+    <div className="skeleton-stack" role="status" aria-label="视图加载中">
+      <div className="skeleton-line title" style={{ maxWidth: 260, height: 20 }} />
+      <div className="itinerary-skeleton-card">
+        <div className="skeleton-thumb" />
+        <div className="skeleton-body">
+          <div className="skeleton-line short" />
+          <div className="skeleton-line title" />
+          <div className="skeleton-line long" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const TripCollaborateView = dynamic(
+  () =>
+    import("@/components/workspace/TripCollaborateView").then(
+      (mod) => mod.TripCollaborateView,
+    ),
+  { loading: () => <WorkspaceSubviewLoading /> },
+);
+
+const TripCreateComposer = dynamic(
+  () =>
+    import("@/components/workspace/TripCreateComposer").then(
+      (mod) => mod.TripCreateComposer,
+    ),
+  { loading: () => <WorkspaceSubviewLoading /> },
+);
+
+const TripFinalView = dynamic(
+  () =>
+    import("@/components/workspace/TripFinalView").then(
+      (mod) => mod.TripFinalView,
+    ),
+  { loading: () => <WorkspaceSubviewLoading /> },
+);
+
+const TripJoinView = dynamic(
+  () =>
+    import("@/components/workspace/TripJoinView").then(
+      (mod) => mod.TripJoinView,
+    ),
+  { loading: () => <WorkspaceSubviewLoading /> },
+);
+
+const TripPlansView = dynamic(
+  () =>
+    import("@/components/workspace/TripPlansView").then(
+      (mod) => mod.TripPlansView,
+    ),
+  { loading: () => <WorkspaceSubviewLoading /> },
+);
 import {
   IconCalendar,
   IconCopy,
@@ -339,10 +387,73 @@ export function MemberWorkspace({
         const session = await api<{ member: MemberSession }>(
           `/api/session?tripId=${encodeURIComponent(tripId)}`,
         );
-        const w = await api<TripWorkspaceV04>(`${prefix}/workspace`);
         if (sequence !== generation.current) return;
-        setMember(session.member);
-        setWorkspace(w);
+
+        let w: TripWorkspaceV04;
+        if (view === "collaborate") {
+          const [workspaceData, ledger] = await Promise.all([
+            api<TripWorkspaceV04>(`${prefix}/workspace`),
+            api<CostLedgerResponse>(`${prefix}/costs`).catch(() => null),
+          ]);
+          if (sequence !== generation.current) return;
+          w = workspaceData;
+          setMember(session.member);
+          setWorkspace(w);
+          if (ledger) {
+            const mineBudget = ledger.memberBudgets.find(
+              (b) => b.memberId === session.member.memberId,
+            );
+            const nextCents = mineBudget ? mineBudget.maxBudgetCents : null;
+            setMyBudgetCents(nextCents);
+            if (showLoading) {
+              setBudgetDraft(
+                nextCents !== null ? String(nextCents / 100) : "",
+              );
+            }
+          }
+        } else if (view === "plans") {
+          const [workspaceData, value] = await Promise.all([
+            api<TripWorkspaceV04>(`${prefix}/workspace`),
+            api<PlanList>(`${prefix}/plans`),
+          ]);
+          if (sequence !== generation.current) return;
+          w = workspaceData;
+          setMember(session.member);
+          setWorkspace(w);
+          setPlans(value);
+          if (session.member.role === "organizer") {
+            const cached = loadPreviewDraft(tripId);
+            if (
+              cached &&
+              cached.selected.version === w.sharedState.currentVersion &&
+              value.plans.some((p) => p.id === cached.selected.id) &&
+              Boolean(cached.finalPreview?.finalizationId)
+            ) {
+              setSelected(cached.selected);
+              setFinalPreview(cached.finalPreview);
+              setPreviewDirty(false);
+            } else {
+              clearPreviewDraft(tripId);
+            }
+          }
+        } else if (view === "plan" || view === "live") {
+          const [workspaceData, value, history] = await Promise.all([
+            api<TripWorkspaceV04>(`${prefix}/workspace`),
+            api<FinalTripPlan>(`${prefix}/final`),
+            api<{ versions: Version[] }>(`${prefix}/versions`),
+          ]);
+          if (sequence !== generation.current) return;
+          w = workspaceData;
+          setMember(session.member);
+          setWorkspace(w);
+          setFinal(value);
+          setVersions(history.versions);
+        } else {
+          w = await api<TripWorkspaceV04>(`${prefix}/workspace`);
+          if (sequence !== generation.current) return;
+          setMember(session.member);
+          setWorkspace(w);
+        }
         try {
           const savedRecovery =
             sessionStorage.getItem(recoveryKey(tripId)) ?? "";
@@ -351,56 +462,6 @@ export function MemberWorkspace({
           }
         } catch {
           // ignore storage read error
-        }
-        if (view === "collaborate") {
-          try {
-            const ledger = await api<CostLedgerResponse>(`${prefix}/costs`);
-            if (sequence === generation.current) {
-              const mineBudget = ledger.memberBudgets.find(
-                (b) => b.memberId === session.member.memberId,
-              );
-              const nextCents = mineBudget ? mineBudget.maxBudgetCents : null;
-              setMyBudgetCents(nextCents);
-              if (showLoading) {
-                setBudgetDraft(
-                  nextCents !== null ? String(nextCents / 100) : "",
-                );
-              }
-            }
-          } catch {
-            // 静默降级
-          }
-        }
-        if (view === "plans") {
-          const value = await api<PlanList>(`${prefix}/plans`);
-          if (sequence === generation.current) {
-            setPlans(value);
-            if (session.member.role === "organizer") {
-              const cached = loadPreviewDraft(tripId);
-              if (
-                cached &&
-                cached.selected.version === w.sharedState.currentVersion &&
-                value.plans.some((p) => p.id === cached.selected.id) &&
-                Boolean(cached.finalPreview?.finalizationId)
-              ) {
-                setSelected(cached.selected);
-                setFinalPreview(cached.finalPreview);
-                setPreviewDirty(false);
-              } else {
-                clearPreviewDraft(tripId);
-              }
-            }
-          }
-        }
-        if (view === "plan" || view === "live") {
-          const [value, history] = await Promise.all([
-            api<FinalTripPlan>(`${prefix}/final`),
-            api<{ versions: Version[] }>(`${prefix}/versions`),
-          ]);
-          if (sequence === generation.current) {
-            setFinal(value);
-            setVersions(history.versions);
-          }
         }
       } catch (e) {
         if (sequence === generation.current) {

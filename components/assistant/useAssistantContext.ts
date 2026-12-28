@@ -17,6 +17,9 @@ import type {
   TripWorkspace,
 } from "@/types/trip";
 
+const ASSISTANT_FRESH_TTL_MS = 15_000;
+const ASSISTANT_STAGGER_MS = 250;
+
 const DATA_PAGES = new Set<AssistantPageType>([
   "collaborate",
   "materials",
@@ -80,6 +83,7 @@ export function useAssistantContext(): AssistantContextData {
 
   const seqRef = useRef(0);
   const mountedRef = useRef(true);
+  const lastLoadedRef = useRef<{ tripId: string; at: number } | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -88,8 +92,17 @@ export function useAssistantContext(): AssistantContextData {
     };
   }, []);
 
-  const loadContext = useCallback(async () => {
+  const loadContext = useCallback(async (force = false) => {
     if (!tripId || !needsData) {
+      return;
+    }
+
+    if (
+      !force &&
+      lastLoadedRef.current &&
+      lastLoadedRef.current.tripId === tripId &&
+      Date.now() - lastLoadedRef.current.at < ASSISTANT_FRESH_TTL_MS
+    ) {
       return;
     }
 
@@ -186,6 +199,7 @@ export function useAssistantContext(): AssistantContextData {
 
     if (!mountedRef.current || seq !== seqRef.current) return;
 
+    lastLoadedRef.current = { tripId, at: Date.now() };
     setState({
       loading: false,
       tripId,
@@ -207,36 +221,43 @@ export function useAssistantContext(): AssistantContextData {
   useEffect(() => {
     if (!needsData) {
       seqRef.current += 1;
+      lastLoadedRef.current = null;
       return;
     }
 
     const timer = setTimeout(() => {
-      void loadContext();
-    }, 0);
+      void loadContext(false);
+    }, ASSISTANT_STAGGER_MS);
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleRefresh = () => {
+    let pendingForce = false;
+    const scheduleRefresh = (force: boolean) => {
+      pendingForce = pendingForce || force;
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        void loadContext();
+        const shouldForce = pendingForce;
+        pendingForce = false;
+        void loadContext(shouldForce);
       }, 150);
     };
 
+    const onForceRefresh = () => scheduleRefresh(true);
+    const onPassiveRefresh = () => scheduleRefresh(false);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") scheduleRefresh();
+      if (document.visibilityState === "visible") scheduleRefresh(false);
     };
 
-    window.addEventListener(GUIDE_REFRESH_EVENT, scheduleRefresh);
-    window.addEventListener("focus", scheduleRefresh);
-    window.addEventListener("storage", scheduleRefresh);
+    window.addEventListener(GUIDE_REFRESH_EVENT, onForceRefresh);
+    window.addEventListener("focus", onPassiveRefresh);
+    window.addEventListener("storage", onForceRefresh);
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       clearTimeout(timer);
       if (debounceTimer) clearTimeout(debounceTimer);
-      window.removeEventListener(GUIDE_REFRESH_EVENT, scheduleRefresh);
-      window.removeEventListener("focus", scheduleRefresh);
-      window.removeEventListener("storage", scheduleRefresh);
+      window.removeEventListener(GUIDE_REFRESH_EVENT, onForceRefresh);
+      window.removeEventListener("focus", onPassiveRefresh);
+      window.removeEventListener("storage", onForceRefresh);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [loadContext, needsData]);

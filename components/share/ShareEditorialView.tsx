@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CollabInviteModal } from "@/components/canvas/CollabInviteModal";
 import { TransitConnector } from "@/components/canvas/TransitConnector";
 import { BudgetDonutChart } from "@/components/journal/TravelWidgets";
-import { EditorialMap } from "@/components/map/EditorialMap";
+import { EditorialMap } from "@/components/map/DynamicEditorialMap";
 import type { ResolvedDayRouteLeg } from "@/lib/maps/day-route-types";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";

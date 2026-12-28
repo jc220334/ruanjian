@@ -1,10 +1,10 @@
-import { MemberWorkspace } from "@/components/member-workspace";
-import { TravelApp } from "@/components/travel-app";
+import { WorkspaceEntry } from "@/components/workspace/WorkspaceEntry";
 export const dynamic = "force-dynamic";
 export default function Page() {
-  return process.env.TRIP_DATA_MODE === "db" ? (
-    <MemberWorkspace view="new" />
-  ) : (
-    <TravelApp view="new" />
+  return (
+    <WorkspaceEntry
+      useDb={process.env.TRIP_DATA_MODE === "db"}
+      view="new"
+    />
   );
 }

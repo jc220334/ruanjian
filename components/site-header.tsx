@@ -34,7 +34,6 @@ export function SiteHeader({
 }) {
   const pathname = usePathname() ?? "/";
   const isHome = pathname === "/";
-  const isNew = pathname === "/trips/new";
 
   const showSecondLayer = Boolean(tripNav && !hideTripTabs);
 
@@ -119,14 +118,7 @@ export function SiteHeader({
         </nav>
 
         <div className="site-header-actions">
-          <Link
-            href="/trips/new"
-            className={
-              isNew
-                ? "button primary site-new-btn"
-                : "button primary site-new-btn"
-            }
-          >
+          <Link href="/trips/new" className="button primary site-new-btn">
             <IconPlus size={14} />
             <span>新建旅行</span>
           </Link>
