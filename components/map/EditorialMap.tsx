@@ -17,7 +17,6 @@ import { useTheme } from "@/components/theme-provider";
 import {
   IconLayers,
   IconList,
-  IconMaximize,
   IconPlus,
 } from "@/components/ui-icons";
 import { resolveCityMapContext } from "@/lib/city-map-context";
@@ -270,7 +269,10 @@ function EditorialMapInner({
     Record<string, ResolvedDayRouteLeg[]>
   >({});
   const [routesLoading, setRoutesLoading] = useState(false);
-  const [routeAnimationEnabled, setRouteAnimationEnabled] = useState(true);
+  // Read-only journal/preview maps start stable; animation remains opt-in.
+  const [routeAnimationEnabled, setRouteAnimationEnabled] = useState(
+    () => !readOnly,
+  );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ width: 720, height: 560 });
@@ -383,6 +385,16 @@ function EditorialMapInner({
     }
     return resolvedDayRoutes[activeDayCoordsKey] ?? [];
   }, [externalRouteLegs, resolvedDayRoutes, activeDayCoordsKey]);
+  const activeDayLegsSignature = useMemo(
+    () =>
+      activeDayLegs
+        .map(
+          (leg) =>
+            `${leg.id}:${leg.polyline.length}:${leg.polyline[0]?.join(",") ?? ""}:${leg.polyline.at(-1)?.join(",") ?? ""}`,
+        )
+        .join("|"),
+    [activeDayLegs],
+  );
 
   const onDayRoutesResolvedRef = useRef(onDayRoutesResolved);
   const activeDayRef = useRef(activeDay);
@@ -470,7 +482,7 @@ function EditorialMapInner({
   // 非百度 SVG 底图模式下：容器尺寸就绪或切换 Day 时，按当天点位自动缩放居中
   useEffect(() => {
     if (!hasMeasuredSize || isBaiduMode) return;
-    const pts =
+    const itemPoints =
       activeDay && activeDay.items.length > 0
         ? activeDay.items.map((i) =>
             toGcj02Coords(i.coordinates, i.coordSystem),
@@ -478,13 +490,23 @@ function EditorialMapInner({
         : allGcjCoords.length > 0
           ? allGcjCoords
           : [toGcj02Coords([centerLng, centerLat], centerCoordSystem)];
+    const routePoints =
+      activeDay && activeDay.items.length >= 2
+        ? activeDayLegs.flatMap((leg) =>
+            leg.polyline
+              .filter((_, index) => index % 8 === 0)
+              .map((point) => toGcj02Coords(point, "bd09")),
+          )
+        : [];
+    const pts = [...itemPoints, ...routePoints];
     const fitted = computeFitBounds(
       pts,
       size.width,
       size.height,
       getSafeFitPadding(size.height),
     );
-    const duration = didInitialFitRef.current ? 460 : 0;
+    const duration =
+      didInitialFitRef.current && !readOnly ? 460 : 0;
     didInitialFitRef.current = true;
     const rafId = requestAnimationFrame(() => {
       animateViewportTo(fitted.center, fitted.zoom, duration);
@@ -496,10 +518,12 @@ function EditorialMapInner({
     isBaiduMode,
     activeDayIndex,
     activeDayCoordsKey,
+    activeDayLegsSignature,
     centerLng,
     centerLat,
     size.width,
     size.height,
+    readOnly,
   ]);
 
   // 查找某坐标对应的原始 coordSystem，确保 flyTo 精确落位
@@ -601,54 +625,6 @@ function EditorialMapInner({
     [viewport.center, viewport.zoom, size.width, size.height],
   );
 
-  const handleRecenter = useCallback(() => {
-    if (isBaiduMode && baiduHandleRef.current) {
-      const pts =
-        activeDay && activeDay.items.length > 0
-          ? activeDay.items.map((i) => ({
-              coords: i.coordinates,
-              coordSystem: i.coordSystem,
-            }))
-          : days.flatMap((d) =>
-              d.items.map((i) => ({
-                coords: i.coordinates,
-                coordSystem: i.coordSystem,
-              })),
-            );
-      baiduHandleRef.current.fitPoints(
-        pts.length
-          ? pts
-          : [{ coords: center, coordSystem: centerCoordSystem }],
-      );
-      return;
-    }
-
-    const pts =
-      activeDay && activeDay.items.length > 0
-        ? activeDay.items.map((i) =>
-            toGcj02Coords(i.coordinates, i.coordSystem),
-          )
-        : allGcjCoords;
-    const fallbackCenter = toGcj02Coords(center, centerCoordSystem);
-    const fitted = computeFitBounds(
-      pts.length ? pts : [fallbackCenter],
-      size.width,
-      size.height,
-      getSafeFitPadding(size.height),
-    );
-    animateViewportTo(fitted.center, fitted.zoom, 460);
-  }, [
-    isBaiduMode,
-    activeDay,
-    days,
-    allGcjCoords,
-    center,
-    centerCoordSystem,
-    size.width,
-    size.height,
-    animateViewportTo,
-  ]);
-
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (isBaiduMode) return;
     if ((e.target as HTMLElement).closest("[data-map-interactive='true']")) {
@@ -694,16 +670,6 @@ function EditorialMapInner({
         // ignore
       }
     }
-  };
-
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (isBaiduMode) return;
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? -0.35 : 0.35;
-    setViewport((prev) => ({
-      ...prev,
-      zoom: Math.max(8.5, Math.min(16, prev.zoom + delta)),
-    }));
   };
 
   const mapFeatures = useMemo(
@@ -753,7 +719,8 @@ function EditorialMapInner({
         const dist = Math.hypot(dx, dy);
         if (dist < 36) {
           const angle = dist < 1 ? j * 1.1 : Math.atan2(dy, dx);
-          const push = Math.min(18, (36 - dist) / 2 + 4);
+          // Keep displacement continuous to zero at the collision threshold.
+          const push = Math.min(18, (36 - dist) / 2);
           adjusted[i].x -= Math.cos(angle) * push;
           adjusted[i].y -= Math.sin(angle) * push;
           adjusted[j].x += Math.cos(angle) * push;
@@ -1010,25 +977,9 @@ function EditorialMapInner({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onWheel={handleWheel}
       role="region"
       aria-label="目的地路线地图"
       tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "+" || e.key === "=") {
-          if (isBaiduMode) {
-            baiduHandleRef.current?.zoomIn();
-          } else {
-            setViewport((v) => ({ ...v, zoom: Math.min(16, v.zoom + 0.5) }));
-          }
-        } else if (e.key === "-") {
-          if (isBaiduMode) {
-            baiduHandleRef.current?.zoomOut();
-          } else {
-            setViewport((v) => ({ ...v, zoom: Math.max(8.5, v.zoom - 0.5) }));
-          }
-        }
-      }}
     >
       {isBaiduMode ? (
         <div className="editorial-map-plane">
@@ -1483,45 +1434,6 @@ function EditorialMapInner({
             </span>
           </button>
         )}
-        <button
-          type="button"
-          className="glass-icon-btn"
-          onClick={handleRecenter}
-          aria-label="居中显示当天路线"
-          title="居中当天路线"
-        >
-          <IconMaximize size={15} />
-        </button>
-        <div className="glass-zoom-group" role="group" aria-label="地图缩放">
-          <button
-            type="button"
-            className="glass-icon-btn"
-            onClick={() => {
-              if (isBaiduMode) {
-                baiduHandleRef.current?.zoomIn();
-              } else {
-                setViewport((v) => ({ ...v, zoom: Math.min(16, v.zoom + 0.7) }));
-              }
-            }}
-            aria-label="放大地图"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="glass-icon-btn"
-            onClick={() => {
-              if (isBaiduMode) {
-                baiduHandleRef.current?.zoomOut();
-              } else {
-                setViewport((v) => ({ ...v, zoom: Math.max(8.5, v.zoom - 0.7) }));
-              }
-            }}
-            aria-label="缩小地图"
-          >
-            −
-          </button>
-        </div>
         {showDegradeToggle && (
           <button
             type="button"

@@ -83,12 +83,27 @@ export function RideComparisonPanel({
   const city = workspace?.trip.destinationPreference ?? "青岛";
 
   const segmentPairs = useMemo(() => {
-    const pairs: Array<{ label: string; origin: string; destination: string }> = [];
+    const pairs: Array<{
+      id: string;
+      label: string;
+      origin: string;
+      destination: string;
+    }> = [];
+    const formatSegmentTime = (iso: string) =>
+      new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(iso));
     for (let i = 0; i < final.sharedSegments.length - 1; i += 1) {
       const a = final.sharedSegments[i];
       const b = final.sharedSegments[i + 1];
       pairs.push({
-        label: `${a.title} → ${b.title}`,
+        id: `${a.id}__${b.id}`,
+        label: `${formatSegmentTime(a.startAt)} · ${a.title} → ${b.title}`,
         origin: a.location || a.title,
         destination: b.location || b.title,
       });
@@ -238,7 +253,7 @@ export function RideComparisonPanel({
               onChange={(e) => applyPair(Number(e.target.value))}
             >
               {segmentPairs.map((pair, idx) => (
-                <option key={pair.label} value={idx}>
+                <option key={pair.id} value={idx}>
                   {pair.label}
                 </option>
               ))}

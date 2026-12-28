@@ -520,7 +520,7 @@ export function finalizeCandidatePlan(
       : buildDefaultSharedSegments(input);
   const branches = input.branches ?? [];
 
-  const costItems: CostItem[] =
+  const baseCostItems: CostItem[] =
     input.quoteReferences && input.quoteReferences.length > 0
       ? input.quoteReferences.map((ref) => ({
           id: `cost-${ref.quoteId}`,
@@ -537,6 +537,10 @@ export function finalizeCandidatePlan(
             : {}),
         }))
       : buildDefaultCostItems(input, nowIso);
+  const costItems: CostItem[] = [
+    ...baseCostItems,
+    ...(input.additionalCostItems ?? []),
+  ];
 
   let ledger;
   try {

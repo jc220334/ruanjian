@@ -119,9 +119,6 @@ export function DaySection({
         className="day-section-header"
         onClick={() => {
           tripCanvasActions.setActiveDay(day.dayIndex);
-          if (day.items.length > 0) {
-            tripCanvasActions.fitBounds(day.items.map((i) => i.coordinates));
-          }
         }}
       >
         <div className="day-badge-row">

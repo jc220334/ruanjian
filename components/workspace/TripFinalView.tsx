@@ -153,6 +153,9 @@ export function TripFinalView({
     `&prefillSegment=${encodeURIComponent(firstImpactedSegmentId)}` +
     `&prefillTitle=${encodeURIComponent(weatherRisk.suggestedChangeTitle)}` +
     `&prefillDesc=${encodeURIComponent(weatherRisk.suggestedChangeDescription)}`;
+  const unscheduledWarnings = final.risks.filter((risk) =>
+    risk.description.includes("暂未排入"),
+  );
 
   return (
     <>
@@ -177,6 +180,24 @@ export function TripFinalView({
           </>
         }
       />
+
+      {unscheduledWarnings.length > 0 && (
+        <div
+          className="unscheduled-stop-alert"
+          role="alert"
+          style={{ marginTop: "1rem" }}
+        >
+          <strong>时间不足，以下景点未排入最终行程：</strong>
+          <ul>
+            {unscheduledWarnings.map((risk) => (
+              <li key={risk.id}>{risk.description}</li>
+            ))}
+          </ul>
+          <p>
+            可以延长旅行天数、增加当天可用时间、减少景点，或调整返程时间后重新生成行程。
+          </p>
+        </div>
+      )}
 
       {/* 天气感知与风险主动驱动 */}
       <section className={`panel weather-risk-panel ${weatherRisk.hasRisk ? `risk-${weatherRisk.severity}` : ""}`}>

@@ -137,30 +137,158 @@ export async function finalizeDatabaseCandidate(
       })
     : null;
   const sharedSegments = itinerary?.stops.length
-    ? itinerary.stops.map((stop, index) => ({
-        id: `selected-place-${index}`,
-        title: `${stop.place.name} · ${stop.reason}`,
-        location: stop.place.address || stop.place.name,
-        startAt: stop.startAt,
-        endAt: stop.endAt,
-        participantIds: allIds,
-        status: "planned" as const,
-      }))
+    ? itinerary.stops.map((stop, index) => {
+        const isMeal = stop.kind === "meal";
+        const transportNote =
+          !isMeal &&
+          stop.travelMode !== "none" &&
+          stop.travelFromPreviousMinutes > 0
+            ? `${stop.travelModeLabel}${stop.roundTrip ? "往返" : ""}约${stop.travelFromPreviousMinutes}分钟${
+                stop.includedMealLabels?.length
+                  ? ` · 含${stop.includedMealLabels.join("、")}`
+                  : ""
+              }${
+                stop.estimatedTravelCostCents > 0
+                  ? ` · 交通合计约¥${(stop.estimatedTravelCostCents / 100).toFixed(2)}`
+                  : ""
+              }`
+            : "";
+        return {
+          id: isMeal
+            ? `meal-${stop.mealType ?? "meal"}-${index}`
+            : `selected-place-${index}`,
+          title: isMeal
+            ? `${stop.place.name} · 餐厅与费用待确认`
+            : transportNote
+              ? `${stop.place.name} · ${transportNote} · ${stop.reason}`
+              : `${stop.place.name} · ${stop.reason}`,
+          location: isMeal
+            ? "就近用餐，具体餐厅待确认"
+            : stop.place.address || stop.place.name,
+          startAt: stop.startAt,
+          endAt: stop.endAt,
+          participantIds: allIds,
+          status: "planned" as const,
+          coordinates: [stop.place.longitude, stop.place.latitude] as [
+            number,
+            number,
+          ],
+          coordSystem: "bd09" as const,
+        };
+      })
     : undefined;
+  const transportTotals = new Map<
+    string,
+    { label: string; amountCents: number; segmentCount: number }
+  >();
+  for (const stop of itinerary?.stops ?? []) {
+    if (
+      stop.kind !== "place" ||
+      stop.travelMode === "none" ||
+      stop.estimatedTravelCostCents <= 0
+    ) {
+      continue;
+    }
+    const current = transportTotals.get(stop.travelMode) ?? {
+      label: stop.travelModeLabel,
+      amountCents: 0,
+      segmentCount: 0,
+    };
+    current.amountCents += stop.estimatedTravelCostCents;
+    current.segmentCount += 1;
+    transportTotals.set(stop.travelMode, current);
+  }
+  const transportCostSource =
+    candidate.data.dataConfidence === "mock" ? "mock" : "estimated";
+  const transportCostItems: NonNullable<
+    Parameters<typeof finalizeCandidatePlan>[0]["additionalCostItems"]
+  > = Array.from(transportTotals.entries()).flatMap<
+    NonNullable<
+      Parameters<typeof finalizeCandidatePlan>[0]["additionalCostItems"]
+    >[number]
+  >(([mode, item]) => {
+    const quotedAt = new Date().toISOString();
+    if (mode === "transit") {
+      const perMember = Math.floor(item.amountCents / allIds.length);
+      const remainder = item.amountCents - perMember * allIds.length;
+      return allIds.map((memberId, index) => ({
+        id: `cost-itinerary-transport-transit-${memberId}`,
+        title: `${item.label}费用（${item.segmentCount} 段，每人自行承担，参考估算）`,
+        category: "transport",
+        amountCents: perMember + (index < remainder ? 1 : 0),
+        scope: "personal" as const,
+        participantIds: [memberId],
+        source: transportCostSource,
+        quotedAt,
+      }));
+    }
+    return [
+      {
+        id: `cost-itinerary-transport-${mode}`,
+        title: `${item.label}接驳费用（${item.segmentCount} 段，AA共同分摊，参考估算）`,
+        category: "transport",
+        amountCents: item.amountCents,
+        scope: "shared" as const,
+        participantIds: allIds,
+        source: transportCostSource,
+        quotedAt,
+      },
+    ];
+  });
   const schedulingRisks =
     itinerary?.unscheduled.map(
       (item) =>
         `“${item.place.name}”暂未排入：${item.reason}。请调整时间或替换景点。`,
     ) ?? [];
+  const includedTransportCostCents =
+    candidate.data.estimatedLocalTransportCostCents ?? 0;
+  const memberCount = Math.max(1, trip.members.length);
+  const includedShare = Math.floor(
+    includedTransportCostCents / memberCount,
+  );
+  const includedRemainder =
+    includedTransportCostCents - includedShare * memberCount;
+  const candidateForFinalize: Parameters<
+    typeof finalizeCandidatePlan
+  >[0]["candidatePlan"] = {
+    ...candidate.data,
+    risks: [...new Set([...candidate.data.risks, ...schedulingRisks])],
+    dataConfidence:
+      candidate.data.dataConfidence === "mock" ? "mock" : "estimated",
+    estimatedTotalCostCents: Math.max(
+      0,
+      candidate.data.estimatedTotalCostCents - includedTransportCostCents,
+    ),
+    estimatedPerPersonRangeCents: {
+      min: Math.max(
+        0,
+        candidate.data.estimatedPerPersonRangeCents.min -
+          Math.floor(includedTransportCostCents / memberCount),
+      ),
+      max: Math.max(
+        0,
+        candidate.data.estimatedPerPersonRangeCents.max -
+          Math.ceil(includedTransportCostCents / memberCount),
+      ),
+    },
+    ...(candidate.data.memberCosts
+      ? {
+          memberCosts: candidate.data.memberCosts.map((memberCost, index) => ({
+            ...memberCost,
+            estimatedCostCents: Math.max(
+              0,
+              memberCost.estimatedCostCents -
+                includedShare -
+                (index === 0 ? includedRemainder : 0),
+            ),
+          })),
+        }
+      : {}),
+  };
   const outcome = finalizeCandidatePlan({
     tripId,
     // Candidate estimates have no supplier quote references here. AI mode is not price provenance.
-    candidatePlan: {
-      ...candidate.data,
-      risks: [...new Set([...candidate.data.risks, ...schedulingRisks])],
-      dataConfidence:
-        candidate.data.dataConfidence === "mock" ? "mock" : "estimated",
-    },
+    candidatePlan: candidateForFinalize,
     members: trip.members.map((m) => ({
       id: m.id,
       name: m.name,
@@ -177,6 +305,7 @@ export async function finalizeDatabaseCandidate(
     isDemo: false,
     sharedSegments: input.sharedSegments ?? sharedSegments,
     branches: input.branches,
+    additionalCostItems: input.sharedSegments ? [] : transportCostItems,
   });
   if (!outcome.ok)
     throw new MockServiceError(409, outcome.code, outcome.message);

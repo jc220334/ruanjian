@@ -2,15 +2,14 @@ import { prisma } from "@/lib/db";
 import {
   convertFinalPlanToEditorialTrip,
   CURATED_TRIP_PLANS,
+  DEMO_FIVE_PERSON_TRAVELOGUE,
   getCuratedTripById,
   inferCityProfile,
 } from "@/lib/editorial-trips";
+import { hydrateFinalPlanCoordinates } from "@/lib/editorial-plan-coordinates";
 import { recalculateDayTransits } from "@/lib/geo-utils";
-import {
-  DEMO_TRIP_ID,
-  demoFinalPlans,
-  demoWorkspace,
-} from "@/lib/mock-data/five-person-trip";
+import { DEMO_TRIP_ID } from "@/lib/mock-data/five-person-trip";
+import { geocodeBaiduAddress } from "@/lib/providers";
 import { ACCENT_PALETTES, resolveDestinationAccent } from "@/lib/theme-accents";
 import type { TripPlan } from "@/types/editorial-trip";
 import type { FinalTripPlan, PlanSummary } from "@/types/trip";
@@ -28,10 +27,7 @@ export async function resolveEditorialTripServer(
   if (curated) return curated;
 
   if (id === DEMO_TRIP_ID) {
-    return convertFinalPlanToEditorialTrip(
-      demoFinalPlans["plan-experience"],
-      demoWorkspace,
-    );
+    return DEMO_FIVE_PERSON_TRAVELOGUE;
   }
 
   try {
@@ -48,9 +44,32 @@ export async function resolveEditorialTripServer(
       trip.plans.find((p) => p.id === trip.currentPlanId) ?? trip.plans[0];
 
     if (targetPlan?.finalPayloadJson) {
-      const parsedFinal = JSON.parse(
+      let parsedFinal = JSON.parse(
         targetPlan.finalPayloadJson,
       ) as FinalTripPlan;
+      const destinationText =
+        trip.destination ?? trip.destinationPreference ?? undefined;
+      if (
+        process.env.MAP_API_KEY?.trim() &&
+        process.env.VITEST !== "true"
+      ) {
+        const hydrated = await hydrateFinalPlanCoordinates(
+          parsedFinal,
+          destinationText,
+          geocodeBaiduAddress,
+        );
+        if (hydrated.changed) {
+          parsedFinal = hydrated.plan;
+          try {
+            await prisma.plan.update({
+              where: { id: targetPlan.id },
+              data: { finalPayloadJson: JSON.stringify(parsedFinal) },
+            });
+          } catch {
+            // 坐标已用于本次渲染；缓存写入失败不应阻断工作台。
+          }
+        }
+      }
       return convertFinalPlanToEditorialTrip(parsedFinal, {
         trip: {
           id: trip.id,

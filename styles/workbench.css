@@ -776,6 +776,7 @@
   cursor: grab;
   user-select: none;
   touch-action: none;
+  overscroll-behavior: contain;
 }
 
 .editorial-map-stage:active {
@@ -1003,12 +1004,11 @@
   border: 2px solid var(--bg-surface);
   opacity: 0.78;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.18s var(--ease-fluid), opacity 0.18s ease;
+  transition: opacity 0.18s ease, background-color 0.18s ease;
 }
 
 .map-muted-dot-marker:hover {
   opacity: 1;
-  transform: scale(1.3);
   background: var(--accent-solid);
 }
 
@@ -1387,12 +1387,6 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 0.4rem;
-}
-
-.glass-zoom-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
 }
 
 /* ==========================================================================

@@ -193,12 +193,8 @@ export function TripWorkbench({
       syncUrlParams(dayIndex, mapDegraded);
       const targetEl = daySectionRefs.current[dayIndex];
       targetEl?.scrollIntoView({ behavior: "smooth", block: "start" });
-      const day = trip.days.find((d) => d.dayIndex === dayIndex);
-      if (day && day.items.length > 0) {
-        tripCanvasActions.fitBounds(day.items.map((i) => i.coordinates));
-      }
     },
-    [mapDegraded, syncUrlParams, trip.days],
+    [mapDegraded, syncUrlParams],
   );
 
   const handleDragStart = useCallback(

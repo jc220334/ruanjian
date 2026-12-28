@@ -12,7 +12,6 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconClock,
-  IconLayers,
   IconGitBranch,
   IconWallet,
   IconCompass,
@@ -24,13 +23,14 @@ import {
 } from "@/components/ui-icons";
 import s from "./negotiation.module.css";
 import { notifyGuideRefresh } from "@/lib/assistant/spotlight";
-import { request, dateTime, money } from "@/lib/web-client";
+import { request, dateTime } from "@/lib/web-client";
 import {
+  MAX_ACTIVITY_PREFERENCES,
   activities,
+  activityOption,
+  normalizeActivityPreference,
   profileSchema,
-  rankPlans,
   prioritizeQuestions,
-  paretoPlanIds,
   type PrivateProfile,
   type Suggestion,
 } from "@/lib/negotiation";
@@ -40,14 +40,6 @@ type View = {
   departureScope: { segmentIds: string[]; branchIds: string[] } | null;
   own: PrivateProfile;
   suggestions: Suggestion[];
-  plans: {
-    id: string;
-    title: string;
-    ownEstimate: number | null;
-    budgetFit: boolean | null;
-  }[];
-  scores: Parameters<typeof rankPlans>[0];
-  aggregateReady: boolean;
   memberCount: number;
   questions: { question: string; impact: number; reason: string }[];
   affected: { id: string; title: string; startAt: string; endAt: string }[];
@@ -73,7 +65,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
   );
   const [identifying, setIdentifying] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [mode, setMode] = useState<"overall" | "fair" | "balanced">("balanced");
+  const [customActivity, setCustomActivity] = useState("");
   const [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false);
@@ -211,11 +203,29 @@ export function Negotiation({ tripId }: { tripId: string }) {
       "已准备分组草稿，预览时将优先使用分组安排。请到候选方案页重新校验。",
     );
   }
+  function addCustomActivity() {
+    const additions = customActivity
+      .split(/[，,、;；\n]/)
+      .map(normalizeActivityPreference)
+      .filter(Boolean);
+    if (!additions.length) return;
+    const next = [...profile.activities];
+    for (const activity of additions) {
+      if (
+        next.length >= MAX_ACTIVITY_PREFERENCES ||
+        next.includes(activity)
+      ) {
+        continue;
+      }
+      next.push(activity);
+    }
+    patch({ activities: next });
+    setCustomActivity("");
+  }
 
   const root = `/trips/${encodeURIComponent(tripId)}`;
-  const rated =
-    view?.plans.filter((p) => profile.ratings[p.id] != null).length ?? 0;
-  const total = view?.plans.length ?? 0;
+  const activityLimitReached =
+    profile.activities.length >= MAX_ACTIVITY_PREFERENCES;
   const dirty = view && JSON.stringify(view.own) !== JSON.stringify(profile);
   const steps = [
     {
@@ -227,11 +237,6 @@ export function Negotiation({ tripId }: { tripId: string }) {
         profile.availableUntil
           ? "已填写"
           : "待填写",
-    },
-    {
-      id: "ratings",
-      label: "方案评分",
-      detail: total ? `${rated} / ${total} 项` : "暂无方案",
     },
     {
       id: "groups",
@@ -248,20 +253,9 @@ export function Negotiation({ tripId }: { tripId: string }) {
         : "暂无冲突",
     },
   ];
-  const modes = [
-    ["overall", "整体最优", "按所有成员的平均分排序。"],
-    ["fair", "公平优先", "优先选择最低分更高的方案。"],
-    ["balanced", "综合平衡", "加权平均分与最低分各占一半。"],
-  ] as const;
   const pending =
     view && dirty
-      ? prioritizeQuestions(
-          view.plans.map((p) => p.id),
-          profile,
-          view.plans.flatMap((p) =>
-            p.ownEstimate === null ? [] : [p.ownEstimate],
-          ),
-        )
+      ? prioritizeQuestions(profile)
       : (view?.questions ?? []);
   const saveButton = (
     <div className={s.save}>
@@ -286,7 +280,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
       tripId={tripId}
       hideTripTabs
       hideStageHeader
-      title="私密协商与决策"
+      title="私密需求与分组协商"
       subtitle=""
       navItems={[]}
       footerText="漫游志 · 周末和朋友一起出发"
@@ -298,7 +292,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
             <IconChevronLeft size={16} />
             返回共识板
           </Link>
-          <h1>私密协商与决策</h1>
+          <h1>私密需求与分组协商</h1>
           <p>把不方便在群里说的想法，先写在这里。</p>
           {view && (
             <span className={s.people}>
@@ -495,159 +489,6 @@ export function Negotiation({ tripId }: { tripId: string }) {
                   </label>
                 </div>
               </section>
-              <section id="ratings" className={s.card}>
-                <div className={s.heading}>
-                  <h2>
-                    <IconLayers />
-                    候选方案评分
-                  </h2>
-                  <Link href={`${root}/plans`}>
-                    查看方案
-                    <IconChevronRight size={15} />
-                  </Link>
-                </div>
-                {total ? (
-                  <>
-                    <p className={s.mobileHint}>
-                      按个人喜好打 0 至 100 分，费用为个人估算。
-                    </p>
-                    <div className={s.table}>
-                      <div className={s.columns}>
-                        <span>候选方案</span>
-                        <span>我的预计费用</span>
-                        <span>评分（0–100）</span>
-                      </div>
-                      {view.plans.map((p, i) => {
-                        const over =
-                          p.ownEstimate !== null &&
-                          profile.budgetCents !== null &&
-                          p.ownEstimate > profile.budgetCents;
-                        return (
-                          <div className={s.plan} key={p.id}>
-                            <div className={s.planTitle}>
-                              <b>{String.fromCharCode(65 + i)}</b>
-                              {p.title}
-                            </div>
-                            <div className={s.price}>
-                              {p.ownEstimate === null
-                                ? "暂未估价"
-                                : money(p.ownEstimate)}
-                              {p.ownEstimate !== null &&
-                                profile.budgetCents !== null && (
-                                  <small className={over ? s.over : s.within}>
-                                    {over ? "超出预算" : "预算内"}
-                                  </small>
-                                )}
-                            </div>
-                            <input
-                              type="number"
-                              aria-label={`${p.title}评分（0 至 100 分）`}
-                              min={0}
-                              max={100}
-                              step="any"
-                              placeholder="打分"
-                              value={profile.ratings[p.id] ?? ""}
-                              onChange={(e) => {
-                                const ratings = { ...profile.ratings };
-                                if (e.target.value === "") delete ratings[p.id];
-                                else ratings[p.id] = Number(e.target.value);
-                                patch({ ratings });
-                              }}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className={s.row}>
-                      <label className={s.check}>
-                        <input
-                          type="checkbox"
-                          checked={profile.shareAggregate}
-                          onChange={(e) =>
-                            patch({ shareAggregate: e.target.checked })
-                          }
-                        />
-                        同意将我的评分计入匿名汇总
-                      </label>
-                      <label className={s.weight}>
-                        我的权重
-                        <input
-                          type="number"
-                          min={0.1}
-                          max={5}
-                          step={0.1}
-                          value={profile.weight || ""}
-                          required
-                          onChange={(e) =>
-                            patch({ weight: Number(e.target.value) })
-                          }
-                        />
-                      </label>
-                    </div>
-                    <div className={s.inset}>
-                      <div className={s.heading}>
-                        <h3>团队决策</h3>
-                        <div
-                          className={s.modes}
-                          role="group"
-                          aria-label="决策模式"
-                        >
-                          {modes.map(([key, label]) => (
-                            <button
-                              key={key}
-                              type="button"
-                              aria-pressed={mode === key}
-                              onClick={() => setMode(key)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <p>
-                        {modes.find(([key]) => key === mode)?.[2]}{" "}
-                        权重仅用于综合平衡，范围为 0.1 至 5。
-                      </p>
-                      {view.aggregateReady ? (
-                        rankPlans(view.scores, mode).map((score, i) => (
-                          <div key={score.id} className={s.result}>
-                            <strong>
-                              {i + 1}.{" "}
-                              {view.plans.find((p) => p.id === score.id)?.title}
-                            </strong>
-                            <p>
-                              平均 {score.average} · 最低 {score.minimum} · 综合{" "}
-                              {score.balanced}
-                              {paretoPlanIds(view.scores).includes(score.id) &&
-                                " · 帕累托非支配"}
-                            </p>
-                          </div>
-                        ))
-                      ) : (
-                        <strong>
-                          {view.memberCount < 3
-                            ? "至少 3 人同行才能查看汇总。"
-                            : "等待所有成员评分并授权汇总。"}
-                        </strong>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <p>生成候选方案后，就可以在这里比较费用、为方案打分。</p>
-                    <label className={s.check}>
-                      <input
-                        type="checkbox"
-                        checked={profile.shareAggregate}
-                        onChange={(e) =>
-                          patch({ shareAggregate: e.target.checked })
-                        }
-                      />
-                      同意将我的评分计入匿名汇总
-                    </label>
-                  </>
-                )}
-              </section>
               <section id="groups" className={s.card}>
                 <div className={s.heading}>
                   <h2>
@@ -655,7 +496,9 @@ export function Negotiation({ tripId }: { tripId: string }) {
                     分组偏好
                   </h2>
                 </div>
-                <p>先选最想参加的活动，系统会按选择顺序匹配同伴。</p>
+                <p>
+                  下面三项是快捷选项，也可以填写任何想参加的活动；系统会按选择顺序匹配同伴。
+                </p>
                 <div className={s.activities}>
                   {activities.map((a) => {
                     const index = profile.activities.indexOf(a.id);
@@ -670,12 +513,15 @@ export function Negotiation({ tripId }: { tripId: string }) {
                         type="button"
                         key={a.id}
                         aria-pressed={index >= 0}
+                        disabled={busy || (activityLimitReached && index < 0)}
                         onClick={() =>
                           patch({
                             activities:
                               index >= 0
                                 ? profile.activities.filter((v) => v !== a.id)
-                                : [...profile.activities, a.id],
+                                : activityLimitReached
+                                  ? profile.activities
+                                  : [...profile.activities, a.id],
                           })
                         }
                       >
@@ -685,7 +531,66 @@ export function Negotiation({ tripId }: { tripId: string }) {
                       </button>
                     );
                   })}
+                  {profile.activities
+                    .filter(
+                      (id) => !activities.some((activity) => activity.id === id),
+                    )
+                    .map((id) => {
+                      const index = profile.activities.indexOf(id);
+                      return (
+                        <button
+                          type="button"
+                          className={s.customChip}
+                          key={id}
+                          aria-pressed="true"
+                          aria-label={`移除自定义活动：${activityOption(id).title}`}
+                          disabled={busy}
+                          onClick={() =>
+                            patch({
+                              activities: profile.activities.filter(
+                                (activity) => activity !== id,
+                              ),
+                            })
+                          }
+                        >
+                          <IconCompass size={17} />
+                          {activityOption(id).title}
+                          <b>{index + 1}</b>
+                          <IconX size={14} />
+                        </button>
+                      );
+                    })}
                 </div>
+                <div className={s.customActivity}>
+                  <input
+                    value={customActivity}
+                    disabled={busy || activityLimitReached}
+                    maxLength={30}
+                    placeholder="例如：美食探店、看日出、逛夜市"
+                    aria-label="添加其他分组活动"
+                    onChange={(event) => setCustomActivity(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addCustomActivity();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={
+                      busy || activityLimitReached || !customActivity.trim()
+                    }
+                    onClick={addCustomActivity}
+                  >
+                    添加活动
+                  </button>
+                </div>
+                <p className={s.muted}>
+                  {activityLimitReached
+                    ? `最多选择 ${MAX_ACTIVITY_PREFERENCES} 项，可移除后再添加。`
+                    : `可添加多个活动，用逗号分隔；最多 ${MAX_ACTIVITY_PREFERENCES} 项。`}
+                </p>
                 <label className={s.check}>
                   <input
                     type="checkbox"
@@ -863,8 +768,7 @@ export function Negotiation({ tripId }: { tripId: string }) {
                   隐私说明
                 </h3>
                 <p>
-                  原始需求仅本人可见。至少 3
-                  人同行，且全员评分并同意后，才会展示汇总。小团队仍可能从上下文推测出个人身份。
+                  原始需求仅本人可见。只有勾选允许展示分组后，同伴才会看到你的分组及姓名；小团队仍可能从上下文推测出个人身份。
                 </p>
               </div>
             </aside>

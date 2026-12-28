@@ -33,7 +33,6 @@ import {
   formatLegBadgeText,
   polylineTotalKm,
   samplePointAlongPolyline,
-  sampleSubPolyline,
   separateOverlappingPolylines,
   smoothRoadPolyline,
   type LabelPlacement,
@@ -55,8 +54,6 @@ export interface BaiduViewportMetrics {
 }
 
 export interface BaiduMapGLHandle {
-  zoomIn: () => void;
-  zoomOut: () => void;
   fitPoints: (
     points: Array<{ coords: [number, number]; coordSystem?: "gcj02" | "bd09" }>,
   ) => void;
@@ -130,6 +127,63 @@ interface AnimatedLegData {
   isFallback: boolean;
   coords: [number, number][];
   lengthKm: number;
+}
+
+type CanvasPoint = { x: number; y: number };
+
+function samplePixelSubPolyline(
+  points: readonly CanvasPoint[],
+  startFraction: number,
+  endFraction: number,
+): CanvasPoint[] {
+  if (points.length < 2) return [];
+  const start = Math.max(0, Math.min(1, startFraction));
+  const end = Math.max(0, Math.min(1, endFraction));
+  if (end <= start) return [];
+
+  const cumulative: number[] = [0];
+  let total = 0;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    total += Math.hypot(
+      points[index + 1].x - points[index].x,
+      points[index + 1].y - points[index].y,
+    );
+    cumulative.push(total);
+  }
+  if (total <= 0.001) return [];
+
+  const at = (target: number): CanvasPoint => {
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const from = cumulative[index];
+      const to = cumulative[index + 1];
+      if (target <= to || index === points.length - 2) {
+        const segmentLength = to - from;
+        const ratio =
+          segmentLength > 1e-9
+            ? Math.max(0, Math.min(1, (target - from) / segmentLength))
+            : 0;
+        return {
+          x: points[index].x + (points[index + 1].x - points[index].x) * ratio,
+          y: points[index].y + (points[index + 1].y - points[index].y) * ratio,
+        };
+      }
+    }
+    return points[points.length - 1];
+  };
+
+  const startDistance = total * start;
+  const endDistance = total * end;
+  const sampled: CanvasPoint[] = [at(startDistance)];
+  for (let index = 1; index < points.length - 1; index += 1) {
+    if (
+      cumulative[index] > startDistance + 0.001 &&
+      cumulative[index] < endDistance - 0.001
+    ) {
+      sampled.push(points[index]);
+    }
+  }
+  sampled.push(at(endDistance));
+  return sampled;
 }
 
 interface ScreenRect {
@@ -524,6 +578,7 @@ export const BaiduMapGLCanvas = forwardRef<
   const markerEntriesRef = useRef<Map<string, MarkerEntry>>(new Map());
   const itemNameByIdRef = useRef<Map<string, string>>(new Map());
   const didInitialViewportRef = useRef(false);
+  const mapMotionRef = useRef(false);
   const [mapReady, setMapReady] = useState(false);
 
   const latestPropsRef = useRef({
@@ -834,23 +889,67 @@ export const BaiduMapGLCanvas = forwardRef<
       if (resolved.length === 0) {
         const [lng, lat] = toBd09Coords(center, centerCoordSystem);
         map.centerAndZoom(new BMapGL.Point(lng, lat), 13);
+        mapMotionRef.current = false;
         emitViewport();
         return;
       }
       if (resolved.length === 1) {
         const pt = new BMapGL.Point(resolved[0][0], resolved[0][1]);
         map.centerAndZoom(pt, 14);
+        mapMotionRef.current = false;
         emitViewport();
         return;
       }
 
+      mapMotionRef.current = true;
+      const flowCanvas = flowCanvasRef.current;
+      const flowContext = flowCanvas?.getContext("2d");
+      if (flowCanvas && flowContext) {
+        flowContext.clearRect(0, 0, flowCanvas.width, flowCanvas.height);
+      }
       const bPoints: BMapGLPoint[] = resolved.map(
         ([lng, lat]) => new BMapGL.Point(lng, lat),
       );
-      map.setViewport(bPoints, {
-        margins: [64, 140, 72, 64],
-        enableAnimation: false,
-      });
+      const host = hostRef.current;
+      const rect = host?.getBoundingClientRect();
+      if (rect && rect.width > 60 && rect.height > 60) {
+        const lngs = resolved.map(([lng]) => lng);
+        const lats = resolved.map(([, lat]) => lat);
+        const centerPoint = new BMapGL.Point(
+          (Math.min(...lngs) + Math.max(...lngs)) / 2,
+          (Math.min(...lats) + Math.max(...lats)) / 2,
+        );
+        const paddingX = Math.min(52, rect.width * 0.12);
+        const paddingY = Math.min(46, rect.height * 0.16);
+        let low = 7;
+        let high = 18;
+        let best = low;
+        for (let step = 0; step < 10; step += 1) {
+          const zoom = (low + high) / 2;
+          map.centerAndZoom(centerPoint, zoom);
+          const pixels = bPoints.map((point) => map.pointToPixel(point));
+          const fits = pixels.every(
+            (pixel) =>
+              pixel.x >= paddingX &&
+              pixel.x <= rect.width - paddingX &&
+              pixel.y >= paddingY &&
+              pixel.y <= rect.height - paddingY,
+          );
+          if (fits) {
+            best = zoom;
+            low = zoom;
+          } else {
+            high = zoom;
+          }
+        }
+        map.centerAndZoom(centerPoint, best);
+      } else {
+        map.setViewport(bPoints, {
+          margins: [56, 56, 56, 56],
+          enableAnimation: false,
+        });
+      }
+      mapMotionRef.current = false;
       emitViewport();
     },
     [center, centerCoordSystem, emitViewport],
@@ -859,14 +958,6 @@ export const BaiduMapGLCanvas = forwardRef<
   useImperativeHandle(
     ref,
     () => ({
-      zoomIn: () => {
-        mapRef.current?.zoomIn();
-        emitViewport();
-      },
-      zoomOut: () => {
-        mapRef.current?.zoomOut();
-        emitViewport();
-      },
       fitPoints: (pts) => fitBdPoints(pts),
       flyTo: (coords, zoom, coordSystem) => {
         const map = mapRef.current;
@@ -905,6 +996,19 @@ export const BaiduMapGLCanvas = forwardRef<
       process.env.NEXT_PUBLIC_BAIDU_MAP_STYLE_ID ?? ""
     ).trim();
     const markerEntries = markerEntriesRef.current;
+    const handleMoveStart = () => {
+      mapMotionRef.current = true;
+      const flowCanvas = flowCanvasRef.current;
+      const ctx = flowCanvas?.getContext("2d");
+      if (flowCanvas && ctx) {
+        ctx.clearRect(0, 0, flowCanvas.width, flowCanvas.height);
+      }
+    };
+    const handleMoveEnd = () => {
+      mapMotionRef.current = false;
+      emitViewport();
+    };
+    const handleResize = () => emitViewport();
 
     loadBMapGL(ak)
       .then((BMapGL) => {
@@ -925,7 +1029,9 @@ export const BaiduMapGLCanvas = forwardRef<
 
         const [initLng, initLat] = toBd09Coords(center, centerCoordSystem);
         map.centerAndZoom(new BMapGL.Point(initLng, initLat), 13);
-        map.enableScrollWheelZoom(true);
+        map.enableScrollWheelZoom(false);
+        map.disableDoubleClickZoom?.();
+        map.disablePinchToZoom?.();
         map.setTilt(0);
 
         // 彻底关闭 3D 建筑白模深度遮挡，确保地面导航路线 100% 清晰可见
@@ -943,10 +1049,13 @@ export const BaiduMapGLCanvas = forwardRef<
           }
         }
 
-        const events = ["zoomend", "moveend", "resize"];
-        for (const evt of events) {
-          map.addEventListener(evt, emitViewport);
+        for (const evt of ["movestart", "zoomstart"]) {
+          map.addEventListener(evt, handleMoveStart);
         }
+        for (const evt of ["moveend", "zoomend"]) {
+          map.addEventListener(evt, handleMoveEnd);
+        }
+        map.addEventListener("resize", handleResize);
 
         didInitialViewportRef.current = false;
         const initialPts = collectActiveFitPoints(
@@ -979,10 +1088,15 @@ export const BaiduMapGLCanvas = forwardRef<
       nsRef.current = null;
 
       if (currentMap) {
-        const events = ["zoomend", "moveend", "resize"];
-        for (const evt of events) {
+        for (const [evt, handler] of [
+          ["movestart", handleMoveStart],
+          ["zoomstart", handleMoveStart],
+          ["moveend", handleMoveEnd],
+          ["zoomend", handleMoveEnd],
+          ["resize", handleResize],
+        ] as const) {
           try {
-            currentMap.removeEventListener(evt, emitViewport);
+            currentMap.removeEventListener(evt, handler);
           } catch {
             // ignore
           }
@@ -1049,6 +1163,12 @@ export const BaiduMapGLCanvas = forwardRef<
         `${i.id}:${i.coordinates[0].toFixed(4)},${i.coordinates[1].toFixed(4)}`,
     )
     .join("|");
+  const activeDayLegsSignature = activeDayLegs
+    .map(
+      (leg) =>
+        `${leg.id}:${leg.polyline.length}:${leg.polyline[0]?.join(",") ?? ""}:${leg.polyline.at(-1)?.join(",") ?? ""}`,
+    )
+    .join("|");
 
   useEffect(() => {
     if (!mapReady || !mapRef.current || !didInitialViewportRef.current) return;
@@ -1063,7 +1183,12 @@ export const BaiduMapGLCanvas = forwardRef<
       emitViewport();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapReady, activeDayIndex, activeDayCoordsSignature]);
+  }, [
+    mapReady,
+    activeDayIndex,
+    activeDayCoordsSignature,
+    activeDayLegsSignature,
+  ]);
 
   // 使用纯 React 托管的兄弟层 Canvas 绘制动态流光，不侵入 BMapGL 独占容器 DOM
   useEffect(() => {
@@ -1081,6 +1206,15 @@ export const BaiduMapGLCanvas = forwardRef<
       typeof document === "undefined"
         ? true
         : document.visibilityState !== "hidden";
+    let projectedCache: {
+      key: string;
+      legs: AnimatedLegData[];
+      points: CanvasPoint[][];
+    } = {
+      key: "",
+      legs: [],
+      points: [],
+    };
 
     const syncCanvasSize = () => {
       const rect = host.getBoundingClientRect();
@@ -1096,6 +1230,7 @@ export const BaiduMapGLCanvas = forwardRef<
 
     const drawFrame = (timeMs: number) => {
       if (disposed || mapRef.current !== map) return;
+      if (mapMotionRef.current) return;
       const { width, height, dpr } = syncCanvasSize();
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
@@ -1111,6 +1246,24 @@ export const BaiduMapGLCanvas = forwardRef<
       ) {
         return;
       }
+      const viewportCenter = map.getCenter();
+      const projectionKey = `${map.getZoom()}|${viewportCenter.lng.toFixed(6)}|${viewportCenter.lat.toFixed(6)}`;
+      if (projectedCache.key !== projectionKey || projectedCache.legs !== legs) {
+        try {
+          projectedCache = {
+            key: projectionKey,
+            legs,
+            points: legs.map((leg) =>
+              leg.coords.map(([lng, lat]) => {
+                const pixel = map.pointToPixel(new BMapGL.Point(lng, lat));
+                return { x: pixel.x, y: pixel.y };
+              }),
+            ),
+          };
+        } catch {
+          return;
+        }
+      }
 
       const {
         hoveredItemId: currentHoveredId,
@@ -1120,7 +1273,8 @@ export const BaiduMapGLCanvas = forwardRef<
 
       for (let legIdx = 0; legIdx < legs.length; legIdx++) {
         const leg = legs[legIdx];
-        if (leg.coords.length < 2) continue;
+        const projectedPoints = projectedCache.points[legIdx] ?? [];
+        if (projectedPoints.length < 2) continue;
 
         const isFocused = Boolean(
           focusId && (leg.fromId === focusId || leg.toId === focusId),
@@ -1128,21 +1282,8 @@ export const BaiduMapGLCanvas = forwardRef<
         const pulseColor = ROUTE_MODE_PULSE_COLORS[leg.mode] ?? "#D1FAE5";
         const coreColor = ROUTE_MODE_COLORS[leg.mode] ?? "#00B578";
 
-        let startPx: { x: number; y: number };
-        let endPx: { x: number; y: number };
-        try {
-          startPx = map.pointToPixel(
-            new BMapGL.Point(leg.coords[0][0], leg.coords[0][1]),
-          );
-          endPx = map.pointToPixel(
-            new BMapGL.Point(
-              leg.coords[leg.coords.length - 1][0],
-              leg.coords[leg.coords.length - 1][1],
-            ),
-          );
-        } catch {
-          return;
-        }
+        const startPx = projectedPoints[0];
+        const endPx = projectedPoints[projectedPoints.length - 1];
         const roughSpan = Math.hypot(
           endPx.x - startPx.x,
           endPx.y - startPx.y,
@@ -1151,28 +1292,21 @@ export const BaiduMapGLCanvas = forwardRef<
         if (roughSpan < 32 && leg.lengthKm < 0.35) continue;
 
         const speedCyclesPerSec =
-          leg.mode === "walk" ? 0.22 : isFocused ? 0.42 : 0.3;
+          leg.mode === "walk" ? 0.16 : isFocused ? 0.26 : 0.2;
         const basePhase = (timeMs * 0.001 * speedCyclesPerSec + legIdx * 0.17) % 1;
         const cometLen = isFocused ? 0.24 : 0.18;
         const pulseCount = leg.lengthKm >= 2.2 || roughSpan >= 220 ? 2 : 1;
 
         for (let p = 0; p < pulseCount; p++) {
           const head = (basePhase + p / pulseCount) % 1;
-          const tail = head - cometLen;
-          const segmentCoords =
-            tail >= 0
-              ? sampleSubPolyline(leg.coords, tail, head)
-              : sampleSubPolyline(leg.coords, 0, head);
-
-          if (segmentCoords.length < 2) continue;
-          let pts: Array<{ x: number; y: number }>;
-          try {
-            pts = segmentCoords.map(([lng, lat]) =>
-              map.pointToPixel(new BMapGL.Point(lng, lat)),
-            );
-          } catch {
-            return;
-          }
+          const seamFade = Math.max(
+            0,
+            Math.min(1, head / 0.12, (1 - head) / 0.12),
+          );
+          if (seamFade <= 0.02) continue;
+          const tail = Math.max(0, head - cometLen);
+          const pts = samplePixelSubPolyline(projectedPoints, tail, head);
+          if (pts.length < 2) continue;
           const first = pts[0];
           const last = pts[pts.length - 1];
           if (Math.hypot(last.x - first.x, last.y - first.y) < 6) continue;
@@ -1198,13 +1332,14 @@ export const BaiduMapGLCanvas = forwardRef<
           // 外圈微光晕
           if (isFocused) {
             ctx.strokeStyle = coreColor;
-            ctx.globalAlpha = 0.26;
+            ctx.globalAlpha = 0.26 * seamFade;
             ctx.lineWidth = 10;
             strokePolylineOnCanvas(ctx, pts);
           }
 
           // 彗星主体
-          ctx.globalAlpha = leg.isFallback ? 0.72 : isFocused ? 0.98 : 0.85;
+          ctx.globalAlpha =
+            (leg.isFallback ? 0.72 : isFocused ? 0.98 : 0.85) * seamFade;
           ctx.strokeStyle = grad;
           ctx.lineWidth = leg.isFallback ? 2.6 : isFocused ? 4.4 : 3.4;
           strokePolylineOnCanvas(ctx, pts);

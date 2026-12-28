@@ -79,12 +79,9 @@ export type NegotiationSnapshot = {
   own: {
     text: string;
     budgetCents: number | null;
-    ratings: Record<string, number>;
     activities: string[];
     availableUntil: string | null;
-    shareAggregate: boolean;
   };
-  plans: Array<{ id: string }>;
   affected: Array<{ id: string }>;
   version: number;
 };

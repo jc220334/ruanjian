@@ -10,6 +10,7 @@ import {
 import { QuickDecisionBoard } from "@/components/workspace/QuickDecisionBoard";
 import {
   IconCheck,
+  IconEdit,
   IconShield,
   IconSparkles,
   IconWallet,
@@ -234,6 +235,65 @@ export function TripCollaborateView({
   name: (id: string | null) => string;
   names: (ids: string[]) => string;
 }) {
+  const [editingDates, setEditingDates] = useState(false);
+  const [startDateDraft, setStartDateDraft] = useState("");
+  const [endDateDraft, setEndDateDraft] = useState("");
+  const [dateSaving, setDateSaving] = useState(false);
+  const [dateError, setDateError] = useState("");
+  const [dateNotice, setDateNotice] = useState("");
+  const canEditDates =
+    organizer &&
+    !workspace.trip.isDemo &&
+    workspace.sharedState.currentVersion === 0;
+
+  function toBeijingDateTimeInput(iso: string) {
+    return new Date(Date.parse(iso) + 8 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 16);
+  }
+
+  function openDateEditor() {
+    setStartDateDraft(toBeijingDateTimeInput(workspace.trip.startAt));
+    setEndDateDraft(toBeijingDateTimeInput(workspace.trip.endAt));
+    setDateError("");
+    setDateNotice("");
+    setEditingDates(true);
+  }
+
+  async function saveDates(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (dateSaving) return;
+    if (!startDateDraft || !endDateDraft || endDateDraft <= startDateDraft) {
+      setDateError("返程时间必须晚于出发时间");
+      return;
+    }
+    setDateSaving(true);
+    setDateError("");
+    setDateNotice("");
+    try {
+      await request(
+        `/api/trips/${encodeURIComponent(workspace.trip.id)}`,
+        "",
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            startAt: `${startDateDraft}:00+08:00`,
+            endAt: `${endDateDraft}:00+08:00`,
+          }),
+        },
+      );
+      await onReloadWorkspace();
+      setEditingDates(false);
+      setDateNotice("旅行日期已更新，请重新生成候选方案。");
+    } catch (caught) {
+      setDateError(
+        caught instanceof Error ? caught.message : "旅行日期修改失败",
+      );
+    } finally {
+      setDateSaving(false);
+    }
+  }
+
   return (
     <div className="bento-grid-12">
       <div className="span-12">
@@ -255,10 +315,77 @@ export function TripCollaborateView({
           members={workspace.members}
           currentMemberId={member.memberId}
           weatherText={`${dateTime(workspace.trip.startAt)} — ${dateTime(workspace.trip.endAt)}`}
+          onWeatherClick={canEditDates ? openDateEditor : undefined}
+          weatherActive={editingDates}
           actions={
-            <Link className="button primary" href={`${root}/plans`}>
-              比较三套方案
-            </Link>
+            <>
+              {editingDates && (
+                <form className="postcard-date-editor" onSubmit={saveDates}>
+                  <label>
+                    出发时间
+                    <input
+                      type="datetime-local"
+                      value={startDateDraft}
+                      max={endDateDraft || undefined}
+                      disabled={dateSaving}
+                      onChange={(event) => {
+                        setStartDateDraft(event.target.value);
+                        setDateError("");
+                      }}
+                    />
+                  </label>
+                  <span aria-hidden="true">→</span>
+                  <label>
+                    返程时间
+                    <input
+                      type="datetime-local"
+                      value={endDateDraft}
+                      min={startDateDraft || undefined}
+                      disabled={dateSaving}
+                      onChange={(event) => {
+                        setEndDateDraft(event.target.value);
+                        setDateError("");
+                      }}
+                    />
+                  </label>
+                  <div className="postcard-date-editor-actions">
+                    <button
+                      type="submit"
+                      className="primary"
+                      disabled={
+                        dateSaving ||
+                        !startDateDraft ||
+                        !endDateDraft ||
+                        endDateDraft <= startDateDraft
+                      }
+                    >
+                      {dateSaving ? "正在保存…" : "保存日期"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={dateSaving}
+                      onClick={() => setEditingDates(false)}
+                    >
+                      取消
+                    </button>
+                  </div>
+                  {dateError && (
+                    <p className="feedback error" role="alert">
+                      {dateError}
+                    </p>
+                  )}
+                </form>
+              )}
+              {dateNotice && (
+                <p className="postcard-date-notice" role="status">
+                  <IconEdit size={14} />
+                  {dateNotice}
+                </p>
+              )}
+              <Link className="button primary" href={`${root}/plans`}>
+                比较三套方案
+              </Link>
+            </>
           }
         />
 
@@ -638,7 +765,7 @@ export function TripCollaborateView({
         )}
         <div className="actions">
           <Link className="button" href={`${root}/negotiation`}>
-            私密协商与公平决策
+            私密需求与分组协商
           </Link>
           <Link className="button" href={`${root}/map`}>
             去地图选景点
