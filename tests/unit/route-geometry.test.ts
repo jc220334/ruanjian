@@ -8,6 +8,7 @@ import {
   polylineTotalKm,
   samplePointAlongPolyline,
   sampleSubPolyline,
+  separateOverlappingPolylines,
   smoothRoadPolyline,
 } from "@/lib/maps/route-geometry";
 
@@ -188,5 +189,89 @@ describe("route-geometry helpers", () => {
 
     expect(sampleSubPolyline(path, 0.7, 0.3)).toEqual([]);
     expect(sampleSubPolyline([[104.06, 30.67]], 0, 1)).toEqual([]);
+  });
+
+  describe("separateOverlappingPolylines", () => {
+    it("returns non-overlapping polylines unchanged", () => {
+      const a: [number, number][] = [
+        [106.57, 29.56],
+        [106.57, 29.565],
+        [106.57, 29.57],
+      ];
+      const b: [number, number][] = [
+        [106.585, 29.56],
+        [106.585, 29.565],
+        [106.585, 29.57],
+      ];
+      const [outA, outB] = separateOverlappingPolylines([a, b]);
+      expect(outA).toEqual(a);
+      expect(outB).toEqual(b);
+    });
+
+    it("separates antiparallel shared-corridor polylines onto opposite sides while keeping endpoints anchored", () => {
+      // Simulate going north and returning south along the same bridge
+      const outbound: [number, number][] = [
+        [106.576, 29.56],
+        [106.576, 29.5625],
+        [106.576, 29.565],
+        [106.576, 29.5675],
+        [106.576, 29.57],
+      ];
+      const inbound: [number, number][] = [...outbound].reverse();
+
+      const [outA, outB] = separateOverlappingPolylines([outbound, inbound]);
+      // Endpoints remain locked
+      expect(outA[0]).toEqual(outbound[0]);
+      expect(outA[outA.length - 1]).toEqual(outbound[outbound.length - 1]);
+      expect(outB[0]).toEqual(inbound[0]);
+      expect(outB[outB.length - 1]).toEqual(inbound[inbound.length - 1]);
+
+      // Midpoint of northbound shifts east (+lng), midpoint of southbound shifts west (-lng)
+      expect(outA[2][0]).toBeGreaterThan(106.576);
+      expect(outB[2][0]).toBeLessThan(106.576);
+      expect(haversineKm(outA[2], outB[2])).toBeGreaterThan(0.015);
+    });
+
+    it("leaves perpendicular 90-degree crossing polylines unchanged", () => {
+      const northSouth: [number, number][] = [
+        [106.576, 29.56],
+        [106.576, 29.565],
+        [106.576, 29.57],
+      ];
+      const eastWest: [number, number][] = [
+        [106.57, 29.565],
+        [106.576, 29.565],
+        [106.582, 29.565],
+      ];
+
+      const [outNS, outEW] = separateOverlappingPolylines([
+        northSouth,
+        eastWest,
+      ]);
+      expect(outNS).toEqual(northSouth);
+      expect(outEW).toEqual(eastWest);
+    });
+
+    it("separates same-direction shared-corridor polylines onto left and right sides", () => {
+      const legA: [number, number][] = [
+        [106.576, 29.56],
+        [106.576, 29.5625],
+        [106.576, 29.565],
+        [106.576, 29.5675],
+        [106.576, 29.57],
+      ];
+      const legB: [number, number][] = legA.map(([lng, lat]) => [lng, lat]);
+
+      const [outA, outB] = separateOverlappingPolylines([legA, legB]);
+      expect(outA[0]).toEqual(legA[0]);
+      expect(outB[0]).toEqual(legB[0]);
+      expect(outA[outA.length - 1]).toEqual(legA[legA.length - 1]);
+      expect(outB[outB.length - 1]).toEqual(legB[legB.length - 1]);
+
+      // Midpoints shifted symmetrically to opposite sides
+      expect(outA[2][0]).toBeLessThan(106.576);
+      expect(outB[2][0]).toBeGreaterThan(106.576);
+      expect(haversineKm(outA[2], outB[2])).toBeGreaterThan(0.015);
+    });
   });
 });

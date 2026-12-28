@@ -332,3 +332,189 @@ export function formatLegBadgeText(params: {
   }
   return label;
 }
+
+const METERS_PER_DEGREE_LAT = 111320;
+
+interface PolylineMeta {
+  coords: [number, number][];
+  cumDistKm: number[];
+  totalKm: number;
+  tangents: Array<[number, number]>;
+  bbox: {
+    minLng: number;
+    maxLng: number;
+    minLat: number;
+    maxLat: number;
+  };
+}
+
+/**
+ * 将同走廊平行/往返重叠的多条折线（如往返同一座跨江大桥）沿各自法向平稳错开，
+ * 并锁定首尾站点坐标不变，避免十字路口（夹角近 90°）被错误扭曲。
+ */
+export function separateOverlappingPolylines(
+  polylines: Array<[number, number][]>,
+  options?: {
+    proximityKm?: number;
+    offsetMeters?: number;
+    endpointTaperKm?: number;
+  },
+): Array<[number, number][]> {
+  if (polylines.length < 2) {
+    return polylines.map((poly) => poly.map((pt) => [pt[0], pt[1]]));
+  }
+
+  const proximityKm = options?.proximityKm ?? 0.032;
+  const offsetMeters = options?.offsetMeters ?? 14;
+  const endpointTaperKm = options?.endpointTaperKm ?? 0.045;
+
+  const metas: PolylineMeta[] = polylines.map((coords) => {
+    const cumDistKm: number[] = [0];
+    let totalKm = 0;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+
+    for (let i = 0; i < coords.length; i++) {
+      const [lng, lat] = coords[i];
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (i > 0) {
+        totalKm += haversineKm(coords[i - 1], coords[i]);
+        cumDistKm.push(totalKm);
+      }
+    }
+
+    const latAvg =
+      Number.isFinite(minLat) && Number.isFinite(maxLat)
+        ? (minLat + maxLat) / 2
+        : 30;
+    const latScale = Math.max(0.1, Math.cos((latAvg * Math.PI) / 180));
+    const padLat = proximityKm / 111.32;
+    const padLng = padLat / latScale;
+
+    const tangents: Array<[number, number]> = coords.map((_, k) => {
+      if (coords.length < 2) return [1, 0];
+      const prev = coords[Math.max(0, k - 1)];
+      const next = coords[Math.min(coords.length - 1, k + 1)];
+      const dx = (next[0] - prev[0]) * latScale * METERS_PER_DEGREE_LAT;
+      const dy = (next[1] - prev[1]) * METERS_PER_DEGREE_LAT;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-6) return [1, 0];
+      return [dx / len, dy / len];
+    });
+
+    return {
+      coords,
+      cumDistKm,
+      totalKm,
+      tangents,
+      bbox: {
+        minLng: minLng - padLng,
+        maxLng: maxLng + padLng,
+        minLat: minLat - padLat,
+        maxLat: maxLat + padLat,
+      },
+    };
+  });
+
+  const result: Array<[number, number][]> = [];
+
+  for (let i = 0; i < metas.length; i++) {
+    const meta = metas[i];
+    const len = meta.coords.length;
+    if (len < 3) {
+      result.push(meta.coords.map((pt) => [pt[0], pt[1]]));
+      continue;
+    }
+
+    let offsets: Array<[number, number]> = meta.coords.map(() => [0, 0]);
+
+    for (let k = 1; k < len - 1; k++) {
+      const pt = meta.coords[k];
+      const dFromStart = meta.cumDistKm[k];
+      const dToEnd = meta.totalKm - dFromStart;
+      const endTaper =
+        endpointTaperKm > 0
+          ? Math.max(0, Math.min(1, Math.min(dFromStart, dToEnd) / endpointTaperKm))
+          : 1;
+      if (endTaper <= 0) continue;
+
+      const [tix, tiy] = meta.tangents[k];
+      let bestDistKm = Infinity;
+      let bestOtherIdx = -1;
+      let bestDot = 0;
+
+      for (let j = 0; j < metas.length; j++) {
+        if (j === i) continue;
+        const other = metas[j];
+        if (other.coords.length < 2) continue;
+        if (
+          pt[0] < other.bbox.minLng ||
+          pt[0] > other.bbox.maxLng ||
+          pt[1] < other.bbox.minLat ||
+          pt[1] > other.bbox.maxLat
+        ) {
+          continue;
+        }
+
+        for (let m = 0; m < other.coords.length; m++) {
+          const distKm = haversineKm(pt, other.coords[m]);
+          if (distKm > proximityKm || distKm >= bestDistKm) continue;
+          const [tjx, tjy] = other.tangents[m];
+          const dot = tix * tjx + tiy * tjy;
+          if (Math.abs(dot) > 0.65) {
+            bestDistKm = distKm;
+            bestOtherIdx = j;
+            bestDot = dot;
+          }
+        }
+      }
+
+      if (bestOtherIdx !== -1) {
+        // 右手系法向量：前进方向的右侧
+        const nx = tiy;
+        const ny = -tix;
+        // 反向往返各自靠右；同向并行则按索引分居左右
+        const sign = bestDot < 0 ? 1 : i < bestOtherIdx ? -1 : 1;
+        offsets[k] = [
+          nx * sign * offsetMeters * endTaper,
+          ny * sign * offsetMeters * endTaper,
+        ];
+      }
+    }
+
+    // 两次 [0.25, 0.5, 0.25] 移动平均平滑偏移向量，锁定首尾为 (0, 0)
+    for (let pass = 0; pass < 2; pass++) {
+      const next: Array<[number, number]> = offsets.map((v) => [v[0], v[1]]);
+      next[0] = [0, 0];
+      next[len - 1] = [0, 0];
+      for (let k = 1; k < len - 1; k++) {
+        next[k] = [
+          0.25 * offsets[k - 1][0] +
+            0.5 * offsets[k][0] +
+            0.25 * offsets[k + 1][0],
+          0.25 * offsets[k - 1][1] +
+            0.5 * offsets[k][1] +
+            0.25 * offsets[k + 1][1],
+        ];
+      }
+      offsets = next;
+    }
+
+    const shifted: [number, number][] = meta.coords.map((pt, k) => {
+      const [ox, oy] = offsets[k];
+      if (ox === 0 && oy === 0) return [pt[0], pt[1]];
+      const latScale = Math.max(0.1, Math.cos((pt[1] * Math.PI) / 180));
+      const dlng = ox / (latScale * METERS_PER_DEGREE_LAT);
+      const dlat = oy / METERS_PER_DEGREE_LAT;
+      return [pt[0] + dlng, pt[1] + dlat];
+    });
+    result.push(shifted);
+  }
+
+  return result;
+}

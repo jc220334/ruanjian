@@ -385,22 +385,31 @@ function EditorialMapInner({
   }, [externalRouteLegs, resolvedDayRoutes, activeDayCoordsKey]);
 
   const onDayRoutesResolvedRef = useRef(onDayRoutesResolved);
+  const activeDayRef = useRef(activeDay);
+  const resolvedDayRoutesRef = useRef(resolvedDayRoutes);
   useEffect(() => {
     onDayRoutesResolvedRef.current = onDayRoutesResolved;
+    activeDayRef.current = activeDay;
+    resolvedDayRoutesRef.current = resolvedDayRoutes;
   });
 
   // 按需调用百度批量路径规划接口，获取当前日真实道路与换乘 polyline（带 550ms 防抖与缓存）
   useEffect(() => {
     if (externalRouteLegs) return;
-    if (!activeDay || activeDay.items.length < 2) return;
-    if (resolvedDayRoutes[activeDayCoordsKey]) return;
+    const currentDay = activeDayRef.current;
+    if (!currentDay || currentDay.items.length < 2) return;
+    if (resolvedDayRoutesRef.current[activeDayCoordsKey]) return;
 
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
+      const targetDay = activeDayRef.current;
+      if (!targetDay || targetDay.items.length < 2) return;
+      if (resolvedDayRoutesRef.current[activeDayCoordsKey]) return;
+
       setRoutesLoading(true);
       try {
-        const legs = activeDay.items.slice(0, -1).map((from, idx) => {
-          const to = activeDay.items[idx + 1];
+        const legs = targetDay.items.slice(0, -1).map((from, idx) => {
+          const to = targetDay.items[idx + 1];
           return {
             id: `${from.id}__${to.id}`,
             mode: "auto" as const,
@@ -439,7 +448,7 @@ function EditorialMapInner({
           ...prev,
           [activeDayCoordsKey]: resolved,
         }));
-        onDayRoutesResolvedRef.current?.(activeDay.dayIndex, resolved);
+        onDayRoutesResolvedRef.current?.(targetDay.dayIndex, resolved);
       } catch {
         // 静默忽略中止或网络失败，保留平滑回退曲线
       } finally {
@@ -453,14 +462,7 @@ function EditorialMapInner({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [
-    externalRouteLegs,
-    activeDay,
-    activeDayCoordsKey,
-    resolvedDayRoutes,
-    tripId,
-    destinationName,
-  ]);
+  }, [externalRouteLegs, activeDayCoordsKey, tripId, destinationName]);
 
   const didInitialFitRef = useRef(false);
   const [centerLng, centerLat] = center;

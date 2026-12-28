@@ -34,10 +34,14 @@ import {
   polylineTotalKm,
   samplePointAlongPolyline,
   sampleSubPolyline,
+  separateOverlappingPolylines,
   smoothRoadPolyline,
   type LabelPlacement,
 } from "@/lib/maps/route-geometry";
-import { getNavigationRouteTexture } from "@/lib/maps/route-textures";
+import {
+  getDashedFallbackTexture,
+  getNavigationRouteTexture,
+} from "@/lib/maps/route-textures";
 import type {
   DaySchedule,
   ItineraryItem,
@@ -111,6 +115,10 @@ interface RoutePillEntry {
   startPoint: [number, number];
   endPoint: [number, number];
   polyline: [number, number][];
+  candidates: Array<{ point: [number, number]; angleDeg: number }>;
+  color: string;
+  badgeText: string;
+  activeCandidateIdx: number;
   visible: boolean;
 }
 
@@ -742,23 +750,54 @@ export const BaiduMapGLCanvas = forwardRef<
           // ignore
         }
       }
-      const pillRect: ScreenRect = {
-        left: midPx.x - 52,
-        right: midPx.x + 52,
-        top: midPx.y - 14,
-        bottom: midPx.y + 14,
-      };
-      const occluded =
-        screenSpan < 95 ||
-        allObstacles.some((obs) => rectsOverlap(pillRect, obs, 5));
+      let chosenIdx = -1;
+      let chosenRect: ScreenRect | null = null;
+      if (screenSpan >= 95 && pill.candidates.length > 0) {
+        for (let ci = 0; ci < pill.candidates.length; ci++) {
+          const cand = pill.candidates[ci];
+          let candPx: { x: number; y: number };
+          try {
+            candPx = map.pointToPixel(
+              new BMapGL.Point(cand.point[0], cand.point[1]),
+            );
+          } catch {
+            continue;
+          }
+          const candRect: ScreenRect = {
+            left: candPx.x - 52,
+            right: candPx.x + 52,
+            top: candPx.y - 14,
+            bottom: candPx.y + 14,
+          };
+          const hits = allObstacles.some((obs) =>
+            rectsOverlap(candRect, obs, 5),
+          );
+          if (!hits) {
+            chosenIdx = ci;
+            chosenRect = candRect;
+            break;
+          }
+        }
+      }
 
-      pill.visible = !occluded;
+      pill.visible = chosenIdx !== -1 && chosenRect !== null;
       try {
-        if (occluded) {
+        if (chosenIdx === -1 || !chosenRect) {
           pill.label.hide?.();
         } else {
+          if (chosenIdx !== pill.activeCandidateIdx) {
+            const cand = pill.candidates[chosenIdx];
+            pill.label.setPosition?.(
+              new BMapGL.Point(cand.point[0], cand.point[1]),
+            );
+            pill.label.setContent(
+              buildRouteLegPillHtml(pill.color, pill.badgeText, cand.angleDeg),
+            );
+            pill.midPoint = cand.point;
+            pill.activeCandidateIdx = chosenIdx;
+          }
           pill.label.show?.();
-          allObstacles.push(pillRect);
+          allObstacles.push(chosenRect);
         }
       } catch {
         // ignore if overlay already detached
@@ -1365,26 +1404,41 @@ export const BaiduMapGLCanvas = forwardRef<
       return label;
     };
 
+    const casingBg = theme === "dark" ? "#0f172a" : "#ffffff";
+    const shadowColor = theme === "dark" ? "#020617" : "#0f172a";
+
     const drawConnector = (
       segment: [[number, number], [number, number]],
       color: string,
       junctionPoint: [number, number],
     ) => {
       addLine(segment, {
-        strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
+        strokeColor: casingBg,
         strokeWeight: 5.5,
-        strokeOpacity: 0.9,
+        strokeOpacity: 0.92,
         strokeStyle: "solid",
       });
-      addLine(segment, {
-        strokeColor: color,
-        strokeWeight: 3.5,
-        strokeOpacity: 0.85,
-        strokeStyle: "dashed",
-      });
+      const dashedTex = getDashedFallbackTexture(color, casingBg);
+      if (dashedTex) {
+        addLine(segment, {
+          strokeColor: color,
+          strokeTexture: dashedTex,
+          strokeWeight: 4,
+          strokeOpacity: 0.9,
+          strokeStyle: "solid",
+        });
+      } else {
+        addLine(segment, {
+          strokeColor: color,
+          strokeWeight: 3.5,
+          strokeOpacity: 0.85,
+          strokeStyle: "dashed",
+        });
+      }
       addDecorLabel(junctionPoint, buildJunctionDotHtml(color), 7);
     };
 
+    // Pass 1: 非当前日淡化虚线
     for (const day of days) {
       if (day.dayIndex === activeDayIndex || day.items.length < 2) continue;
       const coords = day.items.map((item) =>
@@ -1405,6 +1459,25 @@ export const BaiduMapGLCanvas = forwardRef<
         )
       : [];
 
+    interface PreparedLeg {
+      legId: string;
+      fromId: string;
+      toId: string;
+      mode: TransitMode;
+      color: string;
+      casingColor: string;
+      highlightColor: string;
+      kind: "real" | "fallback" | "temp";
+      smoothed: [number, number][];
+      startConnector: [[number, number], [number, number]] | null;
+      endConnector: [[number, number], [number, number]] | null;
+      durationMinutes?: number;
+      distanceMeters?: number;
+    }
+
+    const preparedLegs: PreparedLeg[] = [];
+    const separableIndices: number[] = [];
+
     if (currentActiveDay && currentActiveDay.items.length >= 2) {
       const legById = new Map(activeDayLegs.map((leg) => [leg.id, leg]));
       for (let i = 0; i < currentActiveDay.items.length - 1; i++) {
@@ -1421,9 +1494,6 @@ export const BaiduMapGLCanvas = forwardRef<
           const color = ROUTE_MODE_COLORS[mode] ?? "#00B578";
           const casingColor = ROUTE_MODE_CASING_COLORS[mode] ?? "#007A52";
           const highlightColor = ROUTE_MODE_HIGHLIGHT_COLORS[mode] ?? "#86EFAC";
-          const isWalk = mode === "walk";
-          const isDashed = isFallback || isWalk;
-
           const connected = buildConnectedRouteLeg(
             fromBd,
             toBd,
@@ -1431,147 +1501,198 @@ export const BaiduMapGLCanvas = forwardRef<
           );
           const smoothed = smoothRoadPolyline(connected.mainPath, 0.008);
 
-          // 1. 柔和地面阴影层
-          addLine(smoothed, {
-            strokeColor: theme === "dark" ? "#020617" : "#0f172a",
-            strokeWeight: isFallback ? 8.5 : 14,
-            strokeOpacity: theme === "dark" ? 0.42 : 0.15,
-            strokeStyle: "solid",
-          });
-          // 2. 清晰外光晕 / 对比白边层
-          addLine(smoothed, {
-            strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
-            strokeWeight: isFallback ? 6 : 11.5,
-            strokeOpacity: 0.92,
-            strokeStyle: "solid",
-          });
-
-          if (!isFallback && !isDashed) {
-            // 3. 驾车 / 公交 / 骑行：优先采用 32×128 不透明连续箭头纹理
-            const texture = getNavigationRouteTexture(mode);
-            if (texture) {
-              addLine(smoothed, {
-                strokeColor: color,
-                strokeTexture: texture,
-                strokeWeight: 8.5,
-                strokeOpacity: 0.98,
-                strokeStyle: "solid",
-              });
-            } else {
-              // 无纹理环境降级为双层高饱和导航线
-              addLine(smoothed, {
-                strokeColor: casingColor,
-                strokeWeight: 9.5,
-                strokeOpacity: 0.98,
-                strokeStyle: "solid",
-              });
-              addLine(smoothed, {
-                strokeColor: color,
-                strokeWeight: 6.5,
-                strokeOpacity: 0.98,
-                strokeStyle: "solid",
-              });
-              addLine(smoothed, {
-                strokeColor: highlightColor,
-                strokeWeight: 1.5,
-                strokeOpacity: 0.45,
-                strokeStyle: "solid",
-              });
-            }
-          } else {
-            // 步行或兜底：清晰虚线主路径
-            addLine(smoothed, {
-              strokeColor: color,
-              strokeWeight: isFallback ? 3.6 : 5.5,
-              strokeOpacity: isFallback ? 0.78 : 0.94,
-              strokeStyle: "dashed",
-            });
-          }
-
-          // 景区/场馆末段步行虚线接驳与路口衔接小圆点
-          if (connected.startConnector) {
-            drawConnector(
-              connected.startConnector,
-              color,
-              connected.startConnector[1],
-            );
-          }
-          if (connected.endConnector) {
-            drawConnector(
-              connected.endConnector,
-              color,
-              connected.endConnector[0],
-            );
-          }
-
-          const legKm = polylineTotalKm(smoothed);
-          nextAnimatedLegs.push({
-            id: legId,
+          const idx = preparedLegs.length;
+          preparedLegs.push({
+            legId,
             fromId: from.id,
             toId: to.id,
             mode,
-            isFallback,
-            coords: smoothed,
-            lengthKm: legKm,
+            color,
+            casingColor,
+            highlightColor,
+            kind: isFallback ? "fallback" : "real",
+            smoothed,
+            startConnector: connected.startConnector,
+            endConnector: connected.endConnector,
+            durationMinutes: resolved.durationMinutes,
+            distanceMeters: resolved.distanceMeters,
           });
-
-          // 精简中段时长/模式胶囊（由 updateLabelCollisions 自动按缩放避让）
-          if (legKm >= 0.25 && BMapGL.Label && BMapGL.Size) {
-            const mid = samplePointAlongPolyline(smoothed, 0.5);
-            if (mid) {
-              const badgeText = formatLegBadgeText({
-                transitMode: mode,
-                durationMinutes: resolved.durationMinutes,
-                distanceMeters: resolved.distanceMeters,
-                shortLabels: ROUTE_MODE_SHORT_LABELS,
-              });
-              const pillLabel = addDecorLabel(
-                mid.point,
-                buildRouteLegPillHtml(color, badgeText, mid.angleDeg),
-                12,
-              );
-              if (pillLabel) {
-                createdPills.push({
-                  label: pillLabel,
-                  midPoint: mid.point,
-                  startPoint: smoothed[0],
-                  endPoint: smoothed[smoothed.length - 1],
-                  polyline: smoothed,
-                  visible: true,
-                });
-              }
-            }
+          if (!isFallback) {
+            separableIndices.push(idx);
           }
         } else {
-          // 尚未解析出真实路网前的临时优雅虚线
-          const tempLine: [number, number][] = [fromBd, toBd];
-          addLine(tempLine, {
-            strokeColor: theme === "dark" ? "#020617" : "#0f172a",
-            strokeWeight: 8,
-            strokeOpacity: theme === "dark" ? 0.36 : 0.1,
-            strokeStyle: "solid",
-          });
-          addLine(tempLine, {
-            strokeColor: theme === "dark" ? "#0f172a" : "#ffffff",
-            strokeWeight: 5.5,
-            strokeOpacity: 0.9,
-            strokeStyle: "solid",
-          });
-          addLine(tempLine, {
-            strokeColor: "#0D9488",
-            strokeWeight: 3.2,
-            strokeOpacity: 0.72,
-            strokeStyle: "dashed",
-          });
-          nextAnimatedLegs.push({
-            id: legId,
+          // 尚未解析出真实路网前使用中性灰蓝虚线，避免闪烁绿色伪线
+          preparedLegs.push({
+            legId,
             fromId: from.id,
             toId: to.id,
             mode: "walk",
-            isFallback: true,
-            coords: tempLine,
-            lengthKm: polylineTotalKm(tempLine),
+            color: "#64748B",
+            casingColor: "#475569",
+            highlightColor: "#CBD5E1",
+            kind: "temp",
+            smoothed: [fromBd, toBd],
+            startConnector: null,
+            endConnector: null,
           });
+        }
+      }
+
+      // 将同走廊往返或并行路段沿法向平稳错开（保留起终点及接驳线锚定不变）
+      if (separableIndices.length >= 2) {
+        const separated = separateOverlappingPolylines(
+          separableIndices.map((idx) => preparedLegs[idx].smoothed),
+        );
+        separableIndices.forEach((legIdx, sIdx) => {
+          preparedLegs[legIdx].smoothed = separated[sIdx];
+        });
+      }
+    }
+
+    // Pass 2: 全局地面阴影层（避免后续路段的阴影切断前序路线）
+    for (const leg of preparedLegs) {
+      const isWalk = leg.kind === "real" && leg.mode === "walk";
+      const weight = leg.kind === "real" ? (isWalk ? 12.5 : 14) : 7.5;
+      const opacity =
+        leg.kind === "real"
+          ? theme === "dark"
+            ? 0.42
+            : 0.15
+          : theme === "dark"
+            ? 0.34
+            : 0.1;
+      addLine(leg.smoothed, {
+        strokeColor: shadowColor,
+        strokeWeight: weight,
+        strokeOpacity: opacity,
+        strokeStyle: "solid",
+      });
+    }
+
+    // Pass 3: 全局外描边白边层
+    for (const leg of preparedLegs) {
+      const isWalk = leg.kind === "real" && leg.mode === "walk";
+      const weight = leg.kind === "real" ? (isWalk ? 10 : 11.5) : 5.5;
+      addLine(leg.smoothed, {
+        strokeColor: casingBg,
+        strokeWeight: weight,
+        strokeOpacity: 0.92,
+        strokeStyle: "solid",
+      });
+    }
+
+    // Pass 4: 末段接驳线与路口衔接点
+    for (const leg of preparedLegs) {
+      if (leg.startConnector) {
+        drawConnector(leg.startConnector, leg.color, leg.startConnector[1]);
+      }
+      if (leg.endConnector) {
+        drawConnector(leg.endConnector, leg.color, leg.endConnector[0]);
+      }
+    }
+
+    // Pass 5: 全部路线核心层（全部使用不透明 WebGL 纹理，规避原生 dashed 断裂伪影）
+    const PILL_FRACTIONS = [0.5, 0.36, 0.64, 0.26, 0.74];
+    for (const leg of preparedLegs) {
+      if (leg.kind === "real") {
+        const isWalk = leg.mode === "walk";
+        const texture = getNavigationRouteTexture(leg.mode);
+        if (texture) {
+          addLine(leg.smoothed, {
+            strokeColor: leg.color,
+            strokeTexture: texture,
+            strokeWeight: isWalk ? 7.5 : 8.5,
+            strokeOpacity: 0.98,
+            strokeStyle: "solid",
+          });
+        } else {
+          // 无纹理环境降级为多层高饱和实线
+          addLine(leg.smoothed, {
+            strokeColor: leg.casingColor,
+            strokeWeight: isWalk ? 8 : 9.5,
+            strokeOpacity: 0.98,
+            strokeStyle: "solid",
+          });
+          addLine(leg.smoothed, {
+            strokeColor: leg.color,
+            strokeWeight: isWalk ? 5.5 : 6.5,
+            strokeOpacity: 0.98,
+            strokeStyle: "solid",
+          });
+          addLine(leg.smoothed, {
+            strokeColor: leg.highlightColor,
+            strokeWeight: 1.5,
+            strokeOpacity: 0.45,
+            strokeStyle: "solid",
+          });
+        }
+      } else {
+        const isTemp = leg.kind === "temp";
+        const dashedTex = getDashedFallbackTexture(leg.color, casingBg);
+        if (dashedTex) {
+          addLine(leg.smoothed, {
+            strokeColor: leg.color,
+            strokeTexture: dashedTex,
+            strokeWeight: isTemp ? 4 : 4.5,
+            strokeOpacity: isTemp ? 0.65 : 0.88,
+            strokeStyle: "solid",
+          });
+        } else {
+          addLine(leg.smoothed, {
+            strokeColor: leg.color,
+            strokeWeight: isTemp ? 3.2 : 3.6,
+            strokeOpacity: isTemp ? 0.65 : 0.78,
+            strokeStyle: "dashed",
+          });
+        }
+      }
+
+      const legKm = polylineTotalKm(leg.smoothed);
+      nextAnimatedLegs.push({
+        id: leg.legId,
+        fromId: leg.fromId,
+        toId: leg.toId,
+        mode: leg.mode,
+        isFallback: leg.kind !== "real",
+        coords: leg.smoothed,
+        lengthKm: legKm,
+      });
+
+      // 精简中段时长/模式胶囊（由 updateLabelCollisions 自动按多候选位避让）
+      if (leg.kind !== "temp" && legKm >= 0.25 && BMapGL.Label && BMapGL.Size) {
+        const candidates: Array<{ point: [number, number]; angleDeg: number }> =
+          [];
+        for (const frac of PILL_FRACTIONS) {
+          const sample = samplePointAlongPolyline(leg.smoothed, frac);
+          if (sample) candidates.push(sample);
+        }
+        if (candidates.length > 0) {
+          const badgeText = formatLegBadgeText({
+            transitMode: leg.mode,
+            durationMinutes: leg.durationMinutes,
+            distanceMeters: leg.distanceMeters,
+            shortLabels: ROUTE_MODE_SHORT_LABELS,
+          });
+          const initial = candidates[0];
+          const pillLabel = addDecorLabel(
+            initial.point,
+            buildRouteLegPillHtml(leg.color, badgeText, initial.angleDeg),
+            12,
+          );
+          if (pillLabel) {
+            createdPills.push({
+              label: pillLabel,
+              midPoint: initial.point,
+              startPoint: leg.smoothed[0],
+              endPoint: leg.smoothed[leg.smoothed.length - 1],
+              polyline: leg.smoothed,
+              candidates,
+              color: leg.color,
+              badgeText,
+              activeCandidateIdx: 0,
+              visible: true,
+            });
+          }
         }
       }
     }
