@@ -10,15 +10,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import {
-  IconArrowRight,
-  IconBell,
-  IconBellOff,
-  IconCheck,
-  IconCheckCircle,
-  IconSparkles,
-  IconX,
-} from "@/components/ui-icons";
+import { IconArrowRight, IconX } from "@/components/ui-icons";
 import { buildGuideSnapshot } from "@/lib/assistant/guide-engine";
 import {
   consumePendingSpotlight,
@@ -33,6 +25,7 @@ import {
   type AssistantPrefs,
   type GuideActionTarget,
 } from "@/lib/assistant/types";
+import { SeagullMascot } from "./SeagullMascot";
 import { useAssistantContext } from "./useAssistantContext";
 import s from "./assistant.module.css";
 
@@ -43,8 +36,16 @@ const DEFAULT_PREFS: AssistantPrefs = {
 
 const DEFAULT_DOCK: AssistantDock = {
   side: "right",
-  offsetY: 20,
+  offsetY: 22,
 };
+
+const POKE_QUIPS = [
+  "嘎~ 路线我都帮你盯紧啦！",
+  "咔嚓！帮你拍下旅行好心情~",
+  "个人预算只给你自己看，放心填就好~",
+  "背好小相机，随时准备出发！",
+  "有拿不准的事就点开我看看~",
+];
 
 function readPrefs(): AssistantPrefs {
   try {
@@ -92,7 +93,7 @@ function readDismissedBubbles(): Set<string> {
 
 function clampOffsetY(offsetY: number): number {
   if (typeof window === "undefined") return offsetY;
-  const maxOffset = Math.max(16, window.innerHeight - 76);
+  const maxOffset = Math.max(16, window.innerHeight - 112);
   return Math.min(Math.max(16, offsetY), maxOffset);
 }
 
@@ -107,6 +108,8 @@ export function TripGuideAssistant() {
   const [dismissedKeys, setDismissedKeys] = useState<Set<string>>(() => new Set());
   const [isDragging, setIsDragging] = useState(false);
   const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
+  const [poked, setPoked] = useState(false);
+  const [quip, setQuip] = useState<string | null>(null);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -117,8 +120,11 @@ export function TripGuideAssistant() {
     moved: boolean;
   } | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
+  const pokeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quipIndexRef = useRef(0);
   const spotlightCleanupRef = useRef<(() => void) | null>(null);
 
+  // 客户端安全初始化本地偏好、停靠位置与本会话已关闭气泡
   useEffect(() => {
     const timer = setTimeout(() => {
       setPrefs(readPrefs());
@@ -155,6 +161,7 @@ export function TripGuideAssistant() {
     ],
   );
 
+  // 同步参与者专注模式属性到 <html>
   useEffect(() => {
     if (!mounted) return;
     const active = prefs.participantFocus && snapshot.isTripContext && snapshot.visible;
@@ -168,6 +175,7 @@ export function TripGuideAssistant() {
     };
   }, [mounted, prefs.participantFocus, snapshot.isTripContext, snapshot.visible]);
 
+  // 窗口缩放时重新钳制垂直位置
   useEffect(() => {
     if (!mounted) return;
     const onResize = () => {
@@ -180,6 +188,7 @@ export function TripGuideAssistant() {
     return () => window.removeEventListener("resize", onResize);
   }, [mounted]);
 
+  // 跨页导航完成后自动消费并触发聚光定位
   useEffect(() => {
     if (!mounted) return;
     const pending = consumePendingSpotlight();
@@ -192,6 +201,7 @@ export function TripGuideAssistant() {
     };
   }, [mounted, ctx.pathname]);
 
+  // Escape 关闭面板
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -203,6 +213,7 @@ export function TripGuideAssistant() {
 
   useEffect(() => {
     return () => {
+      if (pokeTimerRef.current) clearTimeout(pokeTimerRef.current);
       spotlightCleanupRef.current?.();
     };
   }, []);
@@ -235,6 +246,17 @@ export function TripGuideAssistant() {
       }
       return next;
     });
+  }, []);
+
+  const triggerPoke = useCallback(() => {
+    setPoked(true);
+    const nextQuip = POKE_QUIPS[quipIndexRef.current % POKE_QUIPS.length];
+    quipIndexRef.current += 1;
+    setQuip(nextQuip);
+    if (pokeTimerRef.current) clearTimeout(pokeTimerRef.current);
+    pokeTimerRef.current = setTimeout(() => {
+      setPoked(false);
+    }, 1300);
   }, []);
 
   const runAction = useCallback(
@@ -270,7 +292,9 @@ export function TripGuideAssistant() {
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
-    if (typeof window !== "undefined" && window.innerWidth <= 900) return;
+    if (typeof window !== "undefined" && window.innerWidth <= 900) {
+      return;
+    }
     const btnRect = e.currentTarget.getBoundingClientRect();
     dragRef.current = {
       pointerId: e.pointerId,
@@ -292,8 +316,8 @@ export function TripGuideAssistant() {
     drag.moved = true;
     setIsDragging(true);
     setOpen(false);
-    const maxLeft = Math.max(12, window.innerWidth - 120);
-    const maxTop = Math.max(12, window.innerHeight - 60);
+    const maxLeft = Math.max(12, window.innerWidth - 96);
+    const maxTop = Math.max(12, window.innerHeight - 96);
     setDragPos({
       left: Math.min(Math.max(12, drag.origLeft + dx), maxLeft),
       top: Math.min(Math.max(12, drag.origTop + dy), maxTop),
@@ -307,7 +331,10 @@ export function TripGuideAssistant() {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    if (!drag.moved) return;
+
+    if (!drag.moved) {
+      return;
+    }
 
     setIsDragging(false);
     const btnRect = e.currentTarget.getBoundingClientRect();
@@ -348,8 +375,8 @@ export function TripGuideAssistant() {
   const dockStyle = dragPos
     ? { left: `${dragPos.left}px`, top: `${dragPos.top}px` }
     : dock.side === "left"
-      ? { left: "20px", bottom: `${clampOffsetY(dock.offsetY)}px` }
-      : { right: "20px", bottom: `${clampOffsetY(dock.offsetY)}px` };
+      ? { left: "18px", bottom: `${clampOffsetY(dock.offsetY)}px` }
+      : { right: "18px", bottom: `${clampOffsetY(dock.offsetY)}px` };
 
   const dockClass = [
     s.dock,
@@ -371,7 +398,7 @@ export function TripGuideAssistant() {
           }`}
           role="status"
         >
-          <span>专注模式已开启，已收起次级与组织者面板</span>
+          <span>专注模式已开启 · 已收起次级与组织者面板</span>
           <button
             type="button"
             className={s.focusBannerBtn}
@@ -387,16 +414,27 @@ export function TripGuideAssistant() {
           <section
             className={s.panel}
             role="dialog"
-            aria-label="漫游向导面板"
+            aria-label="漫游小鸥向导面板"
           >
             <header className={s.panelHeader}>
-              <div className={s.panelBrandIcon} aria-hidden="true">
-                <IconSparkles size={16} />
-              </div>
+              <button
+                type="button"
+                className={s.panelMascotBtn}
+                onClick={triggerPoke}
+                title="戳一戳小鸥"
+                aria-label="戳一戳小鸥"
+              >
+                <SeagullMascot
+                  mood={snapshot.mood}
+                  poked={poked}
+                  size={48}
+                  facing={dock.side === "left" ? "right" : "left"}
+                />
+              </button>
 
               <div className={s.panelTitleBox}>
                 <div className={s.panelTitleRow}>
-                  <span className={s.panelTitle}>漫游向导</span>
+                  <span className={s.panelTitle}>漫游小鸥</span>
                   <span
                     className={`${s.rolePill} ${
                       snapshot.role === "guest" ? s.rolePillGuest : ""
@@ -406,7 +444,7 @@ export function TripGuideAssistant() {
                   </span>
                 </div>
                 <span className={s.panelSubtitle}>
-                  当前页面：{snapshot.pageTitle}
+                  当前：{snapshot.pageTitle}
                 </span>
               </div>
 
@@ -414,23 +452,29 @@ export function TripGuideAssistant() {
                 <button
                   type="button"
                   className={`${s.toolBtn} ${prefs.muted ? s.toolBtnActive : ""}`}
-                  title={prefs.muted ? "开启提示" : "静默提示"}
-                  aria-label={prefs.muted ? "开启提示" : "静默提示"}
+                  title={prefs.muted ? "开启提醒" : "安静休息"}
+                  aria-label={prefs.muted ? "开启提醒" : "安静休息"}
                   onClick={() => updatePrefs({ muted: !prefs.muted })}
                 >
-                  {prefs.muted ? <IconBellOff size={15} /> : <IconBell size={15} />}
+                  {prefs.muted ? "☾" : "🔔"}
                 </button>
                 <button
                   type="button"
                   className={s.toolBtn}
-                  title="关闭向导"
-                  aria-label="关闭向导"
+                  title="收起面板"
+                  aria-label="收起面板"
                   onClick={() => setOpen(false)}
                 >
                   <IconX size={15} />
                 </button>
               </div>
             </header>
+
+            {quip && (
+              <div className={s.quipBar} role="status">
+                {quip}
+              </div>
+            )}
 
             {snapshot.stages.length > 0 && (
               <div className={s.stageBar} aria-label="旅行协作阶段">
@@ -445,9 +489,7 @@ export function TripGuideAssistant() {
                           : ""
                     }`}
                   >
-                    <span className={s.stageDot}>
-                      {st.status === "done" && <IconCheck size={10} strokeWidth={2.6} />}
-                    </span>
+                    <span className={s.stageDot} />
                     <span className={s.stageLabel}>{st.label}</span>
                   </div>
                 ))}
@@ -456,13 +498,13 @@ export function TripGuideAssistant() {
 
             {snapshot.celebrationBanner && (
               <div className={s.celebrateCard}>
-                <IconCheckCircle size={16} />
-                <span>{snapshot.celebrationBanner}</span>
+                🎉 {snapshot.celebrationBanner}
               </div>
             )}
 
             {snapshot.primaryTask && !snapshot.allDoneForRole && (
               <div className={s.primaryCard}>
+                <span className={s.primaryKicker}>现在只做这一件事</span>
                 <div className={s.primaryTitle}>
                   {snapshot.primaryTask.title}
                 </div>
@@ -474,7 +516,7 @@ export function TripGuideAssistant() {
                     className={s.primaryCta}
                     onClick={() => runAction(snapshot.primaryTask!.target)}
                   >
-                    <span>{snapshot.primaryTask.actionLabel}</span>
+                    {snapshot.primaryTask.actionLabel}
                     <IconArrowRight size={14} />
                   </button>
                 )}
@@ -482,13 +524,13 @@ export function TripGuideAssistant() {
             )}
 
             {snapshot.tasks.length > 0 && (
-              <div className={s.taskSection}>
+              <>
                 <span className={s.sectionLabel}>
                   {snapshot.role === "organizer"
-                    ? "组织者待办清单"
+                    ? "组织者精简清单"
                     : snapshot.role === "member"
-                      ? "我的协作清单"
-                      : "快速上手"}
+                      ? "我的极简打卡"
+                      : "快速开始"}
                 </span>
                 <div className={s.taskList}>
                   {snapshot.tasks.map((task) => {
@@ -510,15 +552,13 @@ export function TripGuideAssistant() {
                       >
                         <span
                           className={`${s.taskIcon} ${
-                            task.done
-                              ? s.taskDoneDot
-                              : task.priority === "high"
-                                ? s.taskHighDot
-                                : ""
+                            !task.done && task.priority === "high"
+                              ? s.taskHighDot
+                              : ""
                           }`}
                           aria-hidden="true"
                         >
-                          {task.done && <IconCheck size={10} strokeWidth={2.6} />}
+                          {task.done ? "✓" : task.priority === "high" ? "!" : "·"}
                         </span>
                         <span className={s.taskText}>{task.title}</span>
                         {hasTarget && (
@@ -530,14 +570,14 @@ export function TripGuideAssistant() {
                     );
                   })}
                 </div>
-              </div>
+              </>
             )}
 
             {snapshot.isTripContext && (
               <div className={s.focusSwitchCard}>
                 <div className={s.focusSwitchMeta}>
                   <strong>参与者专注模式</strong>
-                  <span>收起组织者管理与次级面板，仅保留本人相关内容</span>
+                  <span>隐藏组织者管理与次级卡片，只看与我相关</span>
                 </div>
                 <button
                   type="button"
@@ -557,7 +597,8 @@ export function TripGuideAssistant() {
             )}
 
             <div className={s.tipBox}>
-              <span>{snapshot.pageTip}</span>
+              <strong>小鸥白话贴士：</strong>
+              {snapshot.pageTip}
             </div>
 
             {snapshot.quickLinks.length > 0 && (
@@ -587,7 +628,11 @@ export function TripGuideAssistant() {
               }`}
               role="status"
             >
-              <div className={s.bubble}>
+              <div
+                className={`${s.bubble} ${
+                  dock.side === "left" ? s.bubbleLeft : s.bubbleRight
+                }`}
+              >
                 <button
                   type="button"
                   className={s.bubbleAction}
@@ -604,7 +649,7 @@ export function TripGuideAssistant() {
                 <button
                   type="button"
                   className={s.bubbleClose}
-                  aria-label="关闭提醒"
+                  aria-label="关闭提醒气泡"
                   onClick={() => dismissBubble(snapshot.bubbleKey)}
                 >
                   <IconX size={13} />
@@ -615,11 +660,11 @@ export function TripGuideAssistant() {
 
           <button
             type="button"
-            className={`${s.launcher} ${open ? s.launcherOpen : ""} ${snapshot.pendingCount > 0 && !prefs.muted && !open ? "ai-glow-border" : ""}`}
+            className={`${s.launcher} ${open ? s.launcherOpen : ""}`}
             aria-label={
               snapshot.pendingCount > 0 && !prefs.muted
-                ? `打开漫游向导（${snapshot.pendingCount} 项待办）`
-                : "打开漫游向导"
+                ? `打开漫游小鸥向导（${snapshot.pendingCount} 项待办）`
+                : "打开漫游小鸥向导"
             }
             aria-expanded={open}
             onPointerDown={handlePointerDown}
@@ -627,10 +672,16 @@ export function TripGuideAssistant() {
             onPointerUp={finishDrag}
             onPointerCancel={finishDrag}
             onClick={handleLauncherClick}
-            title="点击打开漫游向导，桌面端可拖拽贴边"
+            onDoubleClick={triggerPoke}
+            title="点击打开漫游小鸥向导，桌面端可拖拽贴边"
           >
-            <IconSparkles size={16} />
-            <span className={s.launcherLabel}>向导</span>
+            <SeagullMascot
+              mood={snapshot.mood}
+              dragging={isDragging}
+              poked={poked}
+              size={76}
+              facing={dock.side === "left" ? "right" : "left"}
+            />
             {snapshot.pendingCount > 0 && !ctx.loading && !prefs.muted && !open && (
               <span className={s.badge} aria-hidden="true">
                 {snapshot.pendingCount}

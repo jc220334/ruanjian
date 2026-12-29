@@ -121,7 +121,7 @@ const PAGE_META: Record<AssistantPageType, { title: string; tip: string }> = {
   },
   other: {
     title: "漫游向导",
-    tip: "跟着右上角导航或随时打开向导，快速查看当前下一步建议。",
+    tip: "跟着右上角导航或随时叫小鸥，我帮你把下一步理得明明白白。",
   },
 };
 
@@ -268,7 +268,7 @@ function computeBubble(params: {
   const top = highUndone[0];
   return {
     bubbleKey: `${tripId ?? "global"}:${pageType}:${top.id}`,
-    bubbleText: customText ?? `待处理：${top.title}`,
+    bubbleText: customText ?? `嘎~ 还差一步：${top.title}`,
   };
 }
 
@@ -369,7 +369,7 @@ export function buildGuideSnapshot(input: GuideEngineInput): GuideSnapshot {
       tripId,
       pageType,
       highUndone: [joinTask],
-      customText: "先填昵称加入这次旅行，即可参与协作与投票。",
+      customText: "先填昵称加入这次旅行，小鸥带你快速上手~",
     });
 
     return {
