@@ -1202,9 +1202,9 @@ function EditorialMapInner({
                       ROUTE_MODE_COLORS[leg.transitMode] ??
                       "var(--accent-destination)";
                     const casingColor =
-                      ROUTE_MODE_CASING_COLORS[leg.transitMode] ?? "#007A52";
+                      ROUTE_MODE_CASING_COLORS[leg.transitMode] ?? "#1A56C4";
                     const highlightColor =
-                      ROUTE_MODE_HIGHLIGHT_COLORS[leg.transitMode] ?? "#86EFAC";
+                      ROUTE_MODE_HIGHLIGHT_COLORS[leg.transitMode] ?? "#93C5FD";
                     const isWalk = leg.transitMode === "walk";
                     const startConnPt =
                       connected.startConnector && fromPt

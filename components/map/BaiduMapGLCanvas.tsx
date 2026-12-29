@@ -1279,8 +1279,8 @@ export const BaiduMapGLCanvas = forwardRef<
         const isFocused = Boolean(
           focusId && (leg.fromId === focusId || leg.toId === focusId),
         );
-        const pulseColor = ROUTE_MODE_PULSE_COLORS[leg.mode] ?? "#D1FAE5";
-        const coreColor = ROUTE_MODE_COLORS[leg.mode] ?? "#00B578";
+        const pulseColor = ROUTE_MODE_PULSE_COLORS[leg.mode] ?? "#DBEAFE";
+        const coreColor = ROUTE_MODE_COLORS[leg.mode] ?? "#2E7BFF";
 
         const startPx = projectedPoints[0];
         const endPx = projectedPoints[projectedPoints.length - 1];
@@ -1626,9 +1626,9 @@ export const BaiduMapGLCanvas = forwardRef<
         if (resolved && resolved.polyline.length >= 2) {
           const isFallback = resolved.source === "fallback";
           const mode = resolved.transitMode;
-          const color = ROUTE_MODE_COLORS[mode] ?? "#00B578";
-          const casingColor = ROUTE_MODE_CASING_COLORS[mode] ?? "#007A52";
-          const highlightColor = ROUTE_MODE_HIGHLIGHT_COLORS[mode] ?? "#86EFAC";
+          const color = ROUTE_MODE_COLORS[mode] ?? "#2E7BFF";
+          const casingColor = ROUTE_MODE_CASING_COLORS[mode] ?? "#1A56C4";
+          const highlightColor = ROUTE_MODE_HIGHLIGHT_COLORS[mode] ?? "#93C5FD";
           const connected = buildConnectedRouteLeg(
             fromBd,
             toBd,

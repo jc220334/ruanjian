@@ -84,9 +84,9 @@ export function getNavigationRouteTexture(
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    const casingColor = ROUTE_MODE_CASING_COLORS[mode] ?? "#007A52";
-    const coreColor = ROUTE_MODE_COLORS[mode] ?? "#00B578";
-    const highlightColor = ROUTE_MODE_HIGHLIGHT_COLORS[mode] ?? "#86EFAC";
+    const casingColor = ROUTE_MODE_CASING_COLORS[mode] ?? "#1A56C4";
+    const coreColor = ROUTE_MODE_COLORS[mode] ?? "#2E7BFF";
+    const highlightColor = ROUTE_MODE_HIGHLIGHT_COLORS[mode] ?? "#93C5FD";
 
     // 1. 完全不透明深色外边框底色
     ctx.fillStyle = casingColor;
