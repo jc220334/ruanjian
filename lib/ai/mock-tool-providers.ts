@@ -7,19 +7,28 @@ import {
   type ToolHandlerMap,
 } from "@/ai";
 import {
+  wrapToolHandlersWithMcpBridge,
+  type McpToolBridge,
+} from "@/lib/mcp";
+import {
   fetchWeatherForQuery,
   mockRideProvider,
   mockTransportProvider,
 } from "@/lib/providers";
+import { findAttractionRule } from "@/lib/rag";
 
 import type { PlanAgentContext } from "./plan-context";
 import { isPlaceOpenOnDate } from "./itinerary-planning";
 
 export function createMockToolHandlers(
   context: PlanAgentContext,
-  options: { liveWeather?: boolean } = {},
+  options: {
+    liveWeather?: boolean;
+    mcpBridge?: McpToolBridge;
+    enableRagAttractionRules?: boolean;
+  } = {},
 ): ToolHandlerMap {
-  return {
+  const baseHandlers: ToolHandlerMap = {
     search_transport: async (rawArgs) => {
       const args = SearchTransportInputSchema.parse(rawArgs);
       return mockTransportProvider.search(args);
@@ -115,6 +124,53 @@ export function createMockToolHandlers(
       const knownOpen = place
         ? isPlaceOpenOnDate(place.openingHours, args.date)
         : null;
+
+      if (place?.openingHours && knownOpen !== null) {
+        return {
+          open: knownOpen,
+          openingHours: place.openingHours,
+          ticketPriceCents: place.ticketPriceCents ?? null,
+          openingHoursKnown: true,
+          confidence: "estimated" as const,
+          sourceKind: "heuristic_estimate" as const,
+        };
+      }
+
+      if (options.enableRagAttractionRules !== false) {
+        const ragMatch = findAttractionRule({
+          attractionQuery: place?.name ?? args.attractionId,
+          city: place?.city ?? context.destination,
+          date: args.date,
+        });
+        if (ragMatch) {
+          return {
+            open: ragMatch.openOnDate ?? knownOpen ?? true,
+            openingHours: ragMatch.document.openingHours ?? place?.openingHours ?? null,
+            ticketPriceCents:
+              place?.ticketPriceCents ??
+              ragMatch.document.estimatedTicketCents ??
+              null,
+            openingHoursKnown: ragMatch.openOnDate !== null,
+            reservationRequired: ragMatch.document.reservationRequired ?? false,
+            reservationHint: ragMatch.document.reservationHint ?? null,
+            rainFriendly: ragMatch.document.rainFriendly ?? null,
+            closedReason: ragMatch.closedReason,
+            tips: ragMatch.document.tips,
+            citation: {
+              documentId: ragMatch.citation.documentId,
+              sourceTitle: ragMatch.citation.sourceTitle,
+              checkedAt: ragMatch.citation.checkedAt,
+              confidence: ragMatch.citation.confidence,
+            },
+            confidence: ragMatch.document.confidence,
+            sourceKind:
+              ragMatch.document.confidence === "cached"
+                ? ("provider_cache" as const)
+                : ("heuristic_estimate" as const),
+          };
+        }
+      }
+
       return {
         open: knownOpen ?? true,
         openingHours: place?.openingHours ?? null,
@@ -153,4 +209,9 @@ export function createMockToolHandlers(
       };
     },
   };
+
+  if (options.mcpBridge) {
+    return wrapToolHandlersWithMcpBridge(baseHandlers, options.mcpBridge);
+  }
+  return baseHandlers;
 }

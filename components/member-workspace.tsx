@@ -1690,6 +1690,8 @@ export function MemberWorkspace({
                       usedFallback: boolean;
                     };
                     toolObservations: { toolName: string }[];
+                    knowledgeCitations?: unknown[];
+                    mcpTraces?: Array<{ status: string }>;
                   }>(`${prefix}/ai/plans/generate`, {
                     method: "POST",
                     timeoutMs: LONG_REQUEST_TIMEOUT_MS.plans,
@@ -1698,6 +1700,9 @@ export function MemberWorkspace({
                       selectedPlaces,
                     }),
                   });
+                  const mcpSuccessCount =
+                    response.mcpTraces?.filter((trace) => trace.status === "ok")
+                      .length ?? 0;
                   setGenerationNotes([
                     ...(selectedRegion
                       ? [`目的地：${selectedRegion}`]
@@ -1707,6 +1712,15 @@ export function MemberWorkspace({
                           `已纳入地图自选景点 ${selectedPlaces.length} 个`,
                           "已按开放时间、路程与顺路顺序重新排程",
                         ]
+                      : []),
+                    ...(response.knowledgeCitations &&
+                    response.knowledgeCitations.length > 0
+                      ? [
+                          `已引用领域知识库参考 ${response.knowledgeCitations.length} 条（可信度 cached/estimated）`,
+                        ]
+                      : []),
+                    ...(mcpSuccessCount > 0
+                      ? [`已通过受保护 MCP 桥接查询 ${mcpSuccessCount} 次`]
                       : []),
                     ...response.warnings,
                   ]);

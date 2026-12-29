@@ -9,6 +9,7 @@ import {
   type TextProviderConfig,
   type TripPlan,
 } from "@/ai";
+import { retrieveTravelKnowledge } from "@/lib/rag";
 
 export type LiveChangeGenerationResult =
   | {
@@ -28,6 +29,7 @@ export type LiveChangeGenerationResult =
 export async function generateLiveChangeProposal(input: {
   event: ChangeEvent;
   basePlan: TripPlan;
+  destination?: string;
   config?: TextProviderConfig;
 }): Promise<LiveChangeGenerationResult> {
   const config = input.config ?? readTextProviderConfigFromEnv(process.env);
@@ -40,6 +42,26 @@ export async function generateLiveChangeProposal(input: {
   }
 
   const start = Date.now();
+  const cityHint = input.destination?.trim() || undefined;
+  const ragResult = await retrieveTravelKnowledge({
+    query: `${cityHint ?? input.basePlan.title} ${input.event.title} ${input.event.description}`.slice(
+      0,
+      600,
+    ),
+    ...(cityHint ? { city: cityHint } : {}),
+    kinds: ["rain_fallback", "attraction_rule"],
+    ...(input.event.type === "weather_rain" ? { rainFriendlyOnly: true } : {}),
+    topK: 3,
+  });
+  const knowledgeSnippets = ragResult.hits.map((hit) => ({
+    id: hit.document.id,
+    city: hit.document.city,
+    title: hit.document.title,
+    summary: hit.document.summary,
+    source: hit.document.source.title,
+    checkedAt: hit.document.source.checkedAt,
+    confidence: hit.document.confidence,
+  }));
   const messages = buildLiveChangeMessages({
     tripId: input.event.tripId,
     planId: input.event.planId,
@@ -50,7 +72,8 @@ export async function generateLiveChangeProposal(input: {
       eventType: input.event.type,
       source: input.event.source,
       observedAt: input.event.occurredAt,
-      note: "未调用未授权的实时订单接口；变更只基于当前方案与事件信息。",
+      note: "未调用未授权的实时订单接口；变更只基于当前方案、事件信息与本地领域知识库参考。",
+      ...(knowledgeSnippets.length > 0 ? { knowledgeSnippets } : {}),
     }),
   });
   const generated = await generateStructured({

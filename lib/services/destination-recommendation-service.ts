@@ -8,6 +8,11 @@ import {
 } from "@/ai";
 import { consumeMapQuota } from "@/lib/maps/map-access";
 import { geocodeBaiduAddress } from "@/lib/providers";
+import {
+  formatRagContextForPrompt,
+  retrieveTravelKnowledge,
+  retrieveTravelKnowledgeSync,
+} from "@/lib/rag";
 import { consumeAiQuotaPersistent } from "@/lib/security/rate-limit";
 
 const IsoDateTimeWithTimezoneSchema = z.string().datetime({ offset: true });
@@ -108,22 +113,34 @@ function requestActor(request: Request): string {
   );
 }
 
+function monthFromIso(iso: string): number | undefined {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return undefined;
+  const shifted = new Date(ms + 8 * 60 * 60_000);
+  return shifted.getUTCMonth() + 1;
+}
+
 function buildMessages(
   input: z.infer<typeof DestinationRecommendationInputSchema>,
+  ragContext?: string,
 ): PromptMessages {
+  const userPayload = ragContext
+    ? `${JSON.stringify(input)}\n\n${ragContext}`
+    : JSON.stringify(input);
   return {
     version: "b3-destination-recommendation-v1",
     schemaName: "DraftPlan",
     schemaHash: "b3-destination-recommendation-v1",
     system:
-      "你是旅行目的地推荐器。根据出发地、往返时间、人数、个人预算、偏好和硬约束，推荐恰好三个国内城市。预算和距离必须用于取舍。价格只能作为估算，不得声称实时票价或库存。禁止输出行程中不存在的实时事实。只返回JSON对象：{summary,destinations:[{city,region,theme,whyFit,estimatedTotalPerPersonCents,estimatedTransportPerPersonCents,suggestedTransport,highlights,tradeoffs}]}。",
-    user: JSON.stringify(input),
+      "你是旅行目的地推荐器。根据出发地、往返时间、人数、个人预算、偏好和硬约束，推荐恰好三个国内城市。预算和距离必须用于取舍。如提供了领域知识库检索参考（RAG），可优先引用其季节适配、玩法与风险提示，但不得声称实时票价或库存，也不得覆盖用户硬约束。价格只能作为估算。禁止输出行程中不存在的实时事实。只返回JSON对象：{summary,destinations:[{city,region,theme,whyFit,estimatedTotalPerPersonCents,estimatedTransportPerPersonCents,suggestedTransport,highlights,tradeoffs}]}。",
+    user: userPayload,
   };
 }
 
 async function recommendWithAi(
   input: z.infer<typeof DestinationRecommendationInputSchema>,
   configOverride?: Partial<TextProviderConfig>,
+  ragContext?: string,
 ) {
   const envConfig = readTextProviderConfigFromEnv(process.env);
   const config: TextProviderConfig = {
@@ -131,7 +148,7 @@ async function recommendWithAi(
     ...configOverride,
   };
   const result = await generateStructured({
-    messages: buildMessages(input),
+    messages: buildMessages(input, ragContext),
     schemaName: "DraftPlan",
     schema: AiDestinationRecommendationSchema,
     config:
@@ -177,7 +194,28 @@ export async function recommendDestinations(params: {
     tripId: "destination-recommendation",
     memberId: actor,
   });
-  const aiResult = await recommendWithAi(input, params.configOverride);
+  const month = monthFromIso(input.startAt);
+  const ragQuery = [
+    input.origin,
+    ...input.preferences,
+    input.hardConstraint ?? "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 600);
+  const ragResult = await retrieveTravelKnowledge({
+    query: ragQuery || "周末旅行 目的地推荐",
+    kinds: ["destination_guide", "seasonal_tip"],
+    month,
+    themes: input.preferences,
+    topK: 4,
+  });
+  const ragContext = formatRagContextForPrompt(ragResult);
+  const aiResult = await recommendWithAi(
+    input,
+    params.configOverride,
+    ragContext || undefined,
+  );
 
   await consumeMapQuota({
     tripId: "destination-recommendation",
@@ -187,6 +225,13 @@ export async function recommendDestinations(params: {
 
   const destinations = [];
   for (const item of aiResult.destinations) {
+    const cityCitations = retrieveTravelKnowledgeSync({
+      query: item.city,
+      city: item.city,
+      kinds: ["destination_guide", "seasonal_tip"],
+      month,
+      topK: 2,
+    }).citations;
     await consumeMapQuota({
       tripId: "destination-recommendation",
       memberId: actor,
@@ -205,6 +250,7 @@ export async function recommendDestinations(params: {
               input.perPersonBudgetCents,
         dataConfidence: "estimated" as const,
         distanceSource: "straight_line_baidu_geocode" as const,
+        knowledgeCitations: cityCitations,
       });
     } catch {
       destinations.push({
@@ -217,6 +263,7 @@ export async function recommendDestinations(params: {
               input.perPersonBudgetCents,
         dataConfidence: "estimated" as const,
         distanceSource: null,
+        knowledgeCitations: cityCitations,
       });
     }
   }
@@ -224,7 +271,9 @@ export async function recommendDestinations(params: {
   return {
     summary: aiResult.summary,
     destinations,
+    knowledgeCitations: ragResult.citations,
+    ...(ragResult.warnings.length > 0 ? { warnings: ragResult.warnings } : {}),
     sourceBoundary:
-      "费用为AI估算；距离为百度地理编码坐标之间的直线距离，不代表实际交通里程或实时票价。",
+      "费用为AI估算（结合领域知识库参考）；距离为百度地理编码坐标之间的直线距离，不代表实际交通里程或实时票价。",
   };
 }

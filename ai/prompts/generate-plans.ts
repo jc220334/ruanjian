@@ -14,6 +14,7 @@ export type GeneratePlansPromptInput = {
   toolObservationsJson: string;
   selectedPlacesJson?: string;
   lodgingJson?: string;
+  knowledgeContextJson?: string;
   outputEnvelope?: "plans_object" | "array";
 };
 
@@ -71,6 +72,13 @@ ${bound.renderedJsonSchema}
       : []),
     ...(input.lodgingJson
       ? ["", "共同住宿地点（每天出发与返回锚点）：", input.lodgingJson]
+      : []),
+    ...(input.knowledgeContextJson
+      ? [
+          "",
+          "领域知识库检索参考（RAG，可信度 cached/estimated，严禁覆盖硬约束或声称实时库存）：",
+          input.knowledgeContextJson,
+        ]
       : []),
     "",
     "只读外部/Mock 工具查询结果（唯一价格与时刻依据）：",

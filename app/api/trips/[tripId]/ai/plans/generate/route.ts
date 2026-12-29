@@ -96,6 +96,8 @@ export async function POST(
       plans: result.plans,
       toolObservations: result.toolLoop.observations,
       warnings: result.toolLoop.warnings,
+      knowledgeCitations: result.ragCitations,
+      mcpTraces: result.mcpTraces,
       aiRun: result.aiRun,
       execution: result.execution,
     });

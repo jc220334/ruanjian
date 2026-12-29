@@ -30,6 +30,7 @@
 - [B2_INVITES.md](B2_INVITES.md)：真实成员邀请、有效期、轮换和撤销
 - [B2_PRODUCTION_SECURITY.md](B2_PRODUCTION_SECURITY.md)：AI额度、安全响应头和生产启动检查
 - [B3_TRANSPORT_EVIDENCE.md](B3_TRANSPORT_EVIDENCE.md)：外部核价截图、成员确认与创建人定稿
+- [B4_RAG_AND_MCP.md](B4_RAG_AND_MCP.md)：轻量领域 RAG 知识库与受保护 MCP Client Bridge 接入说明
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
 ---

@@ -16,7 +16,17 @@ import {
   type WorkspaceSignal,
 } from "@/ai";
 import { prisma } from "@/lib/db";
+import {
+  createMcpToolBridge,
+  type McpCallTrace,
+  type McpToolBridge,
+} from "@/lib/mcp";
 import { demoPlans } from "@/lib/mock-data/five-person-trip";
+import {
+  formatRagContextForPrompt,
+  retrieveTravelKnowledge,
+  type KnowledgeCitation,
+} from "@/lib/rag";
 
 import type { PlanAgentContext } from "./plan-context";
 import { createMockToolHandlers } from "./mock-tool-providers";
@@ -200,6 +210,7 @@ function scoreAndRankPlans(
 function buildPlanPrompt(
   context: PlanAgentContext,
   toolLoop: ToolLoopResult,
+  knowledgeContextJson?: string,
 ): PromptMessages {
   return buildGeneratePlansMessages({
     tripId: context.tripId,
@@ -220,6 +231,7 @@ function buildPlanPrompt(
     lodgingJson: context.lodging
       ? JSON.stringify(context.lodging)
       : undefined,
+    knowledgeContextJson: knowledgeContextJson || undefined,
     toolObservationsJson: JSON.stringify({
       observations: toolLoop.observations,
       warnings: toolLoop.warnings,
@@ -285,6 +297,8 @@ export type PlanGenerationResult = {
   context: PlanAgentContext;
   plans: PlansOutput["plans"];
   toolLoop: ToolLoopResult;
+  ragCitations: KnowledgeCitation[];
+  mcpTraces: McpCallTrace[];
   aiRun: AiRun;
   execution: {
     providerMode: "mock" | "live";
@@ -295,113 +309,177 @@ export type PlanGenerationResult = {
   };
 };
 
+function monthFromIso(iso: string): number | undefined {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return undefined;
+  const shifted = new Date(ms + 8 * 60 * 60_000);
+  return shifted.getUTCMonth() + 1;
+}
+
 export async function generatePlansWithTools(params: {
   context: PlanAgentContext;
   config?: TextProviderConfig;
+  mcpBridge?: McpToolBridge;
 }): Promise<PlanGenerationResult> {
   const start = Date.now();
   const config: TextProviderConfig =
     params.config ??
     readTextProviderConfigFromEnv(process.env);
+  const ownsBridge = !params.mcpBridge;
+  const mcpBridge = params.mcpBridge ?? createMcpToolBridge();
   const handlers = createMockToolHandlers(params.context, {
     liveWeather:
       config.mode === "live" &&
       process.env.WEATHER_PROVIDER_MODE === "live",
+    mcpBridge,
   });
   let usedFallback = false;
   let toolLoop: ToolLoopResult;
 
   try {
-    toolLoop = await runToolLoop({
-      context: params.context,
-      handlers,
-      config,
-      fetchFn: config.fetchFn,
-    });
-  } catch (error) {
-    usedFallback = true;
-    toolLoop = await runToolLoop({
-      context: params.context,
-      handlers,
-      config: mockConfig(config, params.context),
-      fetchFn: config.fetchFn,
-    });
-    toolLoop.warnings.push(
-      `Live工具调用失败，已降级为Mock：${error instanceof Error ? error.message : "未知错误"}`,
+    try {
+      toolLoop = await runToolLoop({
+        context: params.context,
+        handlers,
+        config,
+        fetchFn: config.fetchFn,
+      });
+    } catch (error) {
+      usedFallback = true;
+      toolLoop = await runToolLoop({
+        context: params.context,
+        handlers,
+        config: mockConfig(config, params.context),
+        fetchFn: config.fetchFn,
+      });
+      toolLoop.warnings.push(
+        `Live工具调用失败，已降级为Mock：${error instanceof Error ? error.message : "未知错误"}`,
+      );
+    }
+
+    const hasRainRisk = toolLoop.observations.some(
+      (obs) =>
+        obs.toolName === "get_weather" &&
+        obs.result &&
+        typeof obs.result === "object" &&
+        (obs.result as { rainRisk?: unknown }).rainRisk === true,
     );
-  }
+    const preferenceKeywords = params.context.confirmedSignals
+      .filter((signal) => signal.kind !== "budget")
+      .map((signal) => signal.content);
+    const placeKeywords = params.context.selectedPlaces.map((place) => place.name);
+    const ragQuery = [
+      params.context.destination,
+      ...params.context.agreed,
+      ...preferenceKeywords,
+      ...placeKeywords,
+      ...(hasRainRisk ? ["下雨 室内 避雨"] : []),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .slice(0, 600);
 
-  const messages = buildPlanPrompt(params.context, toolLoop);
-  const finalConfig =
-    config.mode === "mock" ? mockConfig(config, params.context) : config;
-  let finalResult = await generateStructured({
-    messages,
-    schemaName: "DraftPlan",
-    schema: PlansOutputSchema,
-    config: finalConfig,
-  });
+    const ragResult = await retrieveTravelKnowledge({
+      query: ragQuery || params.context.destination || "周末旅行",
+      ...(params.context.destination ? { city: params.context.destination } : {}),
+      month: monthFromIso(params.context.startAt),
+      kinds: hasRainRisk
+        ? ["destination_guide", "attraction_rule", "rain_fallback", "seasonal_tip"]
+        : ["destination_guide", "attraction_rule", "seasonal_tip"],
+      topK: 4,
+    });
+    const knowledgeContextJson = formatRagContextForPrompt(ragResult);
+    const mcpWarnings = mcpBridge.getWarnings();
+    const mcpTraces = mcpBridge.getTraces();
+    if (ragResult.warnings.length > 0) {
+      toolLoop.warnings.push(...ragResult.warnings);
+    }
+    if (mcpWarnings.length > 0) {
+      toolLoop.warnings.push(...mcpWarnings);
+    }
 
-  if (!finalResult.ok && config.mode === "live") {
-    usedFallback = true;
-    finalResult = await generateStructured({
+    const messages = buildPlanPrompt(
+      params.context,
+      toolLoop,
+      knowledgeContextJson,
+    );
+    const finalConfig =
+      config.mode === "mock" ? mockConfig(config, params.context) : config;
+    let finalResult = await generateStructured({
       messages,
       schemaName: "DraftPlan",
       schema: PlansOutputSchema,
-      config: mockConfig(config, params.context),
+      config: finalConfig,
     });
-  }
 
-  const durationMs = Date.now() - start;
-  const aiRun: AiRun = {
-    id: `airun-plan-${Date.now()}`,
-    tripId: params.context.tripId,
-    stage: "plan",
-    promptVersion: messages.version,
-    model: config.model ?? "deepseek-chat",
-    piiRedacted: true,
-    toolCallsAttempted: toolLoop.attemptedToolCalls,
-    blockedToolCalls: toolLoop.blockedToolCalls.map(
-      (item) => `${item.toolName}:${item.reason}`,
-    ),
-    validation: finalResult.ok ? "passed" : "failed",
-    validationErrors: finalResult.ok ? [] : finalResult.validationErrors,
-    userCorrection: null,
-    outputConfidence: usedFallback || config.mode === "mock" ? "mock" : "estimated",
-    createdAt: new Date().toISOString(),
-  };
+    if (!finalResult.ok && config.mode === "live") {
+      usedFallback = true;
+      finalResult = await generateStructured({
+        messages,
+        schemaName: "DraftPlan",
+        schema: PlansOutputSchema,
+        config: mockConfig(config, params.context),
+      });
+    }
 
-  await saveAiRun({
-    tripId: params.context.tripId,
-    stage: "plan",
-    providerMode: usedFallback ? "mock-fallback" : config.mode,
-    model: aiRun.model,
-    promptVersion: messages.version,
-    toolLoop,
-    validation: aiRun.validation,
-    validationErrors: aiRun.validationErrors,
-    usedFallback,
-    durationMs,
-  });
-
-  if (!finalResult.ok) {
-    throw new Error(finalResult.errorMessage);
-  }
-
-  const plansWithOrder = attachVisitOrders(
-    finalResult.parsed.plans,
-    params.context,
-  );
-  return {
-    context: params.context,
-    plans: scoreAndRankPlans(plansWithOrder, params.context),
-    toolLoop,
-    aiRun,
-    execution: {
-      providerMode: usedFallback ? "mock" : config.mode,
+    const durationMs = Date.now() - start;
+    const aiRun: AiRun = {
+      id: `airun-plan-${Date.now()}`,
+      tripId: params.context.tripId,
+      stage: "plan",
+      promptVersion: messages.version,
       model: config.model ?? "deepseek-chat",
-      attempts: finalResult.attempts,
+      piiRedacted: true,
+      toolCallsAttempted: toolLoop.attemptedToolCalls,
+      blockedToolCalls: toolLoop.blockedToolCalls.map(
+        (item) => `${item.toolName}:${item.reason}`,
+      ),
+      validation: finalResult.ok ? "passed" : "failed",
+      validationErrors: finalResult.ok ? [] : finalResult.validationErrors,
+      userCorrection: null,
+      outputConfidence: usedFallback || config.mode === "mock" ? "mock" : "estimated",
+      createdAt: new Date().toISOString(),
+    };
+
+    await saveAiRun({
+      tripId: params.context.tripId,
+      stage: "plan",
+      providerMode: usedFallback ? "mock-fallback" : config.mode,
+      model: aiRun.model,
+      promptVersion: messages.version,
+      toolLoop,
+      validation: aiRun.validation,
+      validationErrors: aiRun.validationErrors,
       usedFallback,
       durationMs,
-    },
-  };
+    });
+
+    if (!finalResult.ok) {
+      throw new Error(finalResult.errorMessage);
+    }
+
+    const plansWithOrder = attachVisitOrders(
+      finalResult.parsed.plans,
+      params.context,
+    );
+    return {
+      context: params.context,
+      plans: scoreAndRankPlans(plansWithOrder, params.context),
+      toolLoop,
+      ragCitations: ragResult.citations,
+      mcpTraces,
+      aiRun,
+      execution: {
+        providerMode: usedFallback ? "mock" : config.mode,
+        model: config.model ?? "deepseek-chat",
+        attempts: finalResult.attempts,
+        usedFallback,
+        durationMs,
+      },
+    };
+  } finally {
+    if (ownsBridge) {
+      await mcpBridge.close();
+    }
+  }
 }

@@ -4,6 +4,8 @@ import {
   SearchTransportInputSchema,
   type RideOrder,
   type RideQuote,
+  type ToolProviderSourceKind,
+  type TransportOffer,
 } from "@/ai";
 import { randomUUID } from "node:crypto";
 
@@ -11,6 +13,10 @@ import { getConfirmationTokenService } from "@/lib/confirmations";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
+import {
+  createMcpToolBridge,
+  readMcpBridgeConfigFromEnv,
+} from "@/lib/mcp";
 import { demoMembers } from "@/lib/mock-data/five-person-trip";
 import { MockServiceError } from "@/lib/mock-services/errors";
 import {
@@ -276,6 +282,33 @@ export async function searchTransportOptions(params: {
     );
   }
   const input = parsed.data;
+  const mcpConfig = readMcpBridgeConfigFromEnv();
+  if (mcpConfig.enabled) {
+    const mcpBridge = createMcpToolBridge({ config: mcpConfig });
+    try {
+      const mcpResult = await mcpBridge.tryExecuteCapability<{
+        offers: TransportOffer[];
+        sourceKind: ToolProviderSourceKind;
+        mcpServerId?: string;
+      }>({
+        capability: "search_transport",
+        args: input,
+      });
+      if (mcpResult.handled) {
+        return {
+          tripId: params.tripId,
+          isDemo: ctx.isDemo,
+          provider: mcpResult.output.mcpServerId
+            ? `mcp:${mcpResult.output.mcpServerId}`
+            : "mcp-bridge",
+          sourceKind: mcpResult.output.sourceKind,
+          offers: mcpResult.output.offers,
+        };
+      }
+    } finally {
+      await mcpBridge.close();
+    }
+  }
   const result = await mockTransportProvider.search(input);
   return {
     tripId: params.tripId,
@@ -302,8 +335,44 @@ export async function quoteRideOptions(params: {
     );
   }
   const input = parsed.data;
-  const provider = requireMockRideProvider();
-  const result = await provider.quote(input);
+  let result: {
+    quotes: RideQuote[];
+    excludedOptions: Array<{ vehicleType: string; reason: string }>;
+    sourceKind: ToolProviderSourceKind;
+  } | null = null;
+  let providerName = mockRideProvider.name;
+  let providerForLinks: ReturnType<typeof requireMockRideProvider> | null = null;
+
+  const mcpConfig = readMcpBridgeConfigFromEnv();
+  if (mcpConfig.enabled) {
+    const mcpBridge = createMcpToolBridge({ config: mcpConfig });
+    try {
+      const mcpResult = await mcpBridge.tryExecuteCapability<{
+        quotes: RideQuote[];
+        excludedOptions: Array<{ vehicleType: string; reason: string }>;
+        sourceKind: ToolProviderSourceKind;
+        mcpServerId?: string;
+      }>({
+        capability: "quote_ride",
+        args: input,
+      });
+      if (mcpResult.handled) {
+        result = mcpResult.output;
+        providerName = mcpResult.output.mcpServerId
+          ? `mcp:${mcpResult.output.mcpServerId}`
+          : "mcp-bridge";
+      }
+    } finally {
+      await mcpBridge.close();
+    }
+  }
+
+  if (!result) {
+    const provider = requireMockRideProvider();
+    providerForLinks = provider;
+    providerName = provider.name;
+    result = await provider.quote(input);
+  }
   await Promise.all(
     result.quotes.map((quote) => saveTripQuote(ctx, quote)),
   );
@@ -393,7 +462,7 @@ export async function quoteRideOptions(params: {
   return {
     tripId: params.tripId,
     isDemo: ctx.isDemo,
-    provider: provider.name,
+    provider: providerName,
     sourceKind: result.sourceKind,
     quotes: result.quotes,
     optionDetails,
@@ -401,11 +470,12 @@ export async function quoteRideOptions(params: {
     bookingLinks: result.quotes.map((quote) => ({
       quoteId: quote.quoteId,
       url:
+        !providerForLinks ||
         quote.provider === "mock-public-transit" ||
         quote.vehicleType === "公共交通组合"
           ? null
           : quote.quoteId
-            ? provider.getBookingUrl(quote.quoteId)
+            ? providerForLinks.getBookingUrl(quote.quoteId)
             : null,
     })),
     alternatives: [

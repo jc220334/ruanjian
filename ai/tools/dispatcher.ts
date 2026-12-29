@@ -1,4 +1,5 @@
 import {
+  ALLOWED_CONFIDENCE_BY_SOURCE_KIND,
   ToolQuoteAttributionSchema,
   type AiCallableToolName,
   type DataConfidence,
@@ -16,29 +17,35 @@ import {
   validateRideCapacityAllocation,
 } from "../rules/tool-guardrails";
 
+export type ToolProviderSourceKind =
+  | "verified_live_api"
+  | "provider_cache"
+  | "heuristic_estimate"
+  | "mock_adapter";
+
 export type ToolHandlerMap = Partial<{
   search_transport: (args: unknown) => Promise<{
     offers: TransportOffer[];
-    sourceKind: "verified_live_api" | "mock_adapter";
+    sourceKind: ToolProviderSourceKind;
   }>;
   quote_transport: (args: unknown) => Promise<{
     offer: TransportOffer;
-    sourceKind: "verified_live_api" | "mock_adapter";
+    sourceKind: ToolProviderSourceKind;
   }>;
   search_hotels: (args: unknown) => Promise<{
     hotels: Array<{ id: string; name: string; nightlyCents: number; confidence: DataConfidence }>;
-    sourceKind: "verified_live_api" | "mock_adapter";
+    sourceKind: ToolProviderSourceKind;
   }>;
   get_weather: (args: unknown) => Promise<{
     summary: string;
     rainRisk: boolean;
     confidence: DataConfidence;
-    sourceKind: "verified_live_api" | "mock_adapter";
+    sourceKind: ToolProviderSourceKind;
   }>;
   check_attraction: (args: unknown) => Promise<{
     open: boolean;
     confidence: DataConfidence;
-    sourceKind: "verified_live_api" | "mock_adapter";
+    sourceKind: ToolProviderSourceKind;
   }>;
   create_booking_draft: (args: unknown) => Promise<{
     draftId: string;
@@ -46,11 +53,11 @@ export type ToolHandlerMap = Partial<{
   }>;
   quote_ride: (args: unknown) => Promise<{
     quotes: RideQuote[];
-    sourceKind: "verified_live_api" | "mock_adapter";
+    sourceKind: ToolProviderSourceKind;
   }>;
   create_ride_order_draft: (args: unknown) => Promise<{
     order: RideOrder;
-    sourceKind: "verified_live_api" | "mock_adapter";
+    sourceKind: ToolProviderSourceKind;
   }>;
 }>;
 
@@ -153,7 +160,7 @@ export function createAiToolDispatcher(params: {
         "sourceKind" in output
       ) {
         const record = output as {
-          sourceKind: "verified_live_api" | "mock_adapter";
+          sourceKind: ToolProviderSourceKind;
           offers?: TransportOffer[];
           offer?: TransportOffer;
         };
@@ -170,6 +177,22 @@ export function createAiToolDispatcher(params: {
               reason: confCheck.reason ?? "报价可信度冲突",
               callCount,
             };
+          }
+          if (
+            record.sourceKind === "provider_cache" ||
+            record.sourceKind === "heuristic_estimate"
+          ) {
+            const allowed =
+              ALLOWED_CONFIDENCE_BY_SOURCE_KIND[record.sourceKind]
+                .allowedConfidences;
+            if (!allowed.includes(offer.confidence)) {
+              return {
+                ok: false,
+                code: "AI_PROVIDER_ERROR",
+                reason: `数据源 ${record.sourceKind} 仅允许可信度 [${allowed.join(", ")}]，禁止标注为 "${offer.confidence}"`,
+                callCount,
+              };
+            }
           }
           const attribution = ToolQuoteAttributionSchema.safeParse({
             confidence: offer.confidence,
@@ -198,7 +221,7 @@ export function createAiToolDispatcher(params: {
       ) {
         const argsObj = gate.parsedArgs as { passengerCount: number };
         const record = output as {
-          sourceKind?: "verified_live_api" | "mock_adapter";
+          sourceKind?: ToolProviderSourceKind;
           quotes: RideQuote[];
         };
         for (const q of record.quotes) {
@@ -214,6 +237,22 @@ export function createAiToolDispatcher(params: {
                 reason: confCheck.reason ?? "打车估价可信度非法",
                 callCount,
               };
+            }
+            if (
+              record.sourceKind === "provider_cache" ||
+              record.sourceKind === "heuristic_estimate"
+            ) {
+              const allowed =
+                ALLOWED_CONFIDENCE_BY_SOURCE_KIND[record.sourceKind]
+                  .allowedConfidences;
+              if (!allowed.includes(q.confidence)) {
+                return {
+                  ok: false,
+                  code: "AI_PROVIDER_ERROR",
+                  reason: `数据源 ${record.sourceKind} 仅允许可信度 [${allowed.join(", ")}]，禁止标注为 "${q.confidence}"`,
+                  callCount,
+                };
+              }
             }
           }
           const attribution = ToolQuoteAttributionSchema.safeParse({

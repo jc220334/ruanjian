@@ -140,6 +140,12 @@ type DestinationRecommendation = {
   estimatedTotalPerPersonCents: number;
   distanceKm: number | null;
   withinBudget: boolean | null;
+  knowledgeCitations?: Array<{
+    title: string;
+    sourceTitle: string;
+    checkedAt: string;
+    confidence: "cached" | "estimated";
+  }>;
 };
 function cyclingConclusion(
   assessment: CyclingAssessment,
@@ -1202,6 +1208,14 @@ export function MapPlaces({ tripId }: { tripId: string }) {
                       ? ""
                       : ` · 距出发地约 ${item.distanceKm} 公里（直线）`}
                   </p>
+                  {item.knowledgeCitations && item.knowledgeCitations.length > 0 && (
+                    <p className="hint">
+                      知识参考：
+                      {item.knowledgeCitations
+                        .map((citation) => citation.sourceTitle)
+                        .join("、")}
+                    </p>
+                  )}
                   <button
                     type="button"
                     className="primary"

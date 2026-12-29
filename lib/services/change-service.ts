@@ -17,6 +17,7 @@ import { prisma } from "@/lib/db";
 import { generateLiveChangeProposal } from "@/lib/ai/live-change-generation";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { MockServiceError } from "@/lib/mock-services/errors";
+import { findRainFallbacks } from "@/lib/rag";
 import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import type {
   AppNotification,
@@ -307,7 +308,11 @@ function buildEvent(params: {
   });
 }
 
-function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
+function buildOptions(
+  event: ChangeEvent,
+  basePlan: TripPlan,
+  destination?: string,
+) {
   const confidence =
     event.source === "mock" ? ("mock" as const) : ("estimated" as const);
   if (event.departingMemberId) {
@@ -416,16 +421,29 @@ function buildOptions(event: ChangeEvent, basePlan: TripPlan) {
     confidence,
   };
 
+  const rainFallbackDoc =
+    event.type === "weather_rain" || event.type === "attraction_closed"
+      ? findRainFallbacks({
+          city: destination,
+          query: `${destination ?? ""} ${event.title} ${event.description}`.trim(),
+          topK: 1,
+        }).hits.find((hit) => hit.document.city !== "通用")?.document
+      : undefined;
+
   const indoor: LiveChangeOption = {
     id: "change-option-indoor",
     title: "改到室内备选",
-    summary: "保留原时间，改到附近室内活动点。",
+    summary: rainFallbackDoc
+      ? `${rainFallbackDoc.summary}（参考：${rainFallbackDoc.source.title}）`
+      : "保留原时间，改到附近室内活动点。",
     ...common,
     updatedSegments: [
       {
         ...segment,
         title: `${segment.title}（室内备选）`,
-        location: `${segment.location}附近室内活动点`,
+        location: rainFallbackDoc
+          ? `${segment.location}附近室内替代（参考：${rainFallbackDoc.title}）`
+          : `${segment.location}附近室内活动点`,
       },
     ],
     incrementalCostItems: [
@@ -648,7 +666,11 @@ export async function createChange(
     basePlan,
     currentMemberIds: new Set(trip.members.map((member) => member.id)),
   });
-  const options = buildOptions(event, basePlan);
+  const destination =
+    trip.destination?.trim() ||
+    trip.destinationPreference?.trim() ||
+    basePlan.title;
+  const options = buildOptions(event, basePlan, destination);
   if (options.length === 0) {
     throw new MockServiceError(
       409,
@@ -672,6 +694,7 @@ export async function createChange(
   const aiResult = await generateLiveChangeProposal({
     event,
     basePlan,
+    destination,
   });
   const proposal = aiResult.ok ? aiResult.proposal : fallbackProposal;
   const generation: ChangeRecordView["generation"] = aiResult.ok

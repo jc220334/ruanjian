@@ -41,6 +41,12 @@ export type DestinationRecommendation = {
   withinBudget: boolean | null;
   dataConfidence: "estimated";
   distanceSource: "straight_line_baidu_geocode" | null;
+  knowledgeCitations?: Array<{
+    title: string;
+    sourceTitle: string;
+    checkedAt: string;
+    confidence: "cached" | "estimated";
+  }>;
 };
 
 export function TripCreateComposer({
@@ -420,6 +426,14 @@ export function TripCreateComposer({
                     {item.tradeoffs.length > 0 && (
                       <p className="studio-rec-warn">
                         留意：{item.tradeoffs.join("、")}
+                      </p>
+                    )}
+                    {item.knowledgeCitations && item.knowledgeCitations.length > 0 && (
+                      <p className="hint">
+                        知识参考：
+                        {item.knowledgeCitations
+                          .map((citation) => citation.sourceTitle)
+                          .join("、")}
                       </p>
                     )}
                     <button
