@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import type { ReactNode } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TripGuideAssistant } from "@/components/assistant/TripGuideAssistant";
@@ -14,22 +13,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
 };
 
-const THEME_INIT_SCRIPT = `
-(function(){
-  try {
-    var t = localStorage.getItem("wander-journal:theme");
-    if (t !== "dark" && t !== "light") {
-      t = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    }
-    var a = localStorage.getItem("wander-journal:accent");
-    if (a !== "sand" && a !== "maple" && a !== "cobalt" && a !== "aurora") {
-      a = "cobalt";
-    }
-    document.documentElement.dataset.theme = t;
-    document.documentElement.dataset.accent = a;
-  } catch (e) {}
-})();
-`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("wander-journal:theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}var a=localStorage.getItem("wander-journal:accent");if(a!=="sand"&&a!=="maple"&&a!=="cobalt"&&a!=="aurora"){a="cobalt";}document.documentElement.dataset.theme=t;document.documentElement.dataset.accent=a;}catch(e){}})();`;
 
 type RootLayoutProps = Readonly<{
   children: ReactNode;
@@ -38,10 +22,13 @@ type RootLayoutProps = Readonly<{
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="zh-CN" suppressHydrationWarning>
+      <head>
+        <script
+          id="theme-init"
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
+        />
+      </head>
       <body>
-        <Script id="theme-init" strategy="afterInteractive">
-          {THEME_INIT_SCRIPT}
-        </Script>
         <ThemeProvider>
           {children}
           <TripGuideAssistant />
