@@ -106,14 +106,14 @@ export async function getLiveSyncSnapshot(
         t."updatedAt" AS "updatedAt",
         GREATEST(
           t."updatedAt",
-          COALESCE((SELECT MAX("updatedAt") FROM "Plan" WHERE "tripId" = ${tripId}), to_timestamp(0)),
-          COALESCE((SELECT MAX("updatedAt") FROM "Member" WHERE "tripId" = ${tripId}), to_timestamp(0)),
-          COALESCE((SELECT MAX("updatedAt") FROM "ConflictConfirmation" WHERE "tripId" = ${tripId}), to_timestamp(0)),
-          COALESCE((SELECT MAX("updatedAt") FROM "CostItem" WHERE "tripId" = ${tripId}), to_timestamp(0)),
-          COALESCE((SELECT MAX("updatedAt") FROM "PlanVote" WHERE "tripId" = ${tripId}), to_timestamp(0)),
-          COALESCE((SELECT MAX("updatedAt") FROM "UserTransportEvidence" WHERE "tripId" = ${tripId}), to_timestamp(0)),
-          COALESCE((SELECT MAX("updatedAt") FROM "ChangeEventRecord" WHERE "tripId" = ${tripId}), to_timestamp(0)),
-          COALESCE((SELECT MAX("createdAt") FROM "Notification" WHERE "tripId" = ${tripId}), to_timestamp(0))
+          COALESCE((SELECT MAX("updatedAt") FROM "Plan" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00'),
+          COALESCE((SELECT MAX("updatedAt") FROM "Member" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00'),
+          COALESCE((SELECT MAX("updatedAt") FROM "ConflictConfirmation" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00'),
+          COALESCE((SELECT MAX("updatedAt") FROM "CostItem" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00'),
+          COALESCE((SELECT MAX("updatedAt") FROM "PlanVote" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00'),
+          COALESCE((SELECT MAX("updatedAt") FROM "UserTransportEvidence" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00'),
+          COALESCE((SELECT MAX("updatedAt") FROM "ChangeEventRecord" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00'),
+          COALESCE((SELECT MAX("createdAt") FROM "Notification" WHERE "tripId" = ${tripId}), TIMESTAMP '1970-01-01 00:00:00')
         ) AS "revision"
       FROM "Trip" t
       WHERE t."id" = ${tripId}
@@ -277,7 +277,6 @@ export function notifyTripLiveSync(tripId: string, snapshot?: LiveSyncSnapshot):
       liveSyncChannel(tripId),
       JSON.stringify({ tripId, ts: Date.now(), ...(snapshot ? { snapshot } : {}) }),
     );
-    return;
   }
   const room = getHub().rooms.get(tripId);
   if (!room || room.listeners.size === 0) return;

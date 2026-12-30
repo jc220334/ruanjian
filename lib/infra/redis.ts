@@ -70,6 +70,11 @@ function createRedisConnection(role: string): Redis | null {
   conn.on("error", (err) => {
     logger.warn({ err: err.message, role }, "Redis connection error");
   });
+  if (process.env.VITEST === "true") {
+    conn.on("ready", () => {
+      conn.stream?.unref?.();
+    });
+  }
   registerShutdownHook();
   return conn;
 }

@@ -1,4 +1,4 @@
-﻿-- Enable pgvector extension for hybrid semantic RAG retrieval
+-- Enable pgvector extension for hybrid semantic RAG retrieval
 CREATE EXTENSION IF NOT EXISTS vector;
 
 -- CreateTable
