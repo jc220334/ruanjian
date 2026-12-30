@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  buildLlmProviderChainFromEnv,
+  callLlmWithFailover,
+} from "@/lib/ai/gateway";
 import { inferCityProfile } from "@/lib/editorial-trips";
 import { recalculateDayTransits } from "@/lib/geo-utils";
 import { groundItineraryItemWithBaidu } from "@/lib/maps/baidu-poi-grounding";
@@ -359,14 +363,11 @@ async function streamDeepSeekAugment(params: {
   items: Array<{ item: ItineraryItem; searchQuery?: string }>;
   emittedCount: number;
 } | null> {
-  const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
   const mode = process.env.DEEPSEEK_PROVIDER_MODE?.trim().toLowerCase();
-  if (mode !== "live" || !apiKey) return null;
+  const providerChain = buildLlmProviderChainFromEnv();
+  if (mode !== "live" || providerChain.length === 0) return null;
   if (process.env.VITEST === "true" && !params.enableInTests) return null;
 
-  const baseUrl =
-    process.env.DEEPSEEK_API_BASE_URL?.trim() || "https://api.deepseek.com/v1";
-  const model = process.env.DEEPSEEK_MODEL?.trim() || "deepseek-chat";
   const dest = params.trip.destination.name;
   const [centerLng, centerLat] = params.trip.destination.center;
   const coverUrl = inferCityProfile(dest).coverUrl;
@@ -382,15 +383,11 @@ async function streamDeepSeekAugment(params: {
   const existingNames = (targetDay?.items ?? []).map((item) => item.name).join("、");
 
   try {
-    const response = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(20_000),
-      body: JSON.stringify({
-        model,
+    const { response } = await callLlmWithFailover({
+      traceName: "canvas-stream",
+      providers: providerChain,
+      timeoutMs: 20_000,
+      body: {
         temperature: 0.4,
         stream: true,
         messages: [
@@ -404,7 +401,7 @@ async function streamDeepSeekAugment(params: {
             content: `目的地：${dest}（中心坐标 ${centerLng}, ${centerLat}），目标 Day ${params.targetDayIndex}，意图策略：${intentLabel(params.intent)}，现有地点：${existingNames || "无"}。用户需求：${params.prompt}`,
           },
         ],
-      }),
+      },
     });
     if (!response.ok || !response.body) return null;
 

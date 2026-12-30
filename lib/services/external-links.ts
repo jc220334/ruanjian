@@ -65,12 +65,58 @@ const ALLOWED_HOSTS = new Set(
   EXTERNAL_QUERY_LINKS.map((item) => new URL(item.url).hostname),
 );
 
+export type ExternalQueryLinkContext = {
+  origin?: string;
+  destination?: string;
+  departDate?: string;
+  attractionName?: string;
+};
+
+export function buildMapNavigationDeepLink(params: {
+  origin: string;
+  destination: string;
+  city?: string;
+  mode?: "driving" | "transit" | "walking" | "riding";
+}): string {
+  const mode = params.mode ?? "transit";
+  const url = new URL("https://map.baidu.com/");
+  url.searchParams.set("s", `nav&sn=2$$$$$$${params.origin}$$$$&en=2$$$$$$${params.destination}$$$$&t=${mode}`);
+  if (params.city) {
+    url.searchParams.set("c", params.city);
+  }
+  return url.toString();
+}
+
 export function listExternalQueryLinks(
   category?: ExternalLinkCategory,
+  context?: ExternalQueryLinkContext,
 ): ExternalQueryLink[] {
   return EXTERNAL_QUERY_LINKS.filter(
     (item) => !category || item.category === category,
-  ).map((item) => ({ ...item }));
+  ).map((item) => {
+    const copy = { ...item };
+    if (!context) return copy;
+
+    if (item.id === "rail-12306") {
+      const url = new URL(item.url);
+      if (context.origin?.trim()) {
+        url.searchParams.set("fs", context.origin.trim());
+      }
+      if (context.destination?.trim()) {
+        url.searchParams.set("ts", context.destination.trim());
+      }
+      if (context.departDate && /^\d{4}-\d{2}-\d{2}$/.test(context.departDate)) {
+        url.searchParams.set("date", context.departDate);
+      }
+      copy.url = url.toString();
+    } else if (item.id === "attraction-baidu-map") {
+      const query = context.attractionName?.trim() || context.destination?.trim();
+      if (query) {
+        copy.url = `https://map.baidu.com/search/${encodeURIComponent(query)}/`;
+      }
+    }
+    return copy;
+  });
 }
 
 export function getExternalQueryLink(

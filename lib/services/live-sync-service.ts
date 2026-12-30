@@ -1,4 +1,9 @@
 import { prisma } from "@/lib/db";
+import {
+  isRedisConfigured,
+  redisPublish,
+  redisSubscribe,
+} from "@/lib/infra/redis";
 
 export type LiveSyncSnapshot = {
   tripId: string;
@@ -18,6 +23,7 @@ type LiveSyncListener = {
 type TripLiveSyncRoom = {
   listeners: Set<LiveSyncListener>;
   timer: ReturnType<typeof setInterval> | null;
+  unsubscribeRedis: (() => Promise<void>) | null;
   lastRevision: string | null;
   refreshing: boolean;
   pendingNotify: boolean;
@@ -28,7 +34,7 @@ type LiveSyncHubState = {
   inFlight: Map<string, Promise<LiveSyncSnapshot | null>>;
 };
 
-const DEFAULT_POLL_INTERVAL_MS = 2_500;
+const DEFAULT_FALLBACK_POLL_INTERVAL_MS = 2_500;
 
 const globalLiveSync = globalThis as typeof globalThis & {
   __weekendLiveSyncHub?: LiveSyncHubState;
@@ -42,6 +48,10 @@ function getHub(): LiveSyncHubState {
     };
   }
   return globalLiveSync.__weekendLiveSyncHub;
+}
+
+export function liveSyncChannel(tripId: string): string {
+  return `trip:live-sync:${tripId}`;
 }
 
 function normalizeTimestampToIso(value: bigint | number | string | Date | null): string {
@@ -94,16 +104,16 @@ export async function getLiveSyncSnapshot(
         t."currentPlanId" AS "currentPlanId",
         t."status" AS "status",
         t."updatedAt" AS "updatedAt",
-        MAX(
+        GREATEST(
           t."updatedAt",
-          COALESCE((SELECT MAX("updatedAt") FROM "Plan" WHERE "tripId" = ${tripId}), 0),
-          COALESCE((SELECT MAX("updatedAt") FROM "Member" WHERE "tripId" = ${tripId}), 0),
-          COALESCE((SELECT MAX("updatedAt") FROM "ConflictConfirmation" WHERE "tripId" = ${tripId}), 0),
-          COALESCE((SELECT MAX("updatedAt") FROM "CostItem" WHERE "tripId" = ${tripId}), 0),
-          COALESCE((SELECT MAX("updatedAt") FROM "PlanVote" WHERE "tripId" = ${tripId}), 0),
-          COALESCE((SELECT MAX("updatedAt") FROM "UserTransportEvidence" WHERE "tripId" = ${tripId}), 0),
-          COALESCE((SELECT MAX("updatedAt") FROM "ChangeEventRecord" WHERE "tripId" = ${tripId}), 0),
-          COALESCE((SELECT MAX("createdAt") FROM "Notification" WHERE "tripId" = ${tripId}), 0)
+          COALESCE((SELECT MAX("updatedAt") FROM "Plan" WHERE "tripId" = ${tripId}), to_timestamp(0)),
+          COALESCE((SELECT MAX("updatedAt") FROM "Member" WHERE "tripId" = ${tripId}), to_timestamp(0)),
+          COALESCE((SELECT MAX("updatedAt") FROM "ConflictConfirmation" WHERE "tripId" = ${tripId}), to_timestamp(0)),
+          COALESCE((SELECT MAX("updatedAt") FROM "CostItem" WHERE "tripId" = ${tripId}), to_timestamp(0)),
+          COALESCE((SELECT MAX("updatedAt") FROM "PlanVote" WHERE "tripId" = ${tripId}), to_timestamp(0)),
+          COALESCE((SELECT MAX("updatedAt") FROM "UserTransportEvidence" WHERE "tripId" = ${tripId}), to_timestamp(0)),
+          COALESCE((SELECT MAX("updatedAt") FROM "ChangeEventRecord" WHERE "tripId" = ${tripId}), to_timestamp(0)),
+          COALESCE((SELECT MAX("createdAt") FROM "Notification" WHERE "tripId" = ${tripId}), to_timestamp(0))
         ) AS "revision"
       FROM "Trip" t
       WHERE t."id" = ${tripId}
@@ -154,6 +164,10 @@ async function refreshRoom(tripId: string, room: TripLiveSyncRoom): Promise<void
         clearInterval(room.timer);
         room.timer = null;
       }
+      if (room.unsubscribeRedis) {
+        void room.unsubscribeRedis();
+        room.unsubscribeRedis = null;
+      }
       getHub().rooms.delete(tripId);
       return;
     }
@@ -190,6 +204,7 @@ export function subscribeTripLiveSync(
     room = {
       listeners: new Set(),
       timer: null,
+      unsubscribeRedis: null,
       lastRevision: options.initialRevision ?? null,
       refreshing: false,
       pendingNotify: false,
@@ -200,9 +215,39 @@ export function subscribeTripLiveSync(
   }
 
   room.listeners.add(listener);
-  if (!room.timer) {
+
+  if (isRedisConfigured()) {
+    // Production mode: Redis Pub/Sub push without polling the DB every 2.5s
+    if (!room.unsubscribeRedis) {
+      const activeRoom = room;
+      void redisSubscribe(liveSyncChannel(tripId), (message) => {
+        try {
+          const parsed = JSON.parse(message) as { snapshot?: LiveSyncSnapshot };
+          if (parsed.snapshot) {
+            if (parsed.snapshot.revision !== activeRoom.lastRevision) {
+              activeRoom.lastRevision = parsed.snapshot.revision;
+              for (const fn of Array.from(activeRoom.listeners)) {
+                fn.onSnapshot(parsed.snapshot);
+              }
+            }
+            return;
+          }
+        } catch {
+          // Fall through to snapshot fetch
+        }
+        void refreshRoom(tripId, activeRoom);
+      }).then((unsub) => {
+        if (activeRoom.listeners.size === 0) {
+          void unsub();
+        } else {
+          activeRoom.unsubscribeRedis = unsub;
+        }
+      });
+    }
+  } else if (!room.timer) {
+    // Fallback strictly for single-instance/test mode without REDIS_URL
     const activeRoom = room;
-    const interval = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    const interval = options.pollIntervalMs ?? DEFAULT_FALLBACK_POLL_INTERVAL_MS;
     activeRoom.timer = setInterval(() => {
       void refreshRoom(tripId, activeRoom);
     }, interval);
@@ -217,12 +262,23 @@ export function subscribeTripLiveSync(
         clearInterval(currentRoom.timer);
         currentRoom.timer = null;
       }
+      if (currentRoom.unsubscribeRedis) {
+        void currentRoom.unsubscribeRedis();
+        currentRoom.unsubscribeRedis = null;
+      }
       hub.rooms.delete(tripId);
     }
   };
 }
 
-export function notifyTripLiveSync(tripId: string): void {
+export function notifyTripLiveSync(tripId: string, snapshot?: LiveSyncSnapshot): void {
+  if (isRedisConfigured()) {
+    void redisPublish(
+      liveSyncChannel(tripId),
+      JSON.stringify({ tripId, ts: Date.now(), ...(snapshot ? { snapshot } : {}) }),
+    );
+    return;
+  }
   const room = getHub().rooms.get(tripId);
   if (!room || room.listeners.size === 0) return;
   void refreshRoom(tripId, room);

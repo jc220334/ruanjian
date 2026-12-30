@@ -544,7 +544,11 @@ export async function resolvePlacePhoto(params: {
           fetchImpl: params.fetchImpl,
         });
       }
-      if (!result || result.status !== "found") {
+      const allowWikimedia =
+        process.env.ALLOW_WIKIMEDIA_FALLBACK === "true" ||
+        (process.env.NODE_ENV !== "production" &&
+          process.env.ALLOW_WIKIMEDIA_FALLBACK !== "false");
+      if ((!result || result.status !== "found") && allowWikimedia) {
         result = await fetchWikimediaPlacePhoto({
           name: cleanName,
           city: params.city,
@@ -552,6 +556,15 @@ export async function resolvePlacePhoto(params: {
           lng: params.lng,
           fetchImpl: params.fetchImpl,
         });
+      }
+      if (!result) {
+        result = {
+          status: "none",
+          url: null,
+          source: "none",
+          sourceLabel: "无实景图",
+          cached: false,
+        };
       }
       memCache.set(key, {
         value: result,

@@ -1,7 +1,9 @@
 import { sanitizeMaterialForAi } from "@/ai";
 import { isPlaceOpenOnDate } from "@/lib/ai/itinerary-planning";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
 
 import { getKnowledgeCorpus } from "./corpus";
+import { searchKnowledgeInPg } from "./pgvector-store";
 import {
   RagQueryInputSchema,
   type KnowledgeCitation,
@@ -470,6 +472,45 @@ export async function retrieveTravelKnowledge(
   }
 
   const candidateTopK = Math.min(10, Math.max(input.topK * 2, 6));
+  const preferPgVector =
+    isDatabaseMode() &&
+    (process.env.RAG_STORE_MODE?.trim().toLowerCase() === "pgvector" ||
+      (process.env.NODE_ENV === "production" &&
+        process.env.RAG_STORE_MODE?.trim().toLowerCase() !== "local"));
+
+  if (preferPgVector) {
+    let queryVector: number[] | undefined;
+    if (
+      config.embeddingMode === "openai-compat" &&
+      config.embeddingBaseUrl &&
+      config.embeddingApiKey &&
+      config.embeddingModel
+    ) {
+      try {
+        const sanitizedQuery = sanitizeMaterialForAi(input.query).sanitizedText;
+        const vectors = await fetchEmbeddings({
+          texts: [sanitizedQuery],
+          config,
+          fetchFn: options?.fetchFn ?? globalThis.fetch,
+        });
+        queryVector = vectors[0];
+      } catch {
+        queryVector = undefined;
+      }
+    }
+    const pgResult = await searchKnowledgeInPg({
+      query: input.query,
+      ...(input.city ? { city: input.city } : {}),
+      ...(input.kinds ? { kinds: input.kinds } : {}),
+      ...(input.rainFriendlyOnly ? { rainFriendlyOnly: input.rainFriendlyOnly } : {}),
+      topK: input.topK,
+      queryVector,
+    });
+    if (pgResult && pgResult.hits.length > 0) {
+      return pgResult;
+    }
+  }
+
   const lexicalResult = retrieveTravelKnowledgeSync(
     { ...input, topK: candidateTopK, minScore: Math.min(input.minScore, 0.08) },
     { config, corpus: options?.corpus },

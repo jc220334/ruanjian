@@ -100,6 +100,19 @@ export function TripJoinView({
           />
         </label>
 
+        <label>
+          4 位个人口令 PIN（选填，用于防爆破找回身份）
+          <input
+            name="pin"
+            type="password"
+            inputMode="numeric"
+            pattern="\d{4}"
+            maxLength={4}
+            autoComplete="new-password"
+            placeholder="避免 0000 / 1234 / 8888"
+          />
+        </label>
+
         <div className="join-quick-block">
           <PrivacyBudgetSlider
             value={budgetDraft}

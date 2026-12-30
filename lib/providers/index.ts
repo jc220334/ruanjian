@@ -5,3 +5,7 @@ export * from "./baidu-map-provider";
 export * from "./baidu-weather-provider";
 export * from "./qweather-provider";
 export * from "./weather-provider";
+export * from "./ota/types";
+export * from "./ota/hotel-ota-adapter";
+export * from "./ota/transport-ota-adapter";
+export * from "./ota/ride-ota-adapter";

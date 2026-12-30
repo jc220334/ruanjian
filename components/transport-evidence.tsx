@@ -79,6 +79,8 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
     name: string;
   } | null>(null);
   const [deleteOriginal, setDeleteOriginal] = useState(true);
+  const [smsText, setSmsText] = useState("");
+  const [smsPriceYuan, setSmsPriceYuan] = useState("");
   const [editing, setEditing] = useState<UserTransportEvidence | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -470,6 +472,87 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
           </p>
         </aside>
       </div>
+
+      <section className="panel" aria-label="出票短信一秒回流">
+        <div className="section-title">
+          <h2>出票短信一秒粘贴（自动脱敏姓名 / 订单号）</h2>
+          <span className="pill">零截图上传 · 本地脱敏</span>
+        </div>
+        <p className="hint">
+          粘贴 12306 或航司出票通知短信，系统自动剥离乘车人姓名、订单号/取票码与手机号，1 秒提取车次、站点、检票口与座位号。12306 标准短信不含票价，可在下方补填实付金额。
+        </p>
+        <div className="form-grid">
+          <label className="full">
+            出票通知短信
+            <textarea
+              value={smsText}
+              disabled={Boolean(busy)}
+              rows={3}
+              placeholder="例如：【铁路12306】张三，您已购得12月19日G1061次03车05A号北京南站08:05开，青岛北站11:30到，二等座，检票口12B。"
+              onChange={(e) => setSmsText(e.target.value)}
+            />
+          </label>
+          <label>
+            实付票价（元，选填补齐）
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={smsPriceYuan}
+              disabled={Boolean(busy)}
+              placeholder="例如：314"
+              onChange={(e) => setSmsPriceYuan(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="actions">
+          <button
+            type="button"
+            className="primary"
+            disabled={Boolean(busy) || !smsText.trim() || !member}
+            onClick={() => {
+              if (!member) return;
+              void (async () => {
+                setBusy("sms");
+                setError("");
+                setNotice("");
+                try {
+                  const fallbackPriceCents = extractPrice(smsPriceYuan);
+                  const res = await request<{
+                    evidence: UserTransportEvidence;
+                    piiRedactionCount: number;
+                    missingPriceNeedsBackfill: boolean;
+                  }>(`${prefix}/transport-evidence/parse-sms`, "", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      smsText,
+                      direction: "outbound",
+                      scope: "personal",
+                      applicableMemberIds: [member.memberId],
+                      priceVisibility: "private_personal",
+                      ...(fallbackPriceCents !== undefined
+                        ? { fallbackPriceCents }
+                        : {}),
+                    }),
+                  });
+                  setSmsText("");
+                  setSmsPriceYuan("");
+                  setNotice(
+                    `已从短信提取 ${res.evidence.serviceNumber}（自动脱敏 ${res.piiRedactionCount} 处敏感信息）${res.missingPriceNeedsBackfill ? "，票价待补填。" : "。"}`,
+                  );
+                  await load();
+                } catch (smsError) {
+                  setError((smsError as Error).message);
+                } finally {
+                  setBusy("");
+                }
+              })();
+            }}
+          >
+            {busy === "sms" ? "正在脱敏并提取…" : "一秒解析并挂载证据"}
+          </button>
+        </div>
+      </section>
 
       <section className="panel">
         <div className="section-title">

@@ -1,6 +1,12 @@
 import type { ExtractedGroupSignal, SignalEvidence } from "../schemas";
 
-export type PiiRedactionType = "phone" | "id_card" | "bank_card" | "email";
+export type PiiRedactionType =
+  | "phone"
+  | "id_card"
+  | "bank_card"
+  | "email"
+  | "order_number"
+  | "passenger_name";
 
 export type PiiRedactionResult = {
   sanitizedText: string;
@@ -13,6 +19,13 @@ const ID_CARD_REGEX =
   /(?<!\d)\d{6}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)/g;
 const BANK_CARD_REGEX = /(?<!\d)\d{16,19}(?!\d)/g;
 const EMAIL_REGEX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const ORDER_CODE_12306_REGEX = /(?<![A-Za-z0-9])E\d{9}(?!\d)/g;
+const LABELED_ORDER_NO_REGEX =
+  /(订单号|取票号|取票码|票号|确认号)[:：\s]*([A-Za-z0-9-]{6,24})/g;
+const LABELED_PASSENGER_NAME_REGEX =
+  /(乘车人|旅客|乘客|购票人|姓名)[:：\s]*([\u4e00-\u9fa5]{2,4})/g;
+const SMS_12306_GREETING_NAME_REGEX =
+  /(【铁路12306】)([\u4e00-\u9fa5]{2,4})(?=[，,]|您已购|已购)/g;
 
 const PROMPT_INJECTION_PATTERNS: ReadonlyArray<{
   code: string;
@@ -80,6 +93,36 @@ export function redactSensitivePii(rawText: string): PiiRedactionResult {
     EMAIL_REGEX,
     "email",
     "[REDACTED_EMAIL]",
+  );
+  sanitizedText = sanitizedText.replace(
+    LABELED_ORDER_NO_REGEX,
+    (_m, label: string) => {
+      redactionCount += 1;
+      redactionTypes.add("order_number");
+      return `${label}：[REDACTED_ORDER_NO]`;
+    },
+  );
+  sanitizedText = replaceWithTag(
+    sanitizedText,
+    ORDER_CODE_12306_REGEX,
+    "order_number",
+    "[REDACTED_ORDER_NO]",
+  );
+  sanitizedText = sanitizedText.replace(
+    LABELED_PASSENGER_NAME_REGEX,
+    (_m, label: string) => {
+      redactionCount += 1;
+      redactionTypes.add("passenger_name");
+      return `${label}：[REDACTED_NAME]`;
+    },
+  );
+  sanitizedText = sanitizedText.replace(
+    SMS_12306_GREETING_NAME_REGEX,
+    (_m, prefix: string) => {
+      redactionCount += 1;
+      redactionTypes.add("passenger_name");
+      return `${prefix}[REDACTED_NAME]`;
+    },
   );
 
   return {

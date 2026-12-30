@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  sanitizeImageBeforeVlm,
+} from "@/lib/security/image-privacy-guard";
+import { parseDesensitizedTicketSms } from "@/lib/transport-sms-parser";
+import {
   readVisionConfigFromEnv,
   SupportedImageMimeTypeSchema,
   type MultimodalVisionConfig,
@@ -154,7 +158,8 @@ function toView(
     seatClass: evidence.seatClass,
     baggage: evidence.baggage,
     transferInfo: evidence.transferInfo,
-    source: "user_screenshot",
+    source:
+      evidence.source === "ticket_sms" ? "ticket_sms" : "user_screenshot",
     dataConfidence:
       evidence.dataConfidence as UserTransportEvidence["dataConfidence"],
     selectionStatus:
@@ -220,7 +225,19 @@ async function extractWithVision(params: {
     );
   }
 
-  const imageParts = params.input.images.map((image) => ({
+  const guardedImages = await Promise.all(
+    params.input.images.map(async (image) => {
+      const guarded = await sanitizeImageBeforeVlm({
+        imageUri: image.imageUri,
+        mimeType: image.mimeType,
+      });
+      return {
+        ...image,
+        imageUri: guarded.sanitizedImageUri,
+      };
+    }),
+  );
+  const imageParts = guardedImages.map((image) => ({
     type: "image_url",
     image_url: { url: image.imageUri },
   }));
@@ -620,5 +637,99 @@ export async function organizerSelectTransportEvidence(params: {
     published: false,
     nextAction:
       "交通已挂载到待发布草稿；请通过现有发布新版本接口完成统一校验和发布。",
+  };
+}
+
+export const ParseTransportSmsInputSchema = z.object({
+  smsText: z.string().trim().min(5).max(2000),
+  direction: z.enum(transportEvidenceDirections),
+  scope: z.enum(transportEvidenceScopes),
+  applicableMemberIds: z.array(z.string().trim().min(1)).min(1).max(50),
+  priceVisibility: z.enum(transportPriceVisibilities),
+  fallbackPriceCents: z.number().int().nonnegative().max(100_000_000).optional(),
+  referenceDateIso: z.string().optional(),
+});
+
+export async function extractTransportEvidenceFromSms(params: {
+  request: Request;
+  tripId: string;
+  body: unknown;
+}) {
+  const context = await getActiveMemberContext(
+    params.request,
+    params.tripId,
+  );
+  const input = ParseTransportSmsInputSchema.parse(params.body);
+  const validMembers = await prisma.member.findMany({
+    where: {
+      tripId: params.tripId,
+      id: { in: input.applicableMemberIds },
+    },
+    select: { id: true },
+  });
+  if (validMembers.length !== input.applicableMemberIds.length) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "交通证据包含不属于该旅行的成员",
+      "applicableMemberIds",
+    );
+  }
+
+  const parsed = parseDesensitizedTicketSms(
+    input.smsText,
+    input.referenceDateIso ?? context.trip.startAt.toISOString(),
+  );
+  if (!parsed.ok) {
+    throw new MockServiceError(
+      400,
+      "TRANSPORT_EXTRACTION_FAILED",
+      parsed.error,
+      "smsText",
+    );
+  }
+
+  const resolvedPriceCents =
+    parsed.fields.priceCents ?? input.fallbackPriceCents ?? null;
+  const uncertainFields = parsed.fields.uncertainFields.filter(
+    (field) => !(field === "priceCents" && resolvedPriceCents !== null),
+  );
+
+  const evidence = await prisma.userTransportEvidence.create({
+    data: {
+      tripId: params.tripId,
+      uploadedByMemberId: context.member.id,
+      direction: input.direction,
+      scope: input.scope,
+      applicableMemberIdsJson: JSON.stringify(input.applicableMemberIds),
+      category: parsed.fields.category,
+      channel: parsed.fields.channel,
+      serviceNumber: parsed.fields.serviceNumber,
+      originName: parsed.fields.originName,
+      destinationName: parsed.fields.destinationName,
+      departAt: new Date(parsed.fields.departAt),
+      arriveAt: new Date(parsed.fields.arriveAt),
+      dateInferred: parsed.fields.dateInferred,
+      uncertainFieldsJson: JSON.stringify(uncertainFields),
+      durationMinutes: parsed.fields.durationMinutes ?? null,
+      passengerCount: parsed.fields.passengerCount,
+      priceCents: resolvedPriceCents,
+      priceVisibility: input.priceVisibility,
+      seatClass: parsed.fields.seatClass ?? null,
+      transferInfo: parsed.fields.transferInfo ?? null,
+      source: "ticket_sms",
+      dataConfidence: "user_confirmed_screenshot",
+      selectionStatus: "pending_confirmation",
+      extractionConfidence: parsed.fields.extractionConfidence,
+    },
+  });
+  notifyTripLiveSync(params.tripId);
+
+  return {
+    evidence: toView(evidence, context.member.id),
+    sanitizedSms: parsed.sanitizedSms,
+    piiRedactionCount: parsed.piiRedactionCount,
+    piiRedactionTypes: parsed.piiRedactionTypes,
+    missingPriceNeedsBackfill: resolvedPriceCents === null,
   };
 }

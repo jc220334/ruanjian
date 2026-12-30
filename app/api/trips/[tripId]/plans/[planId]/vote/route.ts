@@ -7,6 +7,10 @@ import {
 } from "@/lib/db-services/plan-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import {
+  findRejectionReasonTag,
+  formatRejectionCommentFromTag,
+} from "@/lib/fair-ranking";
+import {
   revokeMockPlanVote,
   voteOnMockPlan,
 } from "@/lib/mock-services/plan-service";
@@ -17,14 +21,16 @@ const voteSchema = z
   .object({
     stance: z.enum(planVoteStances),
     comment: z.string().trim().max(200).optional(),
+    reasonTag: z.string().trim().max(60).optional(),
     onBehalfOfMemberId: z.string().trim().min(1).optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.stance === "reject" && !val.comment?.trim()) {
+    const matchedTag = findRejectionReasonTag(val.reasonTag);
+    if (val.stance === "reject" && !val.comment?.trim() && !matchedTag) {
       ctx.addIssue({
         code: "custom",
         path: ["comment"],
-        message: "选择无法接受时请填写一句话原因",
+        message: "选择无法接受时请填写一句话原因或选择原因标签",
       });
     }
   });
@@ -53,6 +59,11 @@ export async function POST(
 
   try {
     const { tripId, planId } = await context.params;
+    const matchedTag = findRejectionReasonTag(parsed.data.reasonTag);
+    const resolvedComment =
+      parsed.data.comment?.trim() ||
+      (matchedTag ? formatRejectionCommentFromTag(matchedTag) : undefined);
+
     return apiSuccess(
       isDatabaseMode()
         ? await voteOnDatabasePlan({
@@ -60,7 +71,7 @@ export async function POST(
             tripId,
             planId,
             stance: parsed.data.stance,
-            comment: parsed.data.comment,
+            comment: resolvedComment,
             onBehalfOfMemberId: parsed.data.onBehalfOfMemberId,
           })
         : voteOnMockPlan({
@@ -68,7 +79,7 @@ export async function POST(
             tripId,
             planId,
             stance: parsed.data.stance,
-            comment: parsed.data.comment,
+            comment: resolvedComment,
             onBehalfOfMemberId: parsed.data.onBehalfOfMemberId,
           }),
     );

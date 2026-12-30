@@ -36,6 +36,7 @@ import {
   tripCanvasActions,
   useTripCanvasStore,
 } from "@/stores/useTripCanvasStore";
+import { useYjsTripCollab } from "@/lib/collab/useYjsTripCollab";
 import type {
   CanvasStreamEvent,
   DaySchedule,
@@ -72,9 +73,29 @@ export function TripWorkbench({
 
   const storeTripId = useTripCanvasStore((s) => s.activeTripId);
   const activeDayIndex = useTripCanvasStore((s) => s.activeDayIndex);
+  const selectedItemId = useTripCanvasStore((s) => s.selectedItemId);
+  const hoveredItemId = useTripCanvasStore((s) => s.hoveredItemId);
   const mapDegraded = useTripCanvasStore((s) => s.mapDegraded);
   const detourBanner = useTripCanvasStore((s) => s.detourBanner);
   const drawerSnapPoint = useTripCanvasStore((s) => s.drawerSnapPoint);
+
+  const collabTripIdForYjs = initialTrip.sourceTripId ?? null;
+  const {
+    status: collabStatus,
+    collaborators: activeCollaborators,
+    broadcastTripChange,
+  } = useYjsTripCollab({
+    tripId: collabTripIdForYjs ?? initialTrip.id,
+    enabled: Boolean(collabTripIdForYjs),
+    trip,
+    activeDayIndex,
+    selectedItemId,
+    hoveredItemId,
+    onRemoteTripUpdate: (remoteTrip) => {
+      setTrip(remoteTrip);
+      saveLocalTripDraft(remoteTrip);
+    },
+  });
 
   const [activeIntent, setActiveIntent] = useState<QuickIntentKey | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
@@ -174,6 +195,7 @@ export function TripWorkbench({
       }
       setTrip(nextTrip);
       saveLocalTripDraft(nextTrip);
+      broadcastTripChange(nextTrip);
 
       const checkDayIdx = focusDayIndex ?? activeDayIndex;
       const targetDay = nextTrip.days.find((d) => d.dayIndex === checkDayIdx);
@@ -189,7 +211,7 @@ export function TripWorkbench({
         }
       }
     },
-    [activeDayIndex],
+    [activeDayIndex, broadcastTripChange],
   );
 
   const handleSelectDay = useCallback(
@@ -863,6 +885,28 @@ export function TripWorkbench({
                     <IconUsers size={14} />
                     <span className="hide-sm">提议变更</span>
                   </button>
+                  {collabStatus !== "local" && (
+                    <span
+                      className="glass-pill-btn"
+                      title={`实时共编状态：${collabStatus === "connected" ? "已连接" : collabStatus === "reconnecting" ? "重连中" : "连接中"}，当前在线 ${activeCollaborators.length + 1} 人`}
+                      style={{ cursor: "default", gap: "0.35rem" }}
+                    >
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: "999px",
+                          background:
+                            collabStatus === "connected" ? "#10b981" : "#f59e0b",
+                        }}
+                      />
+                      <span className="hide-sm">
+                        {collabStatus === "connected"
+                          ? `共编 ${activeCollaborators.length + 1} 人`
+                          : "重连中"}
+                      </span>
+                    </span>
+                  )}
                 </>
               ) : (
                 <button

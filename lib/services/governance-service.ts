@@ -1,7 +1,10 @@
+﻿import { buildConsensusBoard } from "@/ai";
 import {
   canActAsProxy,
   evaluateDecisionOutcome,
   resolveDecisionDomain,
+  resolveFourTierDecisionDomain,
+  type DecisionUrgencyStage,
 } from "@/lib/decision-policy";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
@@ -55,6 +58,20 @@ export function normalizeGovernance(
       raw?.planVoteProxies && typeof raw.planVoteProxies === "object"
         ? { ...raw.planVoteProxies }
         : {},
+    cumulativeAutoApprovedCentsByMember:
+      raw?.cumulativeAutoApprovedCentsByMember &&
+      typeof raw.cumulativeAutoApprovedCentsByMember === "object"
+        ? { ...raw.cumulativeAutoApprovedCentsByMember }
+        : {},
+    pendingBranchMemberIds: Array.isArray(raw?.pendingBranchMemberIds)
+      ? Array.from(new Set(raw.pendingBranchMemberIds))
+      : [],
+    pendingBranchRecords: Array.isArray(raw?.pendingBranchRecords)
+      ? [...raw.pendingBranchRecords]
+      : [],
+    conflictSoftenRecords: Array.isArray(raw?.conflictSoftenRecords)
+      ? [...raw.conflictSoftenRecords]
+      : [],
   };
 }
 
@@ -696,4 +713,295 @@ export async function updateQuickDecisionStatus(params: {
   });
   notifyTripLiveSync(params.tripId);
   return { decision, governance };
+}
+
+/**
+ * Escape Hatch 2: Soften a member's own hard constraint tied to an unresolved
+ * conflict into a soft preference so non-splittable conflicts can move forward.
+ * Organizers cannot soften another member's hard constraint.
+ */
+export async function softenHardConflictForSelf(params: {
+  request: Request;
+  tripId: string;
+  conflictId: string;
+  reason?: string;
+}): Promise<{
+  conflictId: string;
+  softenedSignalCount: number;
+  governance: TripGovernanceState;
+}> {
+  if (!isDatabaseMode()) {
+    throw new MockServiceError(
+      400,
+      "DATABASE_MODE_REQUIRED",
+      "软化硬约束调解需要数据库模式",
+    );
+  }
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const conflicts = stored.consensus?.conflicts ?? [];
+  const conflict = conflicts.find((c) => c.id === params.conflictId);
+  if (!conflict) {
+    throw new MockServiceError(404, "CONFLICT_NOT_FOUND", "找不到该冲突项");
+  }
+  if (!conflict.memberIds.includes(context.member.id)) {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只能由受影响的本人主动放宽自己的硬约束，发起人或他人不可代改",
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const signalIdSet = new Set(conflict.signalIds ?? []);
+  let softenedSignalCount = 0;
+  const nextSignals = (stored.signals ?? []).map((signal) => {
+    const matchesActor = signal.memberId === context.member.id;
+    const isHard =
+      signal.hardness === "hard" || signal.kind === "hard_constraint";
+    const matchesConflict =
+      signalIdSet.size === 0 || signalIdSet.has(signal.id);
+    if (matchesActor && isHard && matchesConflict) {
+      softenedSignalCount += 1;
+      return {
+        ...signal,
+        hardness: "soft" as const,
+        kind:
+          signal.kind === "hard_constraint"
+            ? ("preference" as const)
+            : signal.kind,
+        updatedAt: nowIso,
+      };
+    }
+    return signal;
+  });
+
+  const governance = normalizeGovernance(stored.governance);
+  governance.conflictSoftenRecords = [
+    ...(governance.conflictSoftenRecords ?? []),
+    {
+      conflictId: params.conflictId,
+      memberId: context.member.id,
+      softenedAt: nowIso,
+      reason: params.reason?.trim() || null,
+    },
+  ];
+
+  const nextConflicts = conflicts.map((item) => {
+    if (item.id !== params.conflictId) return item;
+    const confirmed = new Set(item.confirmedByMemberIds ?? []);
+    confirmed.add(context.member.id);
+    const declined = (item.declinedByMemberIds ?? []).filter(
+      (id) => id !== context.member.id,
+    );
+    return {
+      ...item,
+      confirmedByMemberIds: Array.from(confirmed),
+      declinedByMemberIds: declined,
+      resolutionStatus: item.memberIds.every((id) => confirmed.has(id))
+        ? ("resolved" as const)
+        : ("partially_resolved" as const),
+    };
+  });
+
+  const consensus = buildConsensusBoard({
+    signals: nextSignals,
+    conflicts: nextConflicts,
+    unknowns: stored.consensus?.unknowns ?? [],
+  });
+
+  await prisma.$transaction(async (tx) => {
+    await tx.conflictConfirmation.upsert({
+      where: {
+        tripId_conflictId_memberId: {
+          tripId: params.tripId,
+          conflictId: params.conflictId,
+          memberId: context.member.id,
+        },
+      },
+      create: {
+        tripId: params.tripId,
+        conflictId: params.conflictId,
+        memberId: context.member.id,
+        decision: "accept",
+        comment: params.reason?.trim() || "已主动放宽为软偏好",
+      },
+      update: {
+        decision: "accept",
+        comment: params.reason?.trim() || "已主动放宽为软偏好",
+      },
+    });
+    await tx.trip.update({
+      where: { id: params.tripId },
+      data: {
+        workspaceJson: JSON.stringify({
+          ...stored,
+          signals: nextSignals,
+          consensus,
+          governance,
+        } satisfies StoredWorkspace),
+      },
+    });
+  });
+
+  notifyTripLiveSync(params.tripId);
+  return {
+    conflictId: params.conflictId,
+    softenedSignalCount,
+    governance,
+  };
+}
+
+/**
+ * Escape Hatch 3: Isolate an unresponsive member into a transparent Pending Branch
+ * without deleting or modifying their session, signals, or hard constraints.
+ */
+export async function isolateMemberToPendingBranch(params: {
+  request: Request;
+  tripId: string;
+  targetMemberId: string;
+  confirmed: boolean;
+  reason?: string;
+}): Promise<{ pendingBranchMemberIds: string[]; governance: TripGovernanceState }> {
+  if (!isDatabaseMode()) {
+    throw new MockServiceError(
+      400,
+      "DATABASE_MODE_REQUIRED",
+      "待定分支隔离需要数据库模式",
+    );
+  }
+  if (!params.confirmed) {
+    throw new MockServiceError(
+      400,
+      "USER_CONFIRMATION_REQUIRED",
+      "隔离待定分支须经过发起人二次确认",
+    );
+  }
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  if (context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "只有发起人可将超时未表态成员设为待定分支",
+    );
+  }
+  const members = await prisma.member.findMany({
+    where: { tripId: params.tripId },
+    select: { id: true, name: true, role: true },
+  });
+  const target = members.find((m) => m.id === params.targetMemberId);
+  if (!target) {
+    throw new MockServiceError(404, "MEMBER_NOT_FOUND", "找不到目标成员");
+  }
+  if (target.role === "organizer" || target.id === context.member.id) {
+    throw new MockServiceError(
+      400,
+      "INVALID_REQUEST",
+      "不能将发起人本人隔离为待定分支",
+    );
+  }
+
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const governance = normalizeGovernance(stored.governance);
+  const pendingSet = new Set(governance.pendingBranchMemberIds ?? []);
+  pendingSet.add(target.id);
+  const nowIso = new Date().toISOString();
+  const reasonText =
+    params.reason?.trim() || "超时未表态，暂置为待定分支并保留原约束只读";
+
+  governance.pendingBranchMemberIds = Array.from(pendingSet);
+  governance.pendingBranchRecords = [
+    ...(governance.pendingBranchRecords ?? []),
+    {
+      memberId: target.id,
+      isolatedAt: nowIso,
+      isolatedByMemberId: context.member.id,
+      reason: reasonText,
+    },
+  ];
+
+  await prisma.$transaction(async (tx) => {
+    await tx.trip.update({
+      where: { id: params.tripId },
+      data: {
+        workspaceJson: JSON.stringify({
+          ...stored,
+          governance,
+        } satisfies StoredWorkspace),
+      },
+    });
+    await tx.notification.createMany({
+      data: members.map((m) => ({
+        tripId: params.tripId,
+        memberId: m.id,
+        kind: "pending_branch_isolated",
+        title: "待定分支公开通知",
+        message: `${target.name} 已被暂置为「待定分支」（其原约束与记录只读保留，上线后可随时一键合入主干）。原因：${reasonText}`,
+      })),
+    });
+  });
+
+  notifyTripLiveSync(params.tripId);
+  return {
+    pendingBranchMemberIds: governance.pendingBranchMemberIds,
+    governance,
+  };
+}
+
+export async function rejoinFromPendingBranch(params: {
+  request: Request;
+  tripId: string;
+  targetMemberId?: string;
+}): Promise<{ pendingBranchMemberIds: string[]; governance: TripGovernanceState }> {
+  if (!isDatabaseMode()) {
+    throw new MockServiceError(
+      400,
+      "DATABASE_MODE_REQUIRED",
+      "待定分支合入需要数据库模式",
+    );
+  }
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  const targetId = params.targetMemberId?.trim() || context.member.id;
+  if (targetId !== context.member.id && context.member.role !== "organizer") {
+    throw new MockServiceError(
+      403,
+      "FORBIDDEN",
+      "仅本人或发起人可将成员从待定分支合回主干",
+    );
+  }
+
+  const stored = parseWorkspaceJson(context.trip.workspaceJson);
+  const governance = normalizeGovernance(stored.governance);
+  governance.pendingBranchMemberIds = (
+    governance.pendingBranchMemberIds ?? []
+  ).filter((id) => id !== targetId);
+
+  await prisma.trip.update({
+    where: { id: params.tripId },
+    data: {
+      workspaceJson: JSON.stringify({
+        ...stored,
+        governance,
+      } satisfies StoredWorkspace),
+    },
+  });
+  notifyTripLiveSync(params.tripId);
+  return {
+    pendingBranchMemberIds: governance.pendingBranchMemberIds,
+    governance,
+  };
+}
+
+export function evaluateMicroCostGovernance(params: {
+  category: DecisionCategory;
+  estimatedDeltaCents?: number | null;
+  involvesPrivacy?: boolean;
+  urgencyStage?: DecisionUrgencyStage;
+  memberBudgetHeadroomCents?: Array<{
+    memberId: string;
+    remainingCents: number | null;
+  }>;
+  cumulativeAutoApprovedCentsByMember?: Record<string, number>;
+}) {
+  return resolveFourTierDecisionDomain(params);
 }

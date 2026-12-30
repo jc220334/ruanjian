@@ -16,7 +16,16 @@ export const AiRunSchema = z.object({
   piiRedacted: z.boolean(),
   piiRedactionCount: z.number().int().nonnegative().optional(),
   piiRedactionTypes: z
-    .array(z.enum(["phone", "id_card", "bank_card", "email"]))
+    .array(
+      z.enum([
+        "phone",
+        "id_card",
+        "bank_card",
+        "email",
+        "order_number",
+        "passenger_name",
+      ]),
+    )
     .optional(),
   rawMediaRetained: z.boolean().optional(),
   toolCallsAttempted: z.array(NonEmptyStringSchema).default([]),

@@ -328,7 +328,7 @@ function buildOptions(
         id: "early-departure",
         title: "保留其他成员安排，移除本人后续参与",
         summary:
-          "只调整报告的后续片段。已预订项目、费用和当前进行中的活动需另行核对。",
+          "提前离队属现实既定事实，不触发同伴否决；已发生或已确认不可退的共同沉没成本维持原分摊归属，后续未发生共同开支按剩余同行人数重算。",
         impactedSegmentIds: segments.map((s) => s.id),
         updatedSegments: segments.map((s) => ({
           ...s,
@@ -850,7 +850,10 @@ export async function confirmChange(
   const confirmations = await prisma.changeConfirmation.findMany({
     where: { changeId },
   });
-  const declined = confirmations.some((item) => item.decision === "decline");
+  const isForceMajeureDeparture = Boolean(stored.event.departingMemberId);
+  const declined = isForceMajeureDeparture
+    ? false
+    : confirmations.some((item) => item.decision === "decline");
   const confirmedOption = stored.proposal.options.find((option) => {
     const acceptedForOption = new Set(
       confirmations
@@ -859,6 +862,9 @@ export async function confirmChange(
         )
         .map((item) => item.memberId),
     );
+    if (isForceMajeureDeparture && stored.event.departingMemberId) {
+      return acceptedForOption.has(stored.event.departingMemberId);
+    }
     return stored.event.impactedMemberIds.every((memberId) =>
       acceptedForOption.has(memberId),
     );
@@ -919,7 +925,13 @@ export async function publishChange(params: {
       )
       .map((item) => item.memberId),
   );
+  const isForceMajeureDeparture = Boolean(stored.event.departingMemberId);
+  const departureSatisfied =
+    isForceMajeureDeparture &&
+    stored.event.departingMemberId !== undefined &&
+    accepted.has(stored.event.departingMemberId);
   if (
+    !departureSatisfied &&
     !stored.event.impactedMemberIds.every((memberId) => accepted.has(memberId))
   ) {
     throw new MockServiceError(

@@ -8,6 +8,7 @@ import {
   IconFileText,
 } from "@/components/ui-icons";
 import {
+  generateLowSensitivityVoiceBriefing,
   generateTripIcs,
   generateWechatBroadcastText,
   renderTripPosterSvg,
@@ -139,6 +140,56 @@ export function TripExportBar({
     window.print();
   }
 
+  async function handleCopyWebCal() {
+    setNotice("");
+    try {
+      const res = await fetch(
+        `/api/trips/${encodeURIComponent(final.tripId)}/calendar-token`,
+      );
+      if (!res.ok) {
+        setNotice("暂无法生成 WebCal 动态订阅链接，请先使用 .ics 文件导出。");
+        return;
+      }
+      const payload = (await res.json()) as {
+        data?: { mineWebcalUrl?: string; teamWebcalUrl?: string };
+      };
+      const url = payload.data?.mineWebcalUrl || payload.data?.teamWebcalUrl;
+      if (!url) {
+        setNotice("未获取到有效的订阅地址。");
+        return;
+      }
+      const ok = await copyText(url);
+      setNotice(
+        ok
+          ? "WebCal 动态订阅链接已复制，可在系统日历中「添加订阅日历」自动刷新！"
+          : `订阅地址：${url}`,
+      );
+    } catch {
+      setNotice("获取 WebCal 订阅链接失败，请稍后重试。");
+    }
+  }
+
+  function handleVoiceBriefing() {
+    const text = generateLowSensitivityVoiceBriefing({
+      final,
+      workspace,
+      weatherSummary,
+    });
+    if (
+      typeof window !== "undefined" &&
+      "speechSynthesis" in window &&
+      typeof window.SpeechSynthesisUtterance === "function"
+    ) {
+      window.speechSynthesis.cancel();
+      const utterance = new window.SpeechSynthesisUtterance(text);
+      utterance.lang = "zh-CN";
+      window.speechSynthesis.speak(utterance);
+      setNotice(`正在进行低敏语音播报（不含预算与私密信息）：${text}`);
+      return;
+    }
+    setNotice(`低敏播报内容（当前环境不支持朗读）：${text}`);
+  }
+
   return (
     <section className="panel export-bar-panel no-print" aria-label="导出与行前播报">
       <div className="section-title">
@@ -153,6 +204,12 @@ export function TripExportBar({
         </button>
         <button type="button" onClick={() => handleExportIcs(true)}>
           <IconCalendar size={14} /> 导出我的日历 (.ics)
+        </button>
+        <button type="button" onClick={() => void handleCopyWebCal()}>
+          <IconCopy size={14} /> 复制 WebCal 订阅
+        </button>
+        <button type="button" onClick={handleVoiceBriefing}>
+          低敏语音播报（耳机）
         </button>
         <button
           type="button"

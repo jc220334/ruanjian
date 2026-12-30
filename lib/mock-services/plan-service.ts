@@ -1,3 +1,4 @@
+import { rankPlansWithMaximinFairness } from "@/lib/fair-ranking";
 import { canProxyPlanVote } from "@/lib/decision-policy";
 import { buildPlanVoteSummaries } from "@/lib/db-services/plan-service";
 import { DEMO_TRIP_PATH } from "@/lib/mock-data/five-person-trip";
@@ -39,12 +40,19 @@ export function getPlans(tripId: string, request?: Request): PlanList {
     viewerId,
   );
 
+  const fairRanking = rankPlansWithMaximinFairness({
+    plans: state.plans,
+    votesByPlanId,
+    memberCount: state.workspace.members.length,
+  });
+
   return {
     tripId,
     isDemo: true,
     plans: state.plans,
     nextPageAfterSelection: `${DEMO_TRIP_PATH}/plan`,
     votesByPlanId,
+    fairRanking,
   };
 }
 

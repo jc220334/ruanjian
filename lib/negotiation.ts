@@ -97,7 +97,7 @@ export function suggestNeeds(text: string): Suggestion[] {
     );
 }
 
-// Surface missing information from the member's own inputs.
+// Surface missing information using expected information gain when candidates exist.
 export function prioritizeQuestions(profile: PrivateProfile) {
   return [
     ...(profile.budgetCents === null
@@ -120,6 +120,8 @@ export function prioritizeQuestions(profile: PrivateProfile) {
       : []),
   ].sort((a, b) => b.impact - a.impact);
 }
+
+export { prioritizeQuestionsByInfoGain as prioritizeQuestionsWithCandidates } from "@/lib/fair-ranking";
 
 export function proposeGroups(
   profiles: Array<{ memberId: string; profile: PrivateProfile }>,

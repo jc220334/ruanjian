@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
 try {
   process.loadEnvFile(".env");
@@ -8,61 +9,53 @@ try {
   }
 }
 
+const role = (process.env.PROCESS_ROLE ?? "app").trim().toLowerCase();
+
 if (process.env.NODE_ENV === "production") {
+  const errors = [];
   const secret = process.env.CONFIRMATION_TOKEN_SECRET?.trim();
   if (!secret || secret.length < 16 || secret === "change-this-in-production") {
-    console.error(
+    errors.push(
       "CONFIRMATION_TOKEN_SECRET must be set to a non-placeholder value of at least 16 characters.",
     );
-    process.exit(1);
   }
 
-  const errors = [];
   if (process.env.TRIP_DATA_MODE !== "db") {
     errors.push("TRIP_DATA_MODE must be db for production");
   }
-  if (process.env.SESSION_COOKIE_SECURE !== "true") {
-    errors.push("SESSION_COOKIE_SECURE must be true for HTTPS");
-  }
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+  const dbUrl = process.env.DATABASE_URL?.trim() ?? "";
   if (
-    process.env.ALLOW_INSECURE_HTTP !== "true" &&
-    !appUrl.startsWith("https://")
+    !dbUrl.startsWith("postgresql://") &&
+    !dbUrl.startsWith("postgres://")
   ) {
-    errors.push(
-      "NEXT_PUBLIC_APP_URL must use HTTPS unless ALLOW_INSECURE_HTTP=true",
-    );
+    errors.push("DATABASE_URL must be a PostgreSQL connection string for production");
   }
-  if (!process.env.DATABASE_URL?.trim()) {
-    errors.push("DATABASE_URL is required");
+  if (!process.env.REDIS_URL?.trim()) {
+    errors.push("REDIS_URL is required for production (rate limiting, pub/sub, queue)");
   }
-  if (!process.env.MAP_API_KEY?.trim()) {
-    errors.push("MAP_API_KEY is required for production map features");
-  }
-  if (
-    process.env.WEATHER_PROVIDER_MODE === "live" &&
-    !(
-      process.env.WEATHER_API_KEY?.trim() ||
-      process.env.MAP_API_KEY?.trim()
-    )
-  ) {
-    errors.push("WEATHER_API_KEY or MAP_API_KEY is required for live weather");
-  }
-  if (
-    process.env.DEEPSEEK_PROVIDER_MODE === "live" &&
-    !process.env.DEEPSEEK_API_KEY?.trim()
-  ) {
-    errors.push("DEEPSEEK_API_KEY is required when DeepSeek mode is live");
-  }
-  for (const name of [
-    "AI_RATE_LIMIT_PER_MINUTE",
-    "AI_DAILY_QUOTA",
-    "MAP_RATE_LIMIT_PER_MINUTE",
-    "MAP_DAILY_QUOTA",
-  ]) {
-    const value = Number(process.env[name]);
-    if (!Number.isInteger(value) || value <= 0) {
-      errors.push(`${name} must be a positive integer`);
+  if (role === "app") {
+    if (process.env.SESSION_COOKIE_SECURE !== "true") {
+      errors.push("SESSION_COOKIE_SECURE must be true for HTTPS");
+    }
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
+    if (
+      process.env.ALLOW_INSECURE_HTTP !== "true" &&
+      !appUrl.startsWith("https://")
+    ) {
+      errors.push(
+        "NEXT_PUBLIC_APP_URL must use HTTPS unless ALLOW_INSECURE_HTTP=true",
+      );
+    }
+    for (const name of [
+      "AI_RATE_LIMIT_PER_MINUTE",
+      "AI_DAILY_QUOTA",
+      "MAP_RATE_LIMIT_PER_MINUTE",
+      "MAP_DAILY_QUOTA",
+    ]) {
+      const value = Number(process.env[name]);
+      if (!Number.isInteger(value) || value <= 0) {
+        errors.push(`${name} must be a positive integer`);
+      }
     }
   }
   if (errors.length > 0) {
@@ -77,21 +70,25 @@ function run(command, args) {
     stdio: "inherit",
     env: process.env,
   });
-
   if (result.status !== 0) {
     process.exit(result.status ?? 1);
   }
 }
 
-run(process.execPath, ["scripts/ensure-sqlite.mjs"]);
-run(process.execPath, [
-  "node_modules/prisma/build/index.js",
-  "generate",
-]);
-run(process.execPath, [
-  "node_modules/prisma/build/index.js",
-  "db",
-  "push",
-  "--skip-generate",
-]);
-run(process.execPath, ["node_modules/next/dist/bin/next", "start"]);
+if (role === "app" && process.env.RUN_MIGRATIONS_ON_START === "true") {
+  run(process.execPath, [
+    "node_modules/prisma/build/index.js",
+    "migrate",
+    "deploy",
+  ]);
+}
+
+if (role === "worker") {
+  run(process.execPath, ["node_modules/tsx/dist/cli.mjs", "server/worker.ts"]);
+} else if (role === "collab") {
+  run(process.execPath, ["node_modules/tsx/dist/cli.mjs", "server/collab-server.ts"]);
+} else if (existsSync(".next/standalone/server.js")) {
+  run(process.execPath, [".next/standalone/server.js"]);
+} else {
+  run(process.execPath, ["node_modules/next/dist/bin/next", "start"]);
+}

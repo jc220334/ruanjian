@@ -415,14 +415,21 @@ export function CostLedger({
             <div className="ledger-hero-summary">
               <p>
                 <strong>团队账本总计：{money(ledger.teamTotalCents)}</strong>
-                {ledger.overBudgetMemberIds.length > 0 && (
-                  <span className="warning-text">
-                    {" "}
-                    · 超预算成员：
-                    {ledger.overBudgetMemberIds.map(name).join("、")}
-                  </span>
-                )}
               </p>
+
+              {ledger.teamBudgetWarning && (
+                <p
+                  className={
+                    ledger.teamBudgetWarning.severity === "over"
+                      ? "feedback error"
+                      : ledger.teamBudgetWarning.severity === "at_risk"
+                        ? "warning-text"
+                        : "hint"
+                  }
+                >
+                  {ledger.teamBudgetWarning.message}
+                </p>
+              )}
 
               {myBudget && !myBudget.isRedactedForViewer && (
                 <div className="feedback">
@@ -443,13 +450,7 @@ export function CostLedger({
 
               {otherBudgets.length > 0 && !mine && (
                 <p className="muted">
-                  其他成员预算状态：
-                  {otherBudgets
-                    .map(
-                      (b) =>
-                        `${name(b.memberId)}（${BUDGET_STATUS_LABEL[b.budgetRiskStatus]}）`,
-                    )
-                    .join("；")}
+                  其他成员预算隐私已匿名保护（团队视图仅展示上方聚合预警，不显示逐人灯号或金额上限）。
                 </p>
               )}
             </div>

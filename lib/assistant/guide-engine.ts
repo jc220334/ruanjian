@@ -146,6 +146,7 @@ function buildStages(params: {
   hasPlans: boolean;
   currentVersion: number;
   hasUnreadUpdates: boolean;
+  isCompleted?: boolean;
 }): GuideStage[] {
   const {
     pageType,
@@ -154,6 +155,7 @@ function buildStages(params: {
     hasPlans,
     currentVersion,
     hasUnreadUpdates,
+    isCompleted,
   } = params;
 
   const published = currentVersion > 0;
@@ -161,7 +163,9 @@ function buildStages(params: {
     pageType === "live" || pageType === "transport" || hasUnreadUpdates;
 
   let currentIdx = 0;
-  if (published && inLive) {
+  if (isCompleted) {
+    currentIdx = 5;
+  } else if (published && inLive) {
     currentIdx = 4;
   } else if (published) {
     currentIdx = 3;
@@ -178,9 +182,10 @@ function buildStages(params: {
   const defs = [
     { id: "collect", label: "收集需求" },
     { id: "anchor", label: "住宿与景点" },
-    { id: "vote", label: "方案投票" },
+    { id: "vote", label: "方案快决" },
     { id: "final", label: "最终行程" },
     { id: "live", label: "行中协作" },
+    { id: "settle", label: "清分与复盘" },
   ];
 
   return defs.map((def, idx) => ({
@@ -466,6 +471,7 @@ export function buildGuideSnapshot(input: GuideEngineInput): GuideSnapshot {
     hasPlans: planList.length > 0 || currentVersion > 0,
     currentVersion,
     hasUnreadUpdates: unreadNotifications.length > 0,
+    isCompleted: workspace.trip.status === "completed",
   });
 
   const tasks: GuideTask[] = [];

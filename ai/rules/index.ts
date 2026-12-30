@@ -17,3 +17,4 @@ export * from "./persistence";
 export * from "./ride-orders";
 export * from "./transport-evidence";
 export * from "./minimal-hard-constraints";
+export * from "./symbolic-reality-guard";

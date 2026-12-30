@@ -1,35 +1,17 @@
 import type { Metadata } from "next";
-import { Noto_Sans_SC, Noto_Serif_SC, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 import type { ReactNode } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TripGuideAssistant } from "@/components/assistant/TripGuideAssistant";
+import { PwaOfflineBridge } from "@/components/offline/PwaOfflineBridge";
 
 import "./globals.css";
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-plus-jakarta-sans",
-  display: "swap",
-});
-
-const notoSansSC = Noto_Sans_SC({
-  subsets: ["latin"],
-  variable: "--font-noto-sans-sc",
-  display: "swap",
-});
-
-const notoSerifSC = Noto_Serif_SC({
-  subsets: ["latin"],
-  variable: "--font-noto-serif-sc",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "漫游志 · 多人协作周末旅行规划",
   description:
     "看实景、看地图、用 AI 随手调路线，和同伴高效协调吃住行与费用分摊。",
+  manifest: "/manifest.webmanifest",
 };
 
 const THEME_INIT_SCRIPT = `
@@ -55,11 +37,7 @@ type RootLayoutProps = Readonly<{
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html
-      lang="zh-CN"
-      className={`${plusJakartaSans.variable} ${notoSansSC.variable} ${notoSerifSC.variable}`}
-      suppressHydrationWarning
-    >
+    <html lang="zh-CN" suppressHydrationWarning>
       <body>
         <Script id="theme-init" strategy="afterInteractive">
           {THEME_INIT_SCRIPT}
@@ -67,6 +45,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
         <ThemeProvider>
           {children}
           <TripGuideAssistant />
+          <PwaOfflineBridge />
         </ThemeProvider>
       </body>
     </html>

@@ -77,11 +77,15 @@ export function generateTripIcs(params: {
   const memberName = (id: string) =>
     workspace?.members.find((m) => m.id === id)?.name ?? id;
 
+  const sequence = Math.max(0, final.version - 1);
+
   for (const seg of segments) {
     lines.push(
       "BEGIN:VEVENT",
       `UID:${escapeIcsText(`${final.tripId}-seg-${seg.id}@weekend-trip`)}`,
+      `SEQUENCE:${sequence}`,
       `DTSTAMP:${nowStamp}`,
+      `LAST-MODIFIED:${nowStamp}`,
       `DTSTART:${toIcsUtc(seg.startAt)}`,
       `DTEND:${toIcsUtc(seg.endAt)}`,
       `SUMMARY:${escapeIcsText(seg.title)}`,
@@ -100,7 +104,9 @@ export function generateTripIcs(params: {
     lines.push(
       "BEGIN:VEVENT",
       `UID:${escapeIcsText(`${final.tripId}-br-${br.id}@weekend-trip`)}`,
+      `SEQUENCE:${sequence}`,
       `DTSTAMP:${nowStamp}`,
+      `LAST-MODIFIED:${nowStamp}`,
       `DTSTART:${toIcsUtc(br.startAt)}`,
       `DTEND:${toIcsUtc(br.endAt)}`,
       `SUMMARY:${escapeIcsText(`【个人分支】${br.title}`)}`,
@@ -116,6 +122,36 @@ export function generateTripIcs(params: {
 
   lines.push("END:VCALENDAR");
   return `${lines.join("\r\n")}\r\n`;
+}
+
+/**
+ * Generates a concise, privacy-safe voice briefing suitable for Bluetooth
+ * earphones (e.g., OPPO Enco) or hands-free transit reminders.
+ * Strictly excludes personal budgets, private objections, and sensitive IDs.
+ */
+export function generateLowSensitivityVoiceBriefing(params: {
+  final: FinalTripPlan;
+  workspace: TripWorkspaceV04 | null;
+  weatherSummary?: string | null;
+  nowMs?: number;
+}): string {
+  const { final, weatherSummary, nowMs = Date.now() } = params;
+  const upcoming = [...final.sharedSegments]
+    .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt))
+    .find((seg) => Date.parse(seg.endAt) >= nowMs) ?? final.sharedSegments[0];
+
+  const parts: string[] = [`${final.title}，当前版本 v${final.version}。`];
+  if (upcoming) {
+    parts.push(
+      `下一站：${formatChinaTime(upcoming.startAt)} ${upcoming.title}，地点在 ${upcoming.location}。`,
+    );
+  } else {
+    parts.push("当前暂无待出发的共同节点。");
+  }
+  if (weatherSummary?.trim()) {
+    parts.push(`天气提示：${weatherSummary.trim()}。`);
+  }
+  return parts.join("");
 }
 
 export function generateWechatBroadcastText(params: {

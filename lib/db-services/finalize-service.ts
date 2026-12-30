@@ -248,11 +248,51 @@ export async function finalizeDatabaseCandidate(
   );
   const includedRemainder =
     includedTransportCostCents - includedShare * memberCount;
+  const pendingBranchSet = new Set(
+    workspace.governance?.pendingBranchMemberIds ?? [],
+  );
+  const conflictsForFinalize = workspace.consensus.conflicts.map((conflict) => {
+    if (
+      conflict.severity !== "blocking" ||
+      conflict.resolutionStatus === "resolved" ||
+      pendingBranchSet.size === 0
+    ) {
+      return conflict;
+    }
+    const activeMembers = conflict.memberIds.filter(
+      (id) => !pendingBranchSet.has(id),
+    );
+    const activeConfirmed = activeMembers.every((id) =>
+      conflict.confirmedByMemberIds.includes(id),
+    );
+    const onlyPendingMembersLeft =
+      conflict.memberIds.some((id) => pendingBranchSet.has(id)) &&
+      activeConfirmed;
+    if (onlyPendingMembersLeft) {
+      return {
+        ...conflict,
+        resolutionStatus: "resolved" as const,
+      };
+    }
+    return conflict;
+  });
+  const pendingBranchRisks =
+    pendingBranchSet.size > 0
+      ? [
+          `已将 ${pendingBranchSet.size} 名超时未表态成员暂置为待定分支，主干可先行发布，上线后可随时合入。`,
+        ]
+      : [];
   const candidateForFinalize: Parameters<
     typeof finalizeCandidatePlan
   >[0]["candidatePlan"] = {
     ...candidate.data,
-    risks: [...new Set([...candidate.data.risks, ...schedulingRisks])],
+    risks: [
+      ...new Set([
+        ...candidate.data.risks,
+        ...schedulingRisks,
+        ...pendingBranchRisks,
+      ]),
+    ],
     dataConfidence:
       candidate.data.dataConfidence === "mock" ? "mock" : "estimated",
     estimatedTotalCostCents: Math.max(
@@ -298,7 +338,7 @@ export async function finalizeDatabaseCandidate(
     })),
     startAt: trip.startAt.toISOString(),
     endAt: trip.endAt.toISOString(),
-    conflicts: workspace.consensus.conflicts,
+    conflicts: conflictsForFinalize,
     currentVersion: trip.currentVersion,
     tripStatus: workspace.trip.status,
     viewerMemberId: actor.member.id,

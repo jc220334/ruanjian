@@ -15,13 +15,21 @@ import {
   createOpaqueToken,
   createRecoveryCode,
   hashOpaqueToken,
+  hashPersonalPin,
   hashRecoveryCode,
   normalizeRecoveryCode,
+  validatePersonalPin,
+  verifyPersonalPin,
 } from "@/lib/auth/token";
 import { prisma } from "@/lib/db";
 import { assertInviteTokenActive } from "@/lib/invite-token";
 import { MockServiceError } from "@/lib/mock-services/errors";
-import { consumeRecoveryAttemptQuotaPersistent } from "@/lib/security/rate-limit";
+import {
+  assertPinNotLockedPersistent,
+  clearPinFailuresPersistent,
+  consumeRecoveryAttemptQuotaPersistent,
+  recordPinFailurePersistent,
+} from "@/lib/security/rate-limit";
 import { notifyTripLiveSync } from "@/lib/services/live-sync-service";
 import { normalizeGovernance } from "@/lib/services/governance-service";
 import type {
@@ -118,12 +126,21 @@ export async function createMemberSession(params: {
   age?: number;
   maxBudgetCents?: number;
   participationMode?: ParticipationMode;
+  pin?: string;
 }): Promise<{
   member: MemberSessionView;
   token: string;
   expiresAt: Date;
   recoveryCode: string;
 }> {
+  let validatedPin: string | null = null;
+  if (params.pin !== undefined && params.pin.trim() !== "") {
+    const check = validatePersonalPin(params.pin);
+    if (!check.valid) {
+      throw new MockServiceError(400, "INVALID_PIN", check.reason, "pin");
+    }
+    validatedPin = check.pin;
+  }
   const trip = await prisma.trip.findFirst({
     where: {
       id: params.tripId,
@@ -173,6 +190,31 @@ export async function createMemberSession(params: {
         expiresAt,
       },
     });
+
+    if (validatedPin) {
+      await tx.privateTripProfile.upsert({
+        where: {
+          tripId_memberId: {
+            tripId: trip.id,
+            memberId: member.id,
+          },
+        },
+        create: {
+          tripId: trip.id,
+          memberId: member.id,
+          dataJson: JSON.stringify({
+            pinHash: hashPersonalPin(trip.id, member.id, validatedPin),
+            pinSetAt: new Date().toISOString(),
+          }),
+        },
+        update: {
+          dataJson: JSON.stringify({
+            pinHash: hashPersonalPin(trip.id, member.id, validatedPin),
+            pinSetAt: new Date().toISOString(),
+          }),
+        },
+      });
+    }
 
     if (params.participationMode) {
       let parsedWorkspace: Record<string, unknown> = {};
@@ -409,6 +451,139 @@ export async function recoverMemberSession(params: {
   };
 }
 
+export async function setMemberPersonalPin(params: {
+  request: Request;
+  tripId: string;
+  pin: string;
+}): Promise<{ pinSet: true; pinSetAt: string }> {
+  const check = validatePersonalPin(params.pin);
+  if (!check.valid) {
+    throw new MockServiceError(400, "INVALID_PIN", check.reason, "pin");
+  }
+  const context = await getActiveMemberContext(params.request, params.tripId);
+  const existing = await prisma.privateTripProfile.findUnique({
+    where: {
+      tripId_memberId: {
+        tripId: params.tripId,
+        memberId: context.member.id,
+      },
+    },
+  });
+  let parsed: Record<string, unknown> = {};
+  if (existing) {
+    try {
+      parsed = JSON.parse(existing.dataJson) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+  }
+  const pinSetAt = new Date().toISOString();
+  const nextData = {
+    ...parsed,
+    pinHash: hashPersonalPin(params.tripId, context.member.id, check.pin),
+    pinSetAt,
+  };
+  await prisma.privateTripProfile.upsert({
+    where: {
+      tripId_memberId: {
+        tripId: params.tripId,
+        memberId: context.member.id,
+      },
+    },
+    create: {
+      tripId: params.tripId,
+      memberId: context.member.id,
+      dataJson: JSON.stringify(nextData),
+    },
+    update: {
+      dataJson: JSON.stringify(nextData),
+    },
+  });
+  await clearPinFailuresPersistent(params.tripId, context.member.id);
+  return { pinSet: true, pinSetAt };
+}
+
+export async function recoverMemberSessionByPin(params: {
+  tripId: string;
+  memberName: string;
+  pin: string;
+}): Promise<{
+  member: MemberSessionView;
+  token: string;
+  expiresAt: Date;
+}> {
+  await consumeRecoveryAttemptQuotaPersistent(params.tripId);
+  const member = await prisma.member.findFirst({
+    where: {
+      tripId: params.tripId,
+      name: params.memberName.trim(),
+    },
+  });
+  if (!member) {
+    throw new MockServiceError(
+      401,
+      "INVALID_PIN",
+      "成员昵称或 4 位个人口令不正确",
+      "pin",
+    );
+  }
+  await assertPinNotLockedPersistent(params.tripId, member.id);
+
+  const profile = await prisma.privateTripProfile.findUnique({
+    where: {
+      tripId_memberId: {
+        tripId: params.tripId,
+        memberId: member.id,
+      },
+    },
+  });
+  let pinHash = "";
+  if (profile) {
+    try {
+      const data = JSON.parse(profile.dataJson) as { pinHash?: string };
+      pinHash = typeof data.pinHash === "string" ? data.pinHash : "";
+    } catch {
+      pinHash = "";
+    }
+  }
+  if (!pinHash || !verifyPersonalPin(params.tripId, member.id, params.pin, pinHash)) {
+    const state = await recordPinFailurePersistent(params.tripId, member.id);
+    if (state.lockedUntilMs) {
+      throw new MockServiceError(
+        429,
+        "PIN_LOCKED",
+        "个人口令连续输错已达 5 次，已锁定 30 分钟",
+        "pin",
+      );
+    }
+    throw new MockServiceError(
+      401,
+      "INVALID_PIN",
+      "成员昵称或 4 位个人口令不正确",
+      "pin",
+    );
+  }
+
+  await clearPinFailuresPersistent(params.tripId, member.id);
+  const token = createOpaqueToken();
+  const expiresAt = new Date(
+    Date.now() + MEMBER_SESSION_MAX_AGE_SECONDS * 1000,
+  );
+  await prisma.memberSession.create({
+    data: {
+      memberId: member.id,
+      tokenHash: hashOpaqueToken(token),
+      expiresAt,
+    },
+  });
+
+  return {
+    member: toMemberView(member),
+    token,
+    expiresAt,
+  };
+}
+
 function parseParticipantIds(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw);
@@ -458,6 +633,30 @@ export async function removeOrLeaveDatabaseMember(params: {
       perm.code,
       perm.message,
     );
+  }
+
+  if (!selfLeft) {
+    let parsedWorkspace: { signals?: MemberSignal[] } = {};
+    try {
+      parsedWorkspace = JSON.parse(context.trip.workspaceJson) as {
+        signals?: MemberSignal[];
+      };
+    } catch {
+      parsedWorkspace = {};
+    }
+    const hasConfirmedHardConstraint = (parsedWorkspace.signals ?? []).some(
+      (signal) =>
+        signal.memberId === target.id &&
+        signal.status === "confirmed" &&
+        (signal.hardness === "hard" || signal.kind === "hard_constraint"),
+    );
+    if (hasConfirmedHardConstraint) {
+      throw new MockServiceError(
+        409,
+        "HARD_CONSTRAINT_WIPE_FORBIDDEN",
+        "该成员已有本人确认的硬约束，发起人不能直接删除其会话与约束；请改用「待定分支隔离」冻结留痕",
+      );
+    }
   }
 
   const costItems = await prisma.costItem.findMany({

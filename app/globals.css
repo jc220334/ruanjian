@@ -6,3 +6,10 @@
 @import "../styles/workbench.css";
 @import "../styles/share.css";
 @import "../styles/workspace.css";
+
+/* Zero-network domestic-cloud friendly system font stacks */
+:root {
+  --font-plus-jakarta-sans: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-noto-sans-sc: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-noto-serif-sc: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", Georgia, serif;
+}

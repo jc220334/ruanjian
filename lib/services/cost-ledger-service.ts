@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   buildBudgetVisibilityView,
+  buildTeamAnonymousBudgetWarning,
   computeCostLedger,
   computeCostSettlement,
   type CostItem as ContractCostItem,
@@ -154,6 +155,7 @@ function buildLedgerResponse(params: {
     teamTotalCents: ledger.totals.teamTotalCents,
     memberBudgets,
     overBudgetMemberIds: ledger.overBudgetMemberIds,
+    teamBudgetWarning: buildTeamAnonymousBudgetWarning(ledger.memberBreakdowns),
     settlement,
     settledTransferKeys: params.settledTransferKeys ?? [],
   };

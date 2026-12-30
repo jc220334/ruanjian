@@ -80,6 +80,41 @@ export function parseWorkspaceJson(raw: string): StoredWorkspace {
   }
 }
 
+export async function updateTripWorkspaceOptimistic(
+  tripId: string,
+  updater: (current: StoredWorkspace) => StoredWorkspace,
+  maxRetries = 3,
+): Promise<StoredWorkspace> {
+  for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+    const current = await prisma.trip.findUnique({
+      where: { id: tripId },
+      select: { version: true, workspaceJson: true },
+    });
+    if (!current) {
+      throw new MockServiceError(404, "TRIP_NOT_FOUND", "找不到该旅行");
+    }
+    const nextWorkspace = updater(parseWorkspaceJson(current.workspaceJson));
+    const updated = await prisma.trip.updateMany({
+      where: {
+        id: tripId,
+        version: current.version,
+      },
+      data: {
+        version: { increment: 1 },
+        workspaceJson: JSON.stringify(nextWorkspace),
+      },
+    });
+    if (updated.count === 1) {
+      return nextWorkspace;
+    }
+  }
+  throw new MockServiceError(
+    409,
+    "VERSION_CONFLICT",
+    "行程刚被其他成员更新，请刷新后重试",
+  );
+}
+
 function resolveConsensus(
   consensus: ConsensusCard,
   confirmations: Array<{

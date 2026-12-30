@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { prisma } from "@/lib/db";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
+import { isStorageConfigured, readStorageObjectAsBuffer } from "@/lib/infra/storage";
 import {
   buildConsensusBoard,
   buildConstraintCard,
@@ -54,14 +57,19 @@ export const ExtractTripRequestBodySchema = z
       )
       .optional(),
     images: z.array(VisionImageInputSchema).max(6).default([]),
+    uploadedAssetIds: z.array(z.string().trim().min(1)).max(6).optional(),
     textMaterials: z.array(TextMaterialInputSchema).max(20).default([]),
   })
   .superRefine((value, ctx) => {
-    if (value.images.length === 0 && value.textMaterials.length === 0) {
+    if (
+      value.images.length === 0 &&
+      (value.uploadedAssetIds?.length ?? 0) === 0 &&
+      value.textMaterials.length === 0
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["images"],
-        message: "images 与 textMaterials 至少提供一项待提取材料",
+        message: "images、uploadedAssetIds 与 textMaterials 至少提供一项待提取材料",
       });
     }
     if (value.startAt && value.endAt) {
@@ -345,7 +353,36 @@ export async function extractTripMaterials(params: {
   let activeProviderName = textConfig.providerName ?? "deepseek-openai-compat";
   let activeModel = textConfig.model ?? "deepseek-chat";
 
-  if (params.body.images.length > 0) {
+  let effectiveImages = [...params.body.images];
+  const uploadedAssetIds = params.body.uploadedAssetIds ?? [];
+  if (
+    uploadedAssetIds.length > 0 &&
+    isDatabaseMode() &&
+    isStorageConfigured()
+  ) {
+    const assets = await prisma.uploadedAsset.findMany({
+      where: {
+        id: { in: uploadedAssetIds },
+        tripId: params.tripId,
+        deletedAt: null,
+      },
+      select: { id: true, objectKey: true, mimeType: true },
+    });
+    for (const asset of assets) {
+      const mimeParsed = SupportedImageMimeTypeSchema.safeParse(asset.mimeType);
+      if (!mimeParsed.success) continue;
+      const file = await readStorageObjectAsBuffer(asset.objectKey);
+      effectiveImages.push({
+        sourceId: `asset-${asset.id}`,
+        mimeType: mimeParsed.data,
+        imageUri: `data:${mimeParsed.data};base64,${file.buffer.toString("base64")}`,
+        caption: "对象存储直传截图",
+      });
+    }
+    effectiveImages = effectiveImages.slice(0, 6);
+  }
+
+  if (effectiveImages.length > 0) {
     const visionResult = await extractSignalsFromVisionImages(
       {
         tripId: params.tripId,
@@ -353,7 +390,7 @@ export async function extractTripMaterials(params: {
         startAt,
         endAt,
         knownMembers,
-        images: params.body.images,
+        images: effectiveImages,
       },
       visionConfig,
     );
@@ -386,7 +423,7 @@ export async function extractTripMaterials(params: {
     if (visionResult.sanitizedTranscript) {
       transcriptParts.push(visionResult.sanitizedTranscript);
     }
-    for (const image of params.body.images) {
+    for (const image of effectiveImages) {
       sources.push({
         sourceId: image.sourceId,
         type: "screenshot",

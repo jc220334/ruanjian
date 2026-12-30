@@ -263,9 +263,83 @@ export type CostSettlementResult = {
   transfers: SettlementTransfer[];
 };
 
+export type TeamAnonymousBudgetWarning = {
+  severity: "safe" | "at_risk" | "over";
+  hasOverBudget: boolean;
+  hasAtRisk: boolean;
+  message: string;
+};
+
+/**
+ * Aggregates team-level budget health without exposing member IDs,
+ * headcounts, or personal budget ceilings (anti-side-channel protection).
+ */
+export function buildTeamAnonymousBudgetWarning(
+  breakdowns: ParticipantBudget[],
+): TeamAnonymousBudgetWarning {
+  const hasOverBudget = breakdowns.some(
+    (item) => item.budgetRiskStatus === "over",
+  );
+  const hasAtRisk = breakdowns.some(
+    (item) => item.budgetRiskStatus === "at_risk",
+  );
+
+  if (hasOverBudget) {
+    return {
+      severity: "over",
+      hasOverBudget: true,
+      hasAtRisk,
+      message:
+        "当前方案有成员超出预算上限，建议切换预算型或将高价项目拆为可选分支",
+    };
+  }
+  if (hasAtRisk) {
+    return {
+      severity: "at_risk",
+      hasOverBudget: false,
+      hasAtRisk: true,
+      message: "当前方案接近部分成员的预算上限，留意后续增项开销",
+    };
+  }
+  return {
+    severity: "safe",
+    hasOverBudget: false,
+    hasAtRisk: false,
+    message: "当前方案在已设置成员的预算范围内",
+  };
+}
+
+/**
+ * Strict anti-side-channel budget visibility view:
+ * - Self sees exact amounts & risk status;
+ * - Peers are fully anonymized (`budgetRiskStatus: "not_shared"`, `withinBudget: true`)
+ *   so per-member red/yellow/green traffic lights cannot be used to infer ceilings.
+ */
+export function buildAnonymousBudgetVisibilityView(
+  breakdowns: ParticipantBudget[],
+  viewerMember: Pick<Member, "id" | "role">,
+): MemberBudgetVisibilityItem[] {
+  return breakdowns.map((item) => {
+    const isSelf = item.memberId === viewerMember.id;
+    return {
+      memberId: item.memberId,
+      maxBudgetCents: isSelf ? item.maxBudgetCents : null,
+      sharedCents: isSelf ? item.sharedCents : null,
+      branchCents: isSelf ? item.branchCents : null,
+      personalCents: isSelf ? item.personalCents : null,
+      totalCents: isSelf ? item.totalCents : null,
+      withinBudget: isSelf ? item.withinBudget : true,
+      budgetRiskStatus: isSelf ? item.budgetRiskStatus : "not_shared",
+      isRedactedForViewer: !isSelf,
+    };
+  });
+}
+
 /**
  * Computes deterministic AA settlement balances and minimal-transfer paths
  * across multi-party `paid` shared/branch cost items with valid `payerId`.
+ * Uses exact pair and 3-party subset-zero-sum cancellation before greedy matching
+ * to minimize transfer count while keeping integer-cent conservation.
  * Personal items and single-member self-paid branches are excluded so private
  * spending is never leaked through settlement transfers.
  */
@@ -356,22 +430,100 @@ export function computeCostSettlement(params: {
         b.remaining - a.remaining || a.memberId.localeCompare(b.memberId),
     );
 
+  const sortQueue = (list: Array<{ memberId: string; remaining: number }>) => {
+    list.sort(
+      (a, b) =>
+        b.remaining - a.remaining || a.memberId.localeCompare(b.memberId),
+    );
+  };
+
   const transfers: SettlementTransfer[] = [];
+  sortQueue(creditors);
+  sortQueue(debtors);
+
+  const pushTransfer = (
+    debtor: { memberId: string; remaining: number },
+    creditor: { memberId: string; remaining: number },
+    amount: number,
+  ) => {
+    if (amount <= 0) return;
+    transfers.push({
+      fromMemberId: debtor.memberId,
+      toMemberId: creditor.memberId,
+      amountCents: amount,
+    });
+    debtor.remaining -= amount;
+    creditor.remaining -= amount;
+  };
+
+  // Pass 1: exact pair zero-sum cancellation (c === d)
+  for (const creditor of creditors) {
+    if (creditor.remaining <= 0) continue;
+    const exactDebtor = debtors.find(
+      (d) => d.remaining === creditor.remaining,
+    );
+    if (exactDebtor) {
+      pushTransfer(exactDebtor, creditor, creditor.remaining);
+    }
+  }
+
+  // Pass 2a: 3-party cancellation (1 creditor === d1 + d2)
+  sortQueue(creditors);
+  sortQueue(debtors);
+  for (const creditor of creditors) {
+    if (creditor.remaining <= 0) continue;
+    let matched = false;
+    for (let a = 0; a < debtors.length && !matched; a += 1) {
+      const d1 = debtors[a]!;
+      if (d1.remaining <= 0 || d1.remaining >= creditor.remaining) continue;
+      for (let b = a + 1; b < debtors.length; b += 1) {
+        const d2 = debtors[b]!;
+        if (d2.remaining <= 0) continue;
+        if (d1.remaining + d2.remaining === creditor.remaining) {
+          pushTransfer(d1, creditor, d1.remaining);
+          pushTransfer(d2, creditor, d2.remaining);
+          matched = true;
+          break;
+        }
+      }
+    }
+  }
+
+  // Pass 2b: 3-party cancellation (1 debtor === c1 + c2)
+  sortQueue(creditors);
+  sortQueue(debtors);
+  for (const debtor of debtors) {
+    if (debtor.remaining <= 0) continue;
+    let matched = false;
+    for (let a = 0; a < creditors.length && !matched; a += 1) {
+      const c1 = creditors[a]!;
+      if (c1.remaining <= 0 || c1.remaining >= debtor.remaining) continue;
+      for (let b = a + 1; b < creditors.length; b += 1) {
+        const c2 = creditors[b]!;
+        if (c2.remaining <= 0) continue;
+        if (c1.remaining + c2.remaining === debtor.remaining) {
+          pushTransfer(debtor, c1, c1.remaining);
+          pushTransfer(debtor, c2, c2.remaining);
+          matched = true;
+          break;
+        }
+      }
+    }
+  }
+
+  // Pass 3: deterministic greedy largest-creditor / largest-debtor matching
+  const remCreditors = creditors.filter((c) => c.remaining > 0);
+  const remDebtors = debtors.filter((d) => d.remaining > 0);
+  sortQueue(remCreditors);
+  sortQueue(remDebtors);
+
   let i = 0;
   let j = 0;
-  while (i < creditors.length && j < debtors.length) {
-    const creditor = creditors[i]!;
-    const debtor = debtors[j]!;
+  while (i < remCreditors.length && j < remDebtors.length) {
+    const creditor = remCreditors[i]!;
+    const debtor = remDebtors[j]!;
     const amount = Math.min(creditor.remaining, debtor.remaining);
-    if (amount > 0) {
-      transfers.push({
-        fromMemberId: debtor.memberId,
-        toMemberId: creditor.memberId,
-        amountCents: amount,
-      });
-      creditor.remaining -= amount;
-      debtor.remaining -= amount;
-    }
+    pushTransfer(debtor, creditor, amount);
     if (creditor.remaining === 0) i += 1;
     if (debtor.remaining === 0) j += 1;
   }

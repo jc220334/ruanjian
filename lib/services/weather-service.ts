@@ -3,6 +3,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import {
+  isRedisConfigured,
+  redisCacheGetJson,
+  redisCacheSetJson,
+} from "@/lib/infra/redis";
+import {
   fetchBaiduWeather,
   fetchQWeather,
   getConfiguredWeatherProviderName,
@@ -75,6 +80,14 @@ function positiveInteger(name: string, fallback: number): number {
 async function readPersistentWeatherCache(
   cacheKey: string,
 ): Promise<WeatherResult | null> {
+  if (isRedisConfigured()) {
+    const cachedRedis = await redisCacheGetJson<WeatherResult>(
+      `cache:weather:${cacheKey}`,
+      "weather",
+    );
+    if (cachedRedis) return cachedRedis;
+    return null;
+  }
   const cache = getCache();
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
@@ -107,6 +120,10 @@ async function writePersistentWeatherCache(
   value: WeatherResult,
 ): Promise<void> {
   const ttlSeconds = positiveInteger("WEATHER_CACHE_TTL_SECONDS", 1200);
+  if (isRedisConfigured()) {
+    await redisCacheSetJson(`cache:weather:${cacheKey}`, value, ttlSeconds, "weather");
+    return;
+  }
   const staleTtlSeconds = positiveInteger("MAP_STALE_CACHE_TTL_SECONDS", 86_400);
   const fetchedAt = new Date();
   const expiresAt = new Date(fetchedAt.getTime() + ttlSeconds * 1000);

@@ -172,7 +172,7 @@ export type UserTransportEvidence = {
   seatClass: string | null;
   baggage: string | null;
   transferInfo: string | null;
-  source: "user_screenshot";
+  source: "user_screenshot" | "ticket_sms";
   dataConfidence:
     | "unconfirmed_screenshot"
     | "user_confirmed_screenshot";
@@ -312,7 +312,7 @@ export const participationModes = [
 
 export type ParticipationMode = (typeof participationModes)[number];
 
-export const decisionDomains = ["casual", "sensitive"] as const;
+export const decisionDomains = ["casual", "low_sensitive", "sensitive"] as const;
 
 export type DecisionDomain = (typeof decisionDomains)[number];
 
@@ -354,6 +354,10 @@ export type QuickDecisionItem = {
   domain: DecisionDomain;
   estimatedDeltaCents?: number | null;
   involvesPrivacy?: boolean;
+  urgencyStage?: "pre_trip" | "L1" | "L2" | "L3" | "L4";
+  autoApproveAt?: string | null;
+  anonymouslyEscalated?: boolean;
+  escalationNotice?: string | null;
   createdByMemberId: string;
   targetMemberIds: string[];
   status: "open" | "adopted" | "canceled";
@@ -367,11 +371,29 @@ export type PlanVoteProxyMeta = {
   updatedAt: string;
 };
 
+export type PendingBranchRecord = {
+  memberId: string;
+  isolatedAt: string;
+  isolatedByMemberId: string;
+  reason: string;
+};
+
+export type ConflictSoftenRecord = {
+  conflictId: string;
+  memberId: string;
+  softenedAt: string;
+  reason: string | null;
+};
+
 export type TripGovernanceState = {
   recommendedPlanId: string | null;
   memberPreferences: Record<string, MemberGovernancePreference>;
   quickDecisions: QuickDecisionItem[];
   planVoteProxies?: Record<string, Record<string, PlanVoteProxyMeta>>;
+  cumulativeAutoApprovedCentsByMember?: Record<string, number>;
+  pendingBranchMemberIds?: string[];
+  pendingBranchRecords?: PendingBranchRecord[];
+  conflictSoftenRecords?: ConflictSoftenRecord[];
 };
 
 export type TripWorkspace = {
@@ -555,6 +577,13 @@ export type PlanVersionWithSnapshot = {
   snapshot?: FinalTripPlan;
 };
 
+export type TeamAnonymousBudgetWarning = {
+  severity: "safe" | "at_risk" | "over";
+  hasOverBudget: boolean;
+  hasAtRisk: boolean;
+  message: string;
+};
+
 export type CostLedgerResponse = {
   tripId: string;
   isDemo: boolean;
@@ -562,6 +591,7 @@ export type CostLedgerResponse = {
   teamTotalCents: number;
   memberBudgets: MemberBudgetView[];
   overBudgetMemberIds: string[];
+  teamBudgetWarning?: TeamAnonymousBudgetWarning;
   settlement?: CostSettlementSummary;
   settledTransferKeys?: string[];
 };
@@ -764,12 +794,22 @@ export type MyTripListResponse = {
   trips: MyTripListItem[];
 };
 
+export type PlanFairRankingView = {
+  orderedPlanIds: string[];
+  rankByPlanId: Record<string, number>;
+  recommendedOrderText: string;
+  viewMode: "duo_direct" | "group_anonymous";
+  needsCompromiseRegeneration: boolean;
+  anonymizedIssueSummary: string[];
+};
+
 export type PlanList = {
   tripId: string;
   isDemo: boolean;
   plans: PlanSummary[];
   nextPageAfterSelection: string;
   votesByPlanId?: Record<string, PlanVoteSummary>;
+  fairRanking?: PlanFairRankingView;
 };
 
 export type SignalAction = "confirm" | "edit" | "reject";

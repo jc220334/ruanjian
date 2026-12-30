@@ -96,6 +96,12 @@ export function validateRideCapacityAllocation(params: {
         `车型 "${car.vehicleType}" 为普通五座车，maxPassengers 必须 <= 4（不可安排 4+1 超载）`,
       );
     }
+    const isSevenSeatMpv = /七座|7座|商务|mpv/i.test(car.vehicleType);
+    if (isSevenSeatMpv && car.maxPassengers > 6) {
+      errors.push(
+        `车型 "${car.vehicleType}" 为七座商务车，maxPassengers 必须 <= 6（含司机不可超载）`,
+      );
+    }
     if (car.passengerIds.length > car.maxPassengers) {
       errors.push(
         `车型 "${car.vehicleType}" 分配了 ${car.passengerIds.length} 人，超过核载上限 ${car.maxPassengers} 人`,

@@ -15,7 +15,9 @@ export default defineConfig({
     include: ["**/*.test.ts"],
     exclude: ["node_modules", ".next"],
     env: {
-      DATABASE_URL: process.env.DATABASE_URL ?? "file:./dev.db",
+      DATABASE_URL:
+        process.env.DATABASE_URL ??
+        "postgresql://trip:trip_ci_password@127.0.0.1:5432/trip_assistant?schema=public",
       TRIP_DATA_MODE: process.env.TRIP_DATA_MODE ?? "mock",
     },
   },

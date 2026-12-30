@@ -10,6 +10,10 @@ import {
   resolveOriginCode,
   resolveScenicCityStamp,
 } from "@/components/journal/TravelWidgets";
+import {
+  formatRejectionCommentFromTag,
+  REJECTION_REASON_TAGS,
+} from "@/lib/fair-ranking";
 import { inferCityProfile } from "@/lib/editorial-trips";
 import {
   canProxyPlanVote,
@@ -31,10 +35,10 @@ export type FinalPreviewData = Extract<FinalizePlanResult, { ok: true }> & {
 };
 
 const VOTE_STANCE_LABELS: Record<PlanVoteStance, string> = {
-  love: "很想体验",
-  acceptable: "可以接受",
+  love: "👍 喜欢",
+  acceptable: "👌 都行",
   reluctant: "勉强接受",
-  reject: "无法接受",
+  reject: "🙅 不行",
 };
 
 const PLAN_TIER_LABELS: Record<PlanType, string> = {
@@ -414,6 +418,29 @@ export function TripPlansView({
                 );
               })()}
 
+              {plans.fairRanking && (
+                <section className="panel" aria-label="公平排序推荐">
+                  <div className="section-title">
+                    <strong>{plans.fairRanking.recommendedOrderText}</strong>
+                    <span className="pill">
+                      {plans.fairRanking.viewMode === "duo_direct"
+                        ? "双人直商视图 · 保护精确预算上限"
+                        : "团队匿名公平排序 · 仅展示位次"}
+                    </span>
+                  </div>
+                  {plans.fairRanking.anonymizedIssueSummary.length > 0 && (
+                    <p className="hint" style={{ margin: "0.3rem 0 0" }}>
+                      匿名顾虑摘要：{plans.fairRanking.anonymizedIssueSummary.join("；")}
+                    </p>
+                  )}
+                  {plans.fairRanking.needsCompromiseRegeneration && (
+                    <p className="feedback error" style={{ marginTop: "0.45rem" }}>
+                      当前全部候选方案均收到“不行”反馈，建议结合上方匿名顾虑重新生成折中方案或拆分个人分支。
+                    </p>
+                  )}
+                </section>
+              )}
+
               <div className="plans-grid">
                 {plans.plans.map((p, index) => {
                   const maxMemberCost = Math.max(
@@ -608,7 +635,6 @@ export function TripPlansView({
                                     [
                                       "love",
                                       "acceptable",
-                                      "reluctant",
                                       "reject",
                                     ] as const
                                   ).map((stance) => (
@@ -719,8 +745,27 @@ export function TripPlansView({
                                       );
                                     }}
                                   >
+                                    <div className="actions" style={{ flexWrap: "wrap", marginBottom: "0.45rem" }}>
+                                      {REJECTION_REASON_TAGS.map((tag) => (
+                                        <button
+                                          key={tag.code}
+                                          type="button"
+                                          className="vote-btn"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void onVotePlan(
+                                              p.id,
+                                              "reject",
+                                              formatRejectionCommentFromTag(tag),
+                                            )
+                                          }
+                                        >
+                                          {tag.track === "hard" ? "硬底线" : "体验"}：{tag.label}
+                                        </button>
+                                      ))}
+                                    </div>
                                     <label>
-                                      填写原因（方便大家调整）
+                                      填写原因（或直接点选上方标签）
                                       <input
                                         required
                                         maxLength={200}

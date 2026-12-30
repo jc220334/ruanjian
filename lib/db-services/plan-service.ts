@@ -1,3 +1,4 @@
+import { rankPlansWithMaximinFairness } from "@/lib/fair-ranking";
 import { canProxyPlanVote } from "@/lib/decision-policy";
 import { prisma } from "@/lib/db";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
@@ -95,7 +96,7 @@ export async function getDatabasePlans(params: {
   const stored = parseWorkspaceJson(context.trip.workspaceJson);
   const governance = normalizeGovernance(stored.governance);
 
-  const [plans, voteRows] = await Promise.all([
+  const [plans, voteRows, memberCount] = await Promise.all([
     prisma.plan.findMany({
       where: { tripId: params.tripId },
       orderBy: { createdAt: "asc" },
@@ -103,6 +104,9 @@ export async function getDatabasePlans(params: {
     prisma.planVote.findMany({
       where: { tripId: params.tripId },
       orderBy: { updatedAt: "desc" },
+    }),
+    prisma.member.count({
+      where: { tripId: params.tripId },
     }),
   ]);
 
@@ -115,6 +119,11 @@ export async function getDatabasePlans(params: {
     context.member.id,
     governance.planVoteProxies,
   );
+  const fairRanking = rankPlansWithMaximinFairness({
+    plans: summaries,
+    votesByPlanId,
+    memberCount,
+  });
 
   return {
     tripId: params.tripId,
@@ -122,6 +131,7 @@ export async function getDatabasePlans(params: {
     plans: summaries,
     nextPageAfterSelection: `/trips/${params.tripId}/plan`,
     votesByPlanId,
+    fairRanking,
   };
 }
 

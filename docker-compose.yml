@@ -1,40 +1,154 @@
+x-common-env: &common-env
+  NODE_ENV: production
+  TRIP_DATA_MODE: "${TRIP_DATA_MODE:-db}"
+  DATABASE_URL: "${DATABASE_URL:-postgresql://trip:trip_change_me@postgres:5432/trip_assistant?schema=public}"
+  DIRECT_URL: "${DIRECT_URL:-postgresql://trip:trip_change_me@postgres:5432/trip_assistant?schema=public}"
+  REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+  CONFIRMATION_TOKEN_SECRET: "${CONFIRMATION_TOKEN_SECRET:?Set CONFIRMATION_TOKEN_SECRET before starting}"
+  COLLAB_TOKEN_SECRET: "${COLLAB_TOKEN_SECRET:-${CONFIRMATION_TOKEN_SECRET}}"
+  AUTH_TOKEN_PEPPER: "${AUTH_TOKEN_PEPPER:-${CONFIRMATION_TOKEN_SECRET}}"
+  SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-true}"
+  ALLOW_INSECURE_HTTP: "${ALLOW_INSECURE_HTTP:-false}"
+  NEXT_PUBLIC_APP_URL: "${NEXT_PUBLIC_APP_URL:-https://trip.example.com}"
+  NEXT_PUBLIC_COLLAB_WS_URL: "${NEXT_PUBLIC_COLLAB_WS_URL:-wss://trip.example.com/collab}"
+  STORAGE_PROVIDER: "${STORAGE_PROVIDER:-minio}"
+  STORAGE_ENDPOINT: "${STORAGE_ENDPOINT:-http://minio:9000}"
+  STORAGE_REGION: "${STORAGE_REGION:-cn-hangzhou}"
+  STORAGE_BUCKET: "${STORAGE_BUCKET:-trip-assets}"
+  STORAGE_ACCESS_KEY_ID: "${STORAGE_ACCESS_KEY_ID:-minioadmin}"
+  STORAGE_SECRET_ACCESS_KEY: "${STORAGE_SECRET_ACCESS_KEY:-minioadmin_change_me}"
+  STORAGE_FORCE_PATH_STYLE: "${STORAGE_FORCE_PATH_STYLE:-true}"
+  RAG_STORE_MODE: "${RAG_STORE_MODE:-pgvector}"
+  RAG_ENABLED: "${RAG_ENABLED:-true}"
+  RAG_EMBEDDING_MODE: "${RAG_EMBEDDING_MODE:-off}"
+  RAG_EMBEDDING_BASE_URL: "${RAG_EMBEDDING_BASE_URL:-}"
+  RAG_EMBEDDING_API_KEY: "${RAG_EMBEDDING_API_KEY:-}"
+  RAG_EMBEDDING_MODEL: "${RAG_EMBEDDING_MODEL:-}"
+  DEEPSEEK_PROVIDER_MODE: "${DEEPSEEK_PROVIDER_MODE:-mock}"
+  DEEPSEEK_API_BASE_URL: "${DEEPSEEK_API_BASE_URL:-https://api.deepseek.com/v1}"
+  DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+  DEEPSEEK_MODEL: "${DEEPSEEK_MODEL:-deepseek-chat}"
+  QWEN_API_BASE_URL: "${QWEN_API_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}"
+  QWEN_API_KEY: "${QWEN_API_KEY:-}"
+  QWEN_MODEL: "${QWEN_MODEL:-qwen-plus}"
+  VISION_PROVIDER_MODE: "${VISION_PROVIDER_MODE:-mock}"
+  VISION_API_BASE_URL: "${VISION_API_BASE_URL:-}"
+  VISION_API_KEY: "${VISION_API_KEY:-}"
+  VISION_MODEL: "${VISION_MODEL:-}"
+  MAP_API_KEY: "${MAP_API_KEY:-}"
+  AMAP_API_KEY: "${AMAP_API_KEY:-}"
+  WEATHER_PROVIDER_MODE: "${WEATHER_PROVIDER_MODE:-live}"
+  WEATHER_PROVIDER_NAME: "${WEATHER_PROVIDER_NAME:-auto}"
+  WEATHER_API_KEY: "${WEATHER_API_KEY:-}"
+  AI_RATE_LIMIT_PER_MINUTE: "${AI_RATE_LIMIT_PER_MINUTE:-20}"
+  AI_DAILY_QUOTA: "${AI_DAILY_QUOTA:-200}"
+  MAP_RATE_LIMIT_PER_MINUTE: "${MAP_RATE_LIMIT_PER_MINUTE:-30}"
+  MAP_DAILY_QUOTA: "${MAP_DAILY_QUOTA:-500}"
+  SENTRY_DSN: "${SENTRY_DSN:-}"
+  LANGFUSE_HOST: "${LANGFUSE_HOST:-}"
+  LANGFUSE_PUBLIC_KEY: "${LANGFUSE_PUBLIC_KEY:-}"
+  LANGFUSE_SECRET_KEY: "${LANGFUSE_SECRET_KEY:-}"
+  METRICS_BEARER_TOKEN: "${METRICS_BEARER_TOKEN:-}"
+  ADMIN_API_TOKEN: "${ADMIN_API_TOKEN:-}"
+
 services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-trip}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-trip_change_me}"
+      POSTGRES_DB: "${POSTGRES_DB:-trip_assistant}"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trip} -d ${POSTGRES_DB:-trip_assistant}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: "${STORAGE_ACCESS_KEY_ID:-minioadmin}"
+      MINIO_ROOT_PASSWORD: "${STORAGE_SECRET_ACCESS_KEY:-minioadmin_change_me}"
+    volumes:
+      - minio-data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    restart: unless-stopped
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
-    ports:
-      - "3000:3000"
     environment:
-      NODE_ENV: production
-      NEXT_PUBLIC_APP_URL: "${NEXT_PUBLIC_APP_URL:-http://localhost:3000}"
-      ALLOW_INSECURE_HTTP: "${ALLOW_INSECURE_HTTP:-true}"
-      DATABASE_URL: file:/app/data/app.db
-      SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-true}"
-      CONFIRMATION_TOKEN_SECRET: "${CONFIRMATION_TOKEN_SECRET:?Set CONFIRMATION_TOKEN_SECRET before starting}"
-      TRIP_DATA_MODE: "${TRIP_DATA_MODE:-db}"
-      RIDE_PROVIDER_MODE: ${RIDE_PROVIDER_MODE:-mock}
-      DEEPSEEK_PROVIDER_MODE: ${DEEPSEEK_PROVIDER_MODE:-mock}
-      DEEPSEEK_API_BASE_URL: ${DEEPSEEK_API_BASE_URL:-https://api.deepseek.com/v1}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
-      VISION_PROVIDER_MODE: ${VISION_PROVIDER_MODE:-mock}
-      VISION_API_BASE_URL: ${VISION_API_BASE_URL:-}
-      VISION_API_KEY: ${VISION_API_KEY:-}
-      VISION_MODEL: ${VISION_MODEL:-}
-      MAP_API_KEY: ${MAP_API_KEY:-}
-      MAP_RATE_LIMIT_PER_MINUTE: ${MAP_RATE_LIMIT_PER_MINUTE:-20}
-      MAP_DAILY_QUOTA: ${MAP_DAILY_QUOTA:-200}
-      MAP_ROUTE_CACHE_TTL_SECONDS: ${MAP_ROUTE_CACHE_TTL_SECONDS:-300}
-      WEATHER_PROVIDER_MODE: ${WEATHER_PROVIDER_MODE:-live}
-      WEATHER_PROVIDER_NAME: ${WEATHER_PROVIDER_NAME:-baidu}
-      WEATHER_API_KEY: ${WEATHER_API_KEY:-}
-      WEATHER_CACHE_TTL_SECONDS: ${WEATHER_CACHE_TTL_SECONDS:-1200}
-      AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-10}
-      AI_DAILY_QUOTA: ${AI_DAILY_QUOTA:-100}
+      <<: *common-env
+      PROCESS_ROLE: app
+      RUN_MIGRATIONS_ON_START: "true"
+      PORT: "3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  collab:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      <<: *common-env
+      PROCESS_ROLE: collab
+      COLLAB_PORT: "3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      <<: *common-env
+      PROCESS_ROLE: worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
     volumes:
-      - app-data:/app/data
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+      - collab
     restart: unless-stopped
 
 volumes:
-  app-data:
+  pg-data:
+  redis-data:
+  minio-data:

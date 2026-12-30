@@ -4,6 +4,13 @@ import { getRequestMemberId, isDemoTrip } from "@/lib/mock-services/store";
 import { getActiveMemberContext } from "@/lib/db-services/member-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { prisma } from "@/lib/db";
+import {
+  consumeDailyQuotaRedis,
+  consumeSlidingWindowRateLimit,
+  isRedisConfigured,
+  redisCacheGetJson,
+  redisCacheSetJson,
+} from "@/lib/infra/redis";
 
 export class MapAccessError extends Error {
   constructor(
@@ -66,19 +73,22 @@ function chinaDayKey(now = new Date()): string {
   }).format(now);
 }
 
+function secondsUntilChinaMidnight(now = new Date()): number {
+  const cn = new Date(now.getTime() + 8 * 3600_000);
+  const next = new Date(cn);
+  next.setUTCHours(24, 0, 0, 0);
+  return Math.max(60, Math.ceil((next.getTime() - cn.getTime()) / 1000));
+}
+
 export async function authorizeMapAccess(params: {
   request: Request;
   tripId: string;
 }): Promise<{ memberId: string; role: string }> {
   if (isDatabaseMode()) {
-    const context = await getActiveMemberContext(
-      params.request,
-      params.tripId,
-    );
+    const context = await getActiveMemberContext(params.request, params.tripId);
     return {
       memberId: context.member.id,
-      role:
-        context.member.role === "organizer" ? "organizer" : "member",
+      role: context.member.role === "organizer" ? "organizer" : "member",
     };
   }
 
@@ -98,27 +108,69 @@ export async function consumeMapQuota(params: {
   memberId: string;
   now?: Date;
 }): Promise<void> {
-  const state = getState();
   const now = params.now ?? new Date();
-  const minuteWindow = Math.floor(now.getTime() / 60_000);
-  const minuteLimit = positiveInteger(
-    "MAP_RATE_LIMIT_PER_MINUTE",
-    20,
-  );
+  const minuteLimit = positiveInteger("MAP_RATE_LIMIT_PER_MINUTE", 20);
   const dailyLimit = positiveInteger("MAP_DAILY_QUOTA", 300);
-  const providerDailyLimit = positiveInteger(
-    "MAP_PROVIDER_DAILY_QUOTA",
-    300,
-  );
+  const providerDailyLimit = positiveInteger("MAP_PROVIDER_DAILY_QUOTA", 300);
   const actorKey = `${params.tripId}:${params.memberId}`;
+  const currentDay = chinaDayKey(now);
+
+  if (isRedisConfigured()) {
+    const minRes = await consumeSlidingWindowRateLimit({
+      key: `rl:map-min:${actorKey}`,
+      limit: minuteLimit,
+      windowSeconds: 60,
+      nowMs: now.getTime(),
+    });
+    if (!minRes.allowed) {
+      throw new MapAccessError(
+        429,
+        "MAP_RATE_LIMITED",
+        "地图请求过于频繁，请稍后再试",
+        minRes.retryAfterSeconds,
+      );
+    }
+
+    const ttl = secondsUntilChinaMidnight(now);
+    const dayRes = await consumeDailyQuotaRedis({
+      key: `rl:map-day:${actorKey}:${currentDay}`,
+      limit: dailyLimit,
+      ttlSeconds: ttl,
+      nowMs: now.getTime(),
+    });
+    if (!dayRes.allowed) {
+      throw new MapAccessError(
+        429,
+        "MAP_DAILY_QUOTA_EXHAUSTED",
+        "今日地图查询额度已用完，请明天再试",
+      );
+    }
+
+    const providerRes = await consumeDailyQuotaRedis({
+      key: `rl:map-provider:baidu:${currentDay}`,
+      limit: providerDailyLimit,
+      ttlSeconds: ttl,
+      nowMs: now.getTime(),
+    });
+    if (!providerRes.allowed) {
+      throw new MapAccessError(
+        429,
+        "MAP_DAILY_QUOTA_EXHAUSTED",
+        "今日地图服务总额度已达到免费额度保护上限，请明天再试",
+      );
+    }
+    return;
+  }
+
+  const state = getState();
+  const minuteWindow = Math.floor(now.getTime() / 60_000);
   const minuteKey = `${actorKey}:${minuteWindow}`;
-  const dayKey = `${actorKey}:${chinaDayKey(now)}`;
-  const providerDayKey = `baidu-provider:${chinaDayKey(now)}`;
+  const dayKey = `${actorKey}:${currentDay}`;
+  const providerDayKey = `baidu-provider:${currentDay}`;
 
   const currentMinute = state.minuteBuckets.get(minuteKey);
   if (currentMinute && currentMinute.count >= minuteLimit) {
-    const retryAfterSeconds =
-      60 - Math.floor((now.getTime() / 1000) % 60);
+    const retryAfterSeconds = 60 - Math.floor((now.getTime() / 1000) % 60);
     throw new MapAccessError(
       429,
       "MAP_RATE_LIMITED",
@@ -128,7 +180,6 @@ export async function consumeMapQuota(params: {
   }
 
   if (isDatabaseMode()) {
-    const dayKey = chinaDayKey(now);
     await prisma.$transaction(async (tx) => {
       const memberRows = await tx.$queryRaw<Array<{ count: number }>>`
         INSERT INTO "MapQuotaCounter" (
@@ -141,7 +192,7 @@ export async function consumeMapQuota(params: {
         VALUES (
           ${crypto.randomUUID()},
           ${`member:${actorKey}`},
-          ${dayKey},
+          ${currentDay},
           1,
           CURRENT_TIMESTAMP
         )
@@ -171,7 +222,7 @@ export async function consumeMapQuota(params: {
         VALUES (
           ${crypto.randomUUID()},
           ${"provider:baidu"},
-          ${dayKey},
+          ${currentDay},
           1,
           CURRENT_TIMESTAMP
         )
@@ -198,8 +249,8 @@ export async function consumeMapQuota(params: {
     return;
   }
 
-  const currentDay = state.dailyBuckets.get(dayKey);
-  if (currentDay && currentDay.count >= dailyLimit) {
+  const currentDayBucket = state.dailyBuckets.get(dayKey);
+  if (currentDayBucket && currentDayBucket.count >= dailyLimit) {
     throw new MapAccessError(
       429,
       "MAP_DAILY_QUOTA_EXHAUSTED",
@@ -208,10 +259,7 @@ export async function consumeMapQuota(params: {
   }
 
   const currentProviderDay = state.dailyBuckets.get(providerDayKey);
-  if (
-    currentProviderDay &&
-    currentProviderDay.count >= providerDailyLimit
-  ) {
+  if (currentProviderDay && currentProviderDay.count >= providerDailyLimit) {
     throw new MapAccessError(
       429,
       "MAP_DAILY_QUOTA_EXHAUSTED",
@@ -225,7 +273,7 @@ export async function consumeMapQuota(params: {
   });
   state.dailyBuckets.set(dayKey, {
     windowStart: now.getTime(),
-    count: (currentDay?.count ?? 0) + 1,
+    count: (currentDayBucket?.count ?? 0) + 1,
   });
   state.dailyBuckets.set(providerDayKey, {
     windowStart: now.getTime(),
@@ -245,25 +293,52 @@ export async function consumePublicMapQuota(params: {
   scopeKey: string;
   now?: Date;
 }): Promise<void> {
-  const state = getState();
   const now = params.now ?? new Date();
-  const minuteWindow = Math.floor(now.getTime() / 60_000);
-  const minuteLimit = positiveInteger(
-    "MAP_RATE_LIMIT_PER_MINUTE",
-    20,
-  );
-  const providerDailyLimit = positiveInteger(
-    "MAP_PROVIDER_DAILY_QUOTA",
-    300,
-  );
+  const minuteLimit = positiveInteger("MAP_RATE_LIMIT_PER_MINUTE", 20);
+  const providerDailyLimit = positiveInteger("MAP_PROVIDER_DAILY_QUOTA", 300);
   const cleanScope = params.scopeKey.trim().slice(0, 80) || "editorial-guest";
+  const currentDay = chinaDayKey(now);
+
+  if (isRedisConfigured()) {
+    const minRes = await consumeSlidingWindowRateLimit({
+      key: `rl:map-public:${cleanScope}`,
+      limit: minuteLimit,
+      windowSeconds: 60,
+      nowMs: now.getTime(),
+    });
+    if (!minRes.allowed) {
+      throw new MapAccessError(
+        429,
+        "MAP_RATE_LIMITED",
+        "地图请求过于频繁，请稍后再试",
+        minRes.retryAfterSeconds,
+      );
+    }
+
+    const providerRes = await consumeDailyQuotaRedis({
+      key: `rl:map-provider:baidu:${currentDay}`,
+      limit: providerDailyLimit,
+      ttlSeconds: secondsUntilChinaMidnight(now),
+      nowMs: now.getTime(),
+    });
+    if (!providerRes.allowed) {
+      throw new MapAccessError(
+        429,
+        "MAP_DAILY_QUOTA_EXHAUSTED",
+        "今日地图服务总额度已达到免费额度保护上限，请明天再试",
+      );
+    }
+    return;
+  }
+
+  const state = getState();
+  const minuteWindow = Math.floor(now.getTime() / 60_000);
   const minuteKey = `public:${cleanScope}:${minuteWindow}`;
-  const providerDayKey = `baidu-provider:${chinaDayKey(now)}`;
+  const providerDayKey = `baidu-provider:${currentDay}`;
 
   const currentMinute = state.minuteBuckets.get(minuteKey);
   if (currentMinute && currentMinute.count >= minuteLimit) {
-    const retryAfterSeconds =
-      60 - Math.floor((now.getTime() / 1000) % 60);
+    const retryAfterSeconds = 60 - Math.floor((now.getTime() / 1000) % 60);
     throw new MapAccessError(
       429,
       "MAP_RATE_LIMITED",
@@ -273,7 +348,6 @@ export async function consumePublicMapQuota(params: {
   }
 
   if (isDatabaseMode()) {
-    const dayKey = chinaDayKey(now);
     await prisma.$transaction(async (tx) => {
       const providerRows = await tx.$queryRaw<Array<{ count: number }>>`
         INSERT INTO "MapQuotaCounter" (
@@ -286,7 +360,7 @@ export async function consumePublicMapQuota(params: {
         VALUES (
           ${crypto.randomUUID()},
           ${"provider:baidu"},
-          ${dayKey},
+          ${currentDay},
           1,
           CURRENT_TIMESTAMP
         )
@@ -314,10 +388,7 @@ export async function consumePublicMapQuota(params: {
   }
 
   const currentProviderDay = state.dailyBuckets.get(providerDayKey);
-  if (
-    currentProviderDay &&
-    currentProviderDay.count >= providerDailyLimit
-  ) {
+  if (currentProviderDay && currentProviderDay.count >= providerDailyLimit) {
     throw new MapAccessError(
       429,
       "MAP_DAILY_QUOTA_EXHAUSTED",
@@ -372,6 +443,22 @@ export async function getCachedMapRoutePersistent(
   key: string,
   options: { allowStale?: boolean } = {},
 ): Promise<MapRouteSearchResult | null> {
+  if (isRedisConfigured()) {
+    const fresh = await redisCacheGetJson<MapRouteSearchResult>(
+      `cache:map:${key}`,
+      "map-route",
+    );
+    if (fresh) return fresh;
+    if (options.allowStale) {
+      const stale = await redisCacheGetJson<MapRouteSearchResult>(
+        `cache:map-stale:${key}`,
+        "map-route-stale",
+      );
+      if (stale) return { ...stale, stale: true };
+    }
+    return null;
+  }
+
   const state = getState();
   const now = Date.now();
   const memory = state.routeCache.get(key);
@@ -380,9 +467,7 @@ export async function getCachedMapRoutePersistent(
     if (!options.allowStale) state.routeCache.delete(key);
   }
   if (!isDatabaseMode()) {
-    return memory && options.allowStale
-      ? structuredClone(memory.value)
-      : null;
+    return memory && options.allowStale ? structuredClone(memory.value) : null;
   }
 
   const cached = await prisma.mapCacheEntry.findUnique({
@@ -419,15 +504,24 @@ export async function cacheMapRoute(
   value: MapRouteSearchResult,
 ): Promise<void> {
   const ttlSeconds = positiveInteger("MAP_ROUTE_CACHE_TTL_SECONDS", 900);
-  const staleTtlSeconds = positiveInteger(
-    "MAP_STALE_CACHE_TTL_SECONDS",
-    86_400,
-  );
+  const staleTtlSeconds = positiveInteger("MAP_STALE_CACHE_TTL_SECONDS", 86_400);
+
+  if (isRedisConfigured()) {
+    await Promise.all([
+      redisCacheSetJson(`cache:map:${key}`, value, ttlSeconds, "map-route"),
+      redisCacheSetJson(
+        `cache:map-stale:${key}`,
+        value,
+        ttlSeconds + staleTtlSeconds,
+        "map-route-stale",
+      ),
+    ]);
+    return;
+  }
+
   const fetchedAt = new Date();
   const expiresAt = new Date(fetchedAt.getTime() + ttlSeconds * 1000);
-  const staleUntil = new Date(
-    expiresAt.getTime() + staleTtlSeconds * 1000,
-  );
+  const staleUntil = new Date(expiresAt.getTime() + staleTtlSeconds * 1000);
   const state = getState();
   state.routeCache.set(key, {
     expiresAt: expiresAt.getTime(),

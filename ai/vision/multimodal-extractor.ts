@@ -1,3 +1,4 @@
+import { sanitizeImageBeforeVlm } from "@/lib/security/image-privacy-guard";
 import { buildVisionExtractMessages, VISION_EXTRACT_PROMPT_VERSION } from "../prompts";
 import {
   extractJsonTextCandidate,
@@ -345,7 +346,22 @@ export async function extractSignalsFromVisionImages(
 
       const fetchFn = config.fetchFn ?? globalThis.fetch;
       const endpoint = `${config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
-      const messages = buildVisionExtractMessages(request);
+      const sanitizedImages = await Promise.all(
+        request.images.map(async (img) => {
+          const guarded = await sanitizeImageBeforeVlm({
+            imageUri: img.imageUri,
+            mimeType: img.mimeType ?? "image/png",
+          });
+          return {
+            ...img,
+            imageUri: guarded.sanitizedImageUri,
+          };
+        }),
+      );
+      const messages = buildVisionExtractMessages({
+        ...request,
+        images: sanitizedImages,
+      });
       const maxRetries = Math.max(0, config.maxRetries ?? 1);
       const maxAttempts = 1 + maxRetries;
       const conversation: Array<{ role: "system" | "user" | "assistant"; content: unknown }> = [

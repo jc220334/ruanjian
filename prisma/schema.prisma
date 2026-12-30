@@ -3,31 +3,131 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                      String             @id @default(cuid())
+  displayName             String
+  avatarUrl               String?
+  maskedContact           String?
+  passwordHash            String?
+  standingPreferencesJson String             @default("{}")
+  role                    String             @default("user")
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+  identities              UserIdentity[]
+  sessions                AccountSession[]
+  memberships             Member[]
+  mcpTokens               PersonalMcpToken[]
+  recipes                 TripRecipe[]
+  uploadedAssets          UploadedAsset[]
+  backgroundJobs          BackgroundJob[]
+}
+
+model UserIdentity {
+  id                String    @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  unionId           String?
+  metadataJson      String?
+  verifiedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@index([unionId])
+}
+
+model AccountSession {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model VerificationCode {
+  id         String    @id @default(cuid())
+  channel    String
+  targetHash String
+  purpose    String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([channel, targetHash, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+model PersonalMcpToken {
+  id                 String    @id @default(cuid())
+  accountId          String
+  tokenHash          String    @unique
+  label              String
+  scopesJson         String    @default("[]")
+  allowedTripIdsJson String    @default("[]")
+  revokedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  account            User      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+}
+
+model TripRecipe {
+  id                String   @id @default(cuid())
+  sourceTripId      String
+  authorUserId      String?
+  title             String
+  destination       String
+  durationDays      Int
+  minPerPersonCents Int      @default(0)
+  maxPerPersonCents Int      @default(0)
+  payloadJson       String
+  forkCount         Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  author            User?    @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@index([destination, createdAt])
+  @@index([authorUserId])
 }
 
 model Trip {
-  id                    String                 @id @default(cuid())
+  id                    String                  @id @default(cuid())
   title                 String
   origin                String
   destination           String?
   destinationPreference String?
-  expectedMemberCount   Int                    @default(1)
+  expectedMemberCount   Int                     @default(1)
   startAt               DateTime
   endAt                 DateTime
-  status                String                 @default("draft")
-  shareToken            String                 @unique
-  shareTokenCreatedAt   DateTime               @default(now())
+  status                String                  @default("draft")
+  shareToken            String                  @unique
+  shareTokenCreatedAt   DateTime                @default(now())
   shareTokenExpiresAt   DateTime?
   shareTokenRevokedAt   DateTime?
-  currentVersion        Int                    @default(0)
+  currentVersion        Int                     @default(0)
   currentPlanId         String?
   publishedByMemberId   String?
   publishedAt           DateTime?
-  workspaceJson         String                 @default("{}")
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
+  version               Int                     @default(1)
+  workspaceJson         String                  @default("{}")
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
   members               Member[]
   plans                 Plan[]
   versions              PlanVersion[]
@@ -39,8 +139,22 @@ model Trip {
   changeConfirmations   ChangeConfirmation[]
   planVotes             PlanVote[]
   transportEvidence     UserTransportEvidence[]
+  canvasDocument        CanvasDocument?
+  uploadedAssets        UploadedAsset[]
+  rideQuotes            RideQuoteRecord[]
+  rideOrders            RideOrderRecord[]
+  backgroundJobs        BackgroundJob[]
 
   @@index([createdAt])
+}
+
+model CanvasDocument {
+  tripId            String   @id
+  state             Bytes
+  version           Int      @default(1)
+  updatedByMemberId String?
+  updatedAt         DateTime @updatedAt
+  trip              Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
 }
 
 model PrivateTripProfile {
@@ -48,26 +162,30 @@ model PrivateTripProfile {
   memberId  String
   dataJson  String
   updatedAt DateTime @updatedAt
-  trip      Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
   @@id([tripId, memberId])
 }
 
 model Member {
-  id               String          @id @default(cuid())
-  tripId           String
-  name             String
-  role             String          @default("member")
-  age              Int?
-  maxBudget        Int?
-  recoveryCodeHash String?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
-  trip             Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  sessions         MemberSession[]
-  planVotes        PlanVote[]
+  id                        String                  @id @default(cuid())
+  tripId                    String
+  userId                    String?
+  name                      String
+  role                      String                  @default("member")
+  age                       Int?
+  maxBudget                 Int?
+  recoveryCodeHash          String?
+  createdAt                 DateTime                @default(now())
+  updatedAt                 DateTime                @updatedAt
+  trip                      Trip                    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user                      User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sessions                  MemberSession[]
+  planVotes                 PlanVote[]
   uploadedTransportEvidence UserTransportEvidence[]
 
   @@index([tripId])
+  @@index([userId])
   @@index([tripId, recoveryCodeHash])
 }
 
@@ -81,20 +199,21 @@ model MemberSession {
   member    Member    @relation(fields: [memberId], references: [id], onDelete: Cascade)
 
   @@index([memberId])
+  @@index([expiresAt])
 }
 
 model Plan {
-  id               String        @id
-  tripId           String
-  type             String
-  title            String
-  payloadJson      String
-  finalPayloadJson String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-  trip             Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  versions         PlanVersion[]
-  votes            PlanVote[]
+  id                String                  @id
+  tripId            String
+  type              String
+  title             String
+  payloadJson       String
+  finalPayloadJson  String?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  trip              Trip                    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  versions          PlanVersion[]
+  votes             PlanVote[]
   transportEvidence UserTransportEvidence[]
 
   @@index([tripId])
@@ -191,42 +310,146 @@ model MapCacheEntry {
   @@index([staleUntil])
 }
 
+model UploadedAsset {
+  id                 String    @id @default(cuid())
+  tripId             String?
+  uploadedByMemberId String?
+  uploadedByUserId   String?
+  bucket             String
+  objectKey          String    @unique
+  mimeType           String
+  byteSize           Int       @default(0)
+  sha256             String    @default("")
+  purpose            String
+  isPublic           Boolean   @default(false)
+  expiresAt          DateTime?
+  deletedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  trip               Trip?     @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  uploadedByUser     User?     @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tripId, purpose])
+  @@index([expiresAt, deletedAt])
+}
+
+model RideQuoteRecord {
+  id          String   @id
+  tripId      String?
+  provider    String
+  payloadJson String
+  bookingUrl  String?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  trip        Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@index([tripId, expiresAt])
+  @@index([expiresAt])
+}
+
+model RideOrderRecord {
+  id          String   @id
+  tripId      String
+  quoteId     String
+  provider    String
+  status      String
+  payloadJson String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  trip        Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, status])
+  @@index([quoteId])
+}
+
+model KnowledgeDocumentRecord {
+  id                 String   @id
+  kind               String
+  city               String
+  region             String?
+  attractionName     String?
+  title              String
+  summary            String
+  content            String
+  themesJson         String   @default("[]")
+  tipsJson           String   @default("[]")
+  risksJson          String   @default("[]")
+  openingHours       String?
+  closedWeekdaysJson String?
+  reservationHint    String?
+  rainFriendly       Boolean  @default(false)
+  indoorAlternative  Boolean  @default(false)
+  sourceTitle        String
+  sourceUrl          String?
+  checkedAt          String
+  confidence         String
+  embeddingModel     String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([city, kind])
+  @@index([rainFriendly])
+}
+
+model BackgroundJob {
+  id             String    @id @default(cuid())
+  queueName      String
+  bullJobId      String?
+  tripId         String?
+  memberId       String?
+  userId         String?
+  idempotencyKey String?   @unique
+  status         String    @default("queued")
+  progress       Int       @default(0)
+  inputJson      String
+  resultJson     String?
+  errorMessage   String?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  trip           Trip?     @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  user           User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([queueName, status, createdAt])
+  @@index([tripId, createdAt])
+}
+
 model UserTransportEvidence {
-  id                     String   @id @default(cuid())
-  tripId                 String
-  planId                 String?
-  uploadedByMemberId     String
-  direction              String
-  scope                  String
+  id                      String    @id @default(cuid())
+  tripId                  String
+  planId                  String?
+  uploadedByMemberId      String
+  direction               String
+  scope                   String
   applicableMemberIdsJson String
-  category               String
-  channel                String
-  serviceNumber          String
-  originName             String
-  destinationName        String
-  departAt               DateTime
-  arriveAt               DateTime
-  dateInferred           Boolean  @default(false)
-  uncertainFieldsJson    String   @default("[]")
-  durationMinutes        Int?
-  passengerCount         Int?
-  priceCents             Int?
-  priceVisibility        String
-  seatClass              String?
-  baggage                String?
-  transferInfo           String?
-  source                 String   @default("user_screenshot")
-  dataConfidence         String   @default("unconfirmed_screenshot")
-  selectionStatus        String   @default("pending_confirmation")
-  bookingStatus          String   @default("unbooked")
-  extractionConfidence   Float
-  uploadedAt             DateTime @default(now())
-  userConfirmedAt        DateTime?
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
-  trip                   Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  plan                   Plan?    @relation(fields: [planId], references: [id], onDelete: SetNull)
-  uploadedByMember       Member   @relation(fields: [uploadedByMemberId], references: [id], onDelete: Cascade)
+  category                String
+  channel                 String
+  serviceNumber           String
+  originName              String
+  destinationName         String
+  departAt                DateTime
+  arriveAt                DateTime
+  dateInferred            Boolean   @default(false)
+  uncertainFieldsJson     String    @default("[]")
+  durationMinutes         Int?
+  passengerCount          Int?
+  priceCents              Int?
+  priceVisibility         String
+  seatClass               String?
+  baggage                 String?
+  transferInfo            String?
+  source                  String    @default("user_screenshot")
+  dataConfidence          String    @default("unconfirmed_screenshot")
+  selectionStatus         String    @default("pending_confirmation")
+  bookingStatus           String    @default("unbooked")
+  extractionConfidence    Float
+  uploadedAt              DateTime  @default(now())
+  userConfirmedAt         DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  trip                    Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  plan                    Plan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
+  uploadedByMember        Member    @relation(fields: [uploadedByMemberId], references: [id], onDelete: Cascade)
 
   @@index([tripId, direction, selectionStatus])
   @@index([uploadedByMemberId, createdAt])

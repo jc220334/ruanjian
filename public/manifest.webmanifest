@@ -1,0 +1,27 @@
+{
+  "name": "周末共创旅行助手 · 漫游志",
+  "short_name": "漫游志",
+  "description": "面向周末游玩与短途旅行的多人系统级 AI 协作助手",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f1ea",
+  "theme_color": "#2b5b84",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/images/coastal-daylight.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}

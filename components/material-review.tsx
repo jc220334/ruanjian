@@ -2,7 +2,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
-import type { MaterialApplyItemDecision } from "@/ai";
+import {
+  classifyOptimisticConsensusTier,
+  type MaterialApplyItemDecision,
+} from "@/ai";
 import type { TripWorkspaceV04 } from "@/types/trip";
 import {
   identityKey,
@@ -107,6 +110,30 @@ export function MaterialReview({
         }
         if (isOrganizer && d.targetMemberId === null) {
           return { ...d, action: "confirm" };
+        }
+        return d;
+      }),
+    );
+    setDone("");
+  }
+  function preselectOptimisticDecisions() {
+    if (!viewer) return;
+    setDecisions((old) =>
+      old.map((d) => {
+        const tierInfo = classifyOptimisticConsensusTier({
+          type: d.kind,
+          hardness: d.hardness,
+          memberId: d.targetMemberId,
+          confidence: d.confidence ?? 0,
+          securityFlags: d.securityFlags,
+        });
+        if (tierInfo.tier === "auto_accepted" && d.targetMemberId === viewer) {
+          return { ...d, action: "confirm" };
+        }
+        if (tierInfo.tier === "auto_accepted" && canStageForMember(d)) {
+          const { budgetMaxCents: _omitted, ...rest } = d;
+          void _omitted;
+          return { ...rest, action: "stage_pending" };
         }
         return d;
       }),
@@ -219,14 +246,50 @@ export function MaterialReview({
       <div className="actions" style={{ marginBottom: "0.9rem" }}>
         <button
           type="button"
+          className="primary"
+          disabled={busy || !!done || !workspace || !viewer}
+          onClick={preselectOptimisticDecisions}
+        >
+          乐观预选常规偏好（红线保留待确认）
+        </button>
+        <button
+          type="button"
           disabled={busy || !!done || !workspace || !viewer}
           onClick={preselectWritableDecisions}
         >
-          一键预选可写回项
+          一键预选全部可写回项
         </button>
       </div>
-      {decisions.map((d, i) => (
-        <article className="signal" key={d.candidateId}>
+      {decisions.map((d, i) => {
+        const tierInfo = classifyOptimisticConsensusTier({
+          type: d.kind,
+          hardness: d.hardness,
+          memberId: d.targetMemberId,
+          confidence: d.confidence ?? 0,
+          securityFlags: d.securityFlags,
+        });
+        return (
+        <article
+          className={
+            tierInfo.tier === "pending_highlight"
+              ? "signal"
+              : "signal"
+          }
+          key={d.candidateId}
+          style={
+            tierInfo.tier === "pending_highlight"
+              ? { borderLeft: "3px solid var(--accent-warm, #c76d50)" }
+              : undefined
+          }
+        >
+          <p>
+            <span className="pill" style={{ marginRight: "0.45rem" }}>
+              {tierInfo.tier === "auto_accepted"
+                ? "乐观默认采纳（可撤销）"
+                : "红线/低置信高亮待确认"}
+            </span>
+            {tierInfo.reason}
+          </p>
           <p>原文：{d.evidence[0]?.quote}</p>
           <div className="form-grid">
             <label>
@@ -346,7 +409,8 @@ export function MaterialReview({
             · 置信度 {Math.round((d.confidence ?? 0) * 100)}%
           </p>
         </article>
-      ))}
+      );
+      })}
       {error && (
         <p role="alert" className="feedback error">
           {error}（输入与选择已保留）

@@ -22,6 +22,7 @@ import { TripTaskBoard } from "@/components/workspace/TripTaskBoard";
 import { VersionDiffDrawer } from "@/components/workspace/VersionDiffDrawer";
 import { convertFinalPlanToEditorialTrip } from "@/lib/editorial-trips";
 import type { WeatherResult } from "@/lib/providers";
+import { savePublishedTripSnapshot } from "@/lib/offline/trip-snapshot-db";
 import { analyzeWeatherRisks } from "@/lib/weather-risk";
 import { dateTime, money } from "@/lib/web-client";
 import type {
@@ -70,6 +71,22 @@ export function TripFinalView({
   const [simulatedRain, setSimulatedRain] = useState(false);
   const [liveTasks, setLiveTasks] = useState<TripTaskItem[]>([]);
   const [liveLedger, setLiveLedger] = useState<CostLedgerResponse | null>(null);
+  const [offlineSaved, setOfflineSaved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void savePublishedTripSnapshot(tripId, {
+      final,
+      workspace,
+      tasks: liveTasks,
+      savedAt: new Date().toISOString(),
+    }).then((ok) => {
+      if (active && ok) setOfflineSaved(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [tripId, final, workspace, liveTasks]);
   const [livePrefill, setLivePrefill] = useState<{
     type: string;
     urgency: string;
@@ -180,6 +197,12 @@ export function TripFinalView({
           </>
         }
       />
+
+      {offlineSaved && (
+        <p className="hint" style={{ marginTop: "0.45rem" }}>
+          已写入本地离线快照（IndexedDB）· 高铁隧道或弱网环境仍可查看当前已发布行程。
+        </p>
+      )}
 
       {unscheduledWarnings.length > 0 && (
         <div

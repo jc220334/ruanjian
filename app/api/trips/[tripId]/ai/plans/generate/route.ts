@@ -5,6 +5,7 @@ import { generatePlansWithTools } from "@/lib/ai/plan-generation-service";
 import { buildPlanAgentContext } from "@/lib/ai/plan-context";
 import { saveGeneratedCandidatePlans } from "@/lib/db-services/plan-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
+import { enqueueJob, isQueueAvailable } from "@/lib/infra/queue";
 import { handleRouteError } from "@/lib/route-error";
 import { authorizeAndConsumeAiAccess } from "@/lib/security/ai-access";
 
@@ -29,6 +30,8 @@ const SelectedPlaceSchema = z.object({
 const GeneratePlansBodySchema = z.object({
   selectedRegion: z.string().trim().max(40).optional(),
   selectedPlaces: z.array(SelectedPlaceSchema).max(12).default([]),
+  async: z.boolean().optional(),
+  idempotencyKey: z.string().trim().max(120).optional(),
 });
 
 export async function POST(
@@ -76,6 +79,36 @@ export async function POST(
       );
     }
     planContext.selectedPlaces = parsedBody.data.selectedPlaces;
+    const shouldRunAsync =
+      (parsedBody.data.async === true ||
+        process.env.AI_ASYNC_DEFAULT === "true") &&
+      isQueueAvailable() &&
+      isDatabaseMode();
+
+    if (shouldRunAsync) {
+      const queued = await enqueueJob({
+        queueName: "ai-plan-generation",
+        name: "generate-trip-plans",
+        tripId,
+        idempotencyKey: parsedBody.data.idempotencyKey,
+        data: {
+          tripId,
+          destination: planContext.destination,
+          selectedPlaces: planContext.selectedPlaces,
+        },
+      });
+      return apiSuccess(
+        {
+          tripId,
+          jobId: queued.jobId,
+          status: queued.status,
+          deduplicated: queued.deduplicated,
+          pollUrl: `/api/jobs/${queued.jobId}`,
+        },
+        202,
+      );
+    }
+
     const result = await generatePlansWithTools({
       context: planContext,
     });

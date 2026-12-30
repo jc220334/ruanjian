@@ -30,6 +30,93 @@ export type SignalConfirmationRequirement = {
   mandatoryReviewReasons: string[];
 };
 
+export type OptimisticConsensusTier = "auto_accepted" | "pending_highlight";
+
+/**
+ * Graded optimistic consensus classification:
+ * - High-confidence (>= 0.85) soft preferences / inspirations attributed to a member
+ *   with zero security flags can be optimistically pre-accepted (still one-click undoable).
+ * - Hard constraints, budgets, availability windows, low-confidence items, unattributed
+ *   items, and security-flagged items MUST be highlighted for explicit confirmation.
+ */
+export function classifyOptimisticConsensusTier(
+  signal: Pick<
+    ExtractedGroupSignal,
+    "type" | "hardness" | "memberId" | "confidence"
+  > & { securityFlags?: string[] },
+): {
+  tier: OptimisticConsensusTier;
+  reason: string;
+} {
+  const hasSecurityFlag = Boolean(
+    signal.securityFlags && signal.securityFlags.length > 0,
+  );
+  const isLowRiskKind =
+    signal.type === "preference" || signal.type === "inspiration";
+  const canAutoAccept =
+    !hasSecurityFlag &&
+    isLowRiskKind &&
+    signal.hardness === "soft" &&
+    signal.confidence >= 0.85 &&
+    signal.memberId !== null;
+
+  if (canAutoAccept) {
+    return {
+      tier: "auto_accepted",
+      reason: "高置信度常规偏好，默认采纳并支持一键撤销",
+    };
+  }
+  return {
+    tier: "pending_highlight",
+    reason: hasSecurityFlag
+      ? "命中安全/注入标记，须人工复核"
+      : signal.hardness === "hard" || signal.type === "hard_constraint"
+        ? "涉及硬约束红线，须本人显式确认"
+        : signal.type === "budget"
+          ? "涉及私密预算底线，须本人显式确认"
+          : signal.type === "availability"
+            ? "涉及时间窗边界，须本人显式确认"
+            : signal.memberId === null
+              ? "尚未归属具体成员，须人工指定"
+              : "识别置信度较低，须人工核对后采纳",
+  };
+}
+
+/**
+ * Builds recommended graded optimistic apply decisions for extracted signals.
+ */
+export function buildOptimisticApplyDecisions(
+  signals: Array<
+    ExtractedGroupSignal & { id?: string; securityFlags?: string[] }
+  >,
+  actorMemberId: string,
+): Array<{
+  candidateId: string;
+  tier: OptimisticConsensusTier;
+  recommendedAction: "confirm" | "stage_pending" | "review_required";
+  reason: string;
+}> {
+  return signals.map((sig, idx) => {
+    const candidateId = sig.id ?? `candidate-${idx + 1}`;
+    const classified = classifyOptimisticConsensusTier(sig);
+    if (classified.tier === "auto_accepted") {
+      return {
+        candidateId,
+        tier: classified.tier,
+        recommendedAction:
+          sig.memberId === actorMemberId ? "confirm" : "stage_pending",
+        reason: classified.reason,
+      };
+    }
+    return {
+      candidateId,
+      tier: classified.tier,
+      recommendedAction: "review_required",
+      reason: classified.reason,
+    };
+  });
+}
+
 /**
  * Classifies an extracted candidate signal according to A2-02:
  * every AI/OCR-extracted item requires explicit user confirmation before entering

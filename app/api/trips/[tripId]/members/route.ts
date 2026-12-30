@@ -19,6 +19,7 @@ const joinTripSchema = z.object({
   age: z.number().int().min(6).max(100).optional(),
   maxBudgetCents: z.number().int().nonnegative().optional(),
   participationMode: z.enum(participationModes).optional(),
+  pin: z.string().trim().max(16).optional(),
 });
 
 export async function POST(
@@ -57,6 +58,7 @@ export async function POST(
       age: parsed.data.age,
       maxBudgetCents: parsed.data.maxBudgetCents,
       participationMode: parsed.data.participationMode,
+      pin: parsed.data.pin,
     });
     const response = apiSuccess(
       {

@@ -21,6 +21,7 @@ import {
   identityKey,
   LONG_REQUEST_TIMEOUT_MS,
 } from "@/lib/web-client";
+import { parseSharePassphraseText } from "@/lib/share-text-parser";
 import { createClientId } from "@/lib/client-id";
 
 type Upload = {
@@ -245,6 +246,38 @@ export function MaterialImport({
               }}
             >
               填入演示群聊
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setError("");
+                try {
+                  if (
+                    typeof navigator === "undefined" ||
+                    !navigator.clipboard?.readText
+                  ) {
+                    setError("当前浏览器不支持自动读取剪贴板，请直接粘贴分享口令或短链。");
+                    return;
+                  }
+                  const clip = await navigator.clipboard.readText();
+                  const parsed = parseSharePassphraseText(clip);
+                  if (!parsed.formattedSignalLine) {
+                    setError("剪贴板为空，请先复制小红书/点评/高德/美团分享口令。");
+                    return;
+                  }
+                  setTranscript((old) =>
+                    old.trim()
+                      ? `${old.trim()}\n${parsed.formattedSignalLine}`
+                      : parsed.formattedSignalLine,
+                  );
+                  setResult(null);
+                } catch {
+                  setError("读取剪贴板被拒绝，请直接粘贴到上方文本框。");
+                }
+              }}
+            >
+              解析剪贴板分享口令
             </button>
           </div>
           <label className="field-spacer">

@@ -7,11 +7,19 @@ import type {
   ToolProviderSourceKind,
 } from "@/ai";
 
+import { prisma } from "@/lib/db";
+import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import {
   geocodeBaiduAddress,
   searchBaiduPlaces,
   searchBaiduRoutes,
 } from "./baidu-map-provider";
+import {
+  loadPersistedRideOrder,
+  loadPersistedRideQuote,
+  persistRideOrder,
+  persistRideQuote,
+} from "./ride-persistence";
 
 export type RideProviderMode = "auto" | "baidu_estimate" | "mock";
 
@@ -438,9 +446,11 @@ export async function quoteRideWithBaiduEstimate(
   for (const quote of quotes) {
     if (quote.quoteId) {
       state.quotes.set(quote.quoteId, quote);
-      if (quote.provider !== "baidu-public-transit") {
-        state.bookingUrls.set(quote.quoteId, bookingUrl);
+      const url = quote.provider !== "baidu-public-transit" ? bookingUrl : undefined;
+      if (url) {
+        state.bookingUrls.set(quote.quoteId, url);
       }
+      await persistRideQuote(quote, { bookingUrl: url });
     }
   }
 
@@ -580,7 +590,11 @@ export const mockRideProvider: RideProvider = {
     };
   },
   async createOrderDraft(request) {
-    const quote = getState().quotes.get(request.quoteId);
+    let quote = getState().quotes.get(request.quoteId) ?? null;
+    if (!quote) {
+      const persisted = await loadPersistedRideQuote(request.quoteId);
+      quote = persisted?.quote ?? null;
+    }
     if (!quote) {
       throw new RideProviderError(
         "QUOTE_NOT_FOUND",
@@ -608,13 +622,18 @@ export const mockRideProvider: RideProvider = {
       confidence: quote.confidence,
     };
     getState().orders.set(order.orderId, order);
+    await persistRideOrder(order, request.tripId);
     return order;
   },
   async getQuote(quoteId) {
-    return getState().quotes.get(quoteId) ?? null;
+    const local = getState().quotes.get(quoteId);
+    if (local) return local;
+    const persisted = await loadPersistedRideQuote(quoteId);
+    return persisted?.quote ?? null;
   },
   async confirmOrder(orderId, confirmedPriceCents) {
-    const order = getState().orders.get(orderId);
+    const order =
+      getState().orders.get(orderId) ?? (await loadPersistedRideOrder(orderId));
     if (!order) {
       return null;
     }
@@ -625,10 +644,21 @@ export const mockRideProvider: RideProvider = {
       confirmedAt: new Date().toISOString(),
     };
     getState().orders.set(orderId, confirmed);
+    if (isDatabaseMode()) {
+      await prisma.rideOrderRecord.updateMany({
+        where: { id: orderId },
+        data: {
+          status: confirmed.status,
+          payloadJson: JSON.stringify(confirmed),
+        },
+      });
+    }
     return confirmed;
   },
   async getOrder(orderId) {
-    return getState().orders.get(orderId) ?? null;
+    return (
+      getState().orders.get(orderId) ?? (await loadPersistedRideOrder(orderId))
+    );
   },
   getBookingUrl(quoteId) {
     return (

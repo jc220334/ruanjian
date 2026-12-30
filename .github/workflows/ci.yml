@@ -11,10 +11,41 @@ permissions:
 
 jobs:
   verify:
-    name: Lint, test and build
+    name: Lint, migrate, test and build
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: trip
+          POSTGRES_PASSWORD: trip_ci_password
+          POSTGRES_DB: trip_assistant
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U trip -d trip_assistant"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
     env:
-      DATABASE_URL: file:./ci.db
+      DATABASE_URL: postgresql://trip:trip_ci_password@127.0.0.1:5432/trip_assistant?schema=public
+      DIRECT_URL: postgresql://trip:trip_ci_password@127.0.0.1:5432/trip_assistant?schema=public
+      REDIS_URL: redis://127.0.0.1:6379
+      CONFIRMATION_TOKEN_SECRET: ci-confirmation-secret-value-at-least-32
+      COLLAB_TOKEN_SECRET: ci-collab-secret-value-at-least-32
+      AUTH_TOKEN_PEPPER: ci-auth-pepper-value-at-least-32
 
     steps:
       - name: Check out repository
@@ -34,14 +65,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate Prisma client
-        run: pnpm db:generate
-
       - name: Validate Prisma schema
         run: pnpm exec prisma validate
 
-      - name: Prepare test database
-        run: pnpm db:push
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Deploy PostgreSQL migrations
+        run: pnpm db:migrate:deploy
 
       - name: Lint
         run: pnpm lint

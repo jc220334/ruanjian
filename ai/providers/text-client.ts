@@ -455,7 +455,31 @@ function buildMockTextExtractionResponse(params: {
       }
     }
 
-    // 2. Hard arrival / return deadline / departure window / strict constraint
+    // 2. Open question guard: multi-person discussion questions mentioning a deadline
+    // (e.g. "小王八点前必须到家，咱们是不是要分两批返程？") must stay `question` instead of
+    // being hijacked into the speaker's hard_constraint.
+    if (/(?:咱们|我们)?(?:是不是要?|要不要|能不能|咋办|怎么办).*[？?]$/.test(sentence.trim())) {
+      signals.push({
+        type: "question",
+        memberId,
+        memberName,
+        content: cleanSentence,
+        polarity: "neutral",
+        hardness: "unknown",
+        status: "pending",
+        confidence: 0.78,
+        sourceType: mappedSourceType,
+        evidence: [{ sourceId: params.sourceId, quote: sentence }],
+      });
+      unknowns.push({
+        id: `text-unknown-${params.sourceId}-${idx + 1}`,
+        question: cleanSentence,
+        affectedMemberIds: memberId ? [memberId] : [],
+      });
+      continue;
+    }
+
+    // 2b. Hard arrival / return deadline / departure window / strict constraint
     if (
       /必须到家|前必须|前一定到|一定到家|底线不变|前走不了|之后才能|才能出发|才能到|最早|分各自算清|别平摊|不要拉高/.test(
         sentence,

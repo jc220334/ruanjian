@@ -118,6 +118,9 @@ export function SiteHeader({
         </nav>
 
         <div className="site-header-actions">
+          <Link href="/auth" className="site-nav-link">
+            登录
+          </Link>
           <Link href="/trips/new" className="button primary site-new-btn">
             <IconPlus size={14} />
             <span>新建旅行</span>
