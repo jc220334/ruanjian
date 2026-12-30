@@ -15,10 +15,14 @@ import type {
   BMapGLMapInstance,
   BMapGLNamespace,
   BMapGLOverlay,
-  BMapGLPoint,
   BMapGLPolylineOptions,
 } from "@/components/map/bmapgl-types";
-import { toBd09Coords } from "@/lib/geo-utils";
+import {
+  areBaiduPointsWithinViewport,
+  computeBaiduFitViewport,
+  haversineKm,
+  toBd09Coords,
+} from "@/lib/geo-utils";
 import {
   ROUTE_MODE_CASING_COLORS,
   ROUTE_MODE_COLORS,
@@ -523,6 +527,104 @@ function collectActiveFitPoints(
   return pts;
 }
 
+function getBaiduSafePadding(width: number, height: number) {
+  return {
+    top: Math.max(48, Math.min(82, Math.round(height * 0.16))),
+    right: Math.max(56, Math.min(96, Math.round(width * 0.16))),
+    bottom: Math.max(52, Math.min(82, Math.round(height * 0.16))),
+    left: Math.max(56, Math.min(96, Math.round(width * 0.16))),
+  };
+}
+
+function buildDayFitKey(days: DaySchedule[], activeDayIndex: number): string {
+  const activeDay = days.find((d) => d.dayIndex === activeDayIndex);
+  const sig =
+    activeDay?.items
+      .map(
+        (i) =>
+          `${i.id}:${i.coordinates[0].toFixed(4)},${i.coordinates[1].toFixed(4)}`,
+      )
+      .join("|") ?? "";
+  return `${activeDayIndex}|${sig}`;
+}
+
+function applyBaiduViewport(
+  map: BMapGLMapInstance,
+  BMapGL: BMapGLNamespace,
+  centerBd: [number, number],
+  zoom: number,
+  isInitial: boolean,
+): void {
+  const pt = new BMapGL.Point(centerBd[0], centerBd[1]);
+  if (isInitial) {
+    map.centerAndZoom(pt, zoom);
+    return;
+  }
+  if (typeof map.setZoom === "function" && typeof map.setCenter === "function") {
+    map.setZoom(zoom, { noAnimation: true });
+    map.setCenter(pt, { noAnimation: true });
+  } else {
+    map.centerAndZoom(pt, zoom);
+  }
+}
+
+function collectSampledRouteBdPoints(
+  days: DaySchedule[],
+  activeDayIndex: number,
+  activeDayLegs: ResolvedDayRouteLeg[],
+): [number, number][] {
+  const activeDay = days.find((d) => d.dayIndex === activeDayIndex);
+  if (!activeDay || activeDay.items.length < 2 || activeDayLegs.length === 0) {
+    return [];
+  }
+  const stationBd = activeDay.items.map((i) =>
+    toBd09Coords(i.coordinates, i.coordSystem),
+  );
+  const lngs = stationBd.map((p) => p[0]);
+  const lats = stationBd.map((p) => p[1]);
+  const stationCenter: [number, number] = [
+    (Math.min(...lngs) + Math.max(...lngs)) / 2,
+    (Math.min(...lats) + Math.max(...lats)) / 2,
+  ];
+  const out: [number, number][] = [];
+  for (const leg of activeDayLegs) {
+    if (leg.polyline.length < 2) continue;
+    for (let i = 0; i < leg.polyline.length; i += 8) {
+      const pt = leg.polyline[i];
+      if (haversineKm(stationCenter, pt) <= 50) {
+        out.push(pt);
+      }
+    }
+    const last = leg.polyline[leg.polyline.length - 1];
+    if (last && haversineKm(stationCenter, last) <= 50) {
+      out.push(last);
+    }
+  }
+  return out;
+}
+
+function computeClipArea(rect: ScreenRect, bounds: ScreenRect): number {
+  const leftClip = Math.max(0, bounds.left - rect.left);
+  const rightClip = Math.max(0, rect.right - bounds.right);
+  const topClip = Math.max(0, bounds.top - rect.top);
+  const bottomClip = Math.max(0, rect.bottom - bounds.bottom);
+  return (leftClip + rightClip) * (rect.bottom - rect.top) +
+    (topClip + bottomClip) * (rect.right - rect.left);
+}
+
+function getPlacementFallbacks(preferred: LabelPlacement): LabelPlacement[] {
+  switch (preferred) {
+    case "top":
+      return ["top", "bottom", "left", "right"];
+    case "bottom":
+      return ["bottom", "top", "left", "right"];
+    case "left":
+      return ["left", "right", "top", "bottom"];
+    case "right":
+      return ["right", "left", "top", "bottom"];
+  }
+}
+
 function strokePolylineOnCanvas(
   ctx: CanvasRenderingContext2D,
   pts: Array<{ x: number; y: number }>,
@@ -578,6 +680,14 @@ export const BaiduMapGLCanvas = forwardRef<
   const markerEntriesRef = useRef<Map<string, MarkerEntry>>(new Map());
   const itemNameByIdRef = useRef<Map<string, string>>(new Map());
   const didInitialViewportRef = useRef(false);
+  const lastFittedDayKeyRef = useRef<string | null>(null);
+  const lastFittedViewportRef = useRef<{
+    center: [number, number];
+    zoom: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const hasUserInteractedRef = useRef(false);
   const mapMotionRef = useRef(false);
   const [mapReady, setMapReady] = useState(false);
 
@@ -719,21 +829,74 @@ export const BaiduMapGLCanvas = forwardRef<
     });
 
     const occupiedBubbleRects: ScreenRect[] = [];
+    const hostRect = hostRef.current?.getBoundingClientRect();
+    const safeBounds: ScreenRect | null =
+      hostRect && hostRect.width > 120 && hostRect.height > 120
+        ? {
+            left: 10,
+            top: 52,
+            right: hostRect.width - 10,
+            bottom: hostRect.height - 44,
+          }
+        : null;
+
     for (const entry of sorted) {
       const px = entryPixels.get(entry.id);
       if (!px) continue;
       const emphasized =
         currentHoveredId === entry.id || currentSelectedId === entry.id;
-      const placement = placements.get(entry.id) ?? "top";
+      const preferredPlacement = placements.get(entry.id) ?? "top";
       const isTerminal = entry.idx === 0 || entry.idx === entry.total - 1;
       const nameLen = itemNameByIdRef.current.get(entry.id)?.length ?? 6;
-      const bubbleRect = estimateBubbleRect(
+
+      let chosenPlacement = preferredPlacement;
+      let bubbleRect = estimateBubbleRect(
         px.x,
         px.y,
-        placement,
+        preferredPlacement,
         nameLen,
         emphasized,
       );
+
+      if (safeBounds && computeClipArea(bubbleRect, safeBounds) > 0) {
+        const candidates = getPlacementFallbacks(preferredPlacement);
+        let bestPlacement = preferredPlacement;
+        let bestRect = bubbleRect;
+        let bestClip = computeClipArea(bubbleRect, safeBounds);
+        let foundClean = false;
+
+        for (const cand of candidates) {
+          const candRect = estimateBubbleRect(
+            px.x,
+            px.y,
+            cand,
+            nameLen,
+            emphasized,
+          );
+          const clip = computeClipArea(candRect, safeBounds);
+          const hitsPin = pinRects.some((r, idx) => {
+            const owner = itemEntries[idx];
+            return owner && owner.id !== entry.id && rectsOverlap(candRect, r, 4);
+          });
+          const hitsBubble = occupiedBubbleRects.some((r) =>
+            rectsOverlap(candRect, r, 6),
+          );
+          if (clip === 0 && !hitsPin && !hitsBubble) {
+            bestPlacement = cand;
+            bestRect = candRect;
+            foundClean = true;
+            break;
+          }
+          if (!foundClean && clip < bestClip) {
+            bestClip = clip;
+            bestPlacement = cand;
+            bestRect = candRect;
+          }
+        }
+
+        chosenPlacement = bestPlacement;
+        bubbleRect = bestRect;
+      }
 
       let showBubble = emphasized || isTerminal;
       if (!showBubble) {
@@ -753,17 +916,19 @@ export const BaiduMapGLCanvas = forwardRef<
 
       if (
         emphasized !== entry.lastEmphasized ||
-        placement !== entry.lastPlacement ||
+        chosenPlacement !== entry.lastPlacement ||
         showBubble !== entry.lastShowBubble
       ) {
         try {
-          entry.label.setContent(entry.render(emphasized, placement, showBubble));
+          entry.label.setContent(
+            entry.render(emphasized, chosenPlacement, showBubble),
+          );
           entry.label.setZIndex(emphasized ? 38 : entry.baseZIndex);
         } catch {
           // ignore if map was torn down mid-update
         }
         entry.lastEmphasized = emphasized;
-        entry.lastPlacement = placement;
+        entry.lastPlacement = chosenPlacement;
         entry.lastShowBubble = showBubble;
       }
     }
@@ -878,6 +1043,7 @@ export const BaiduMapGLCanvas = forwardRef<
   const fitBdPoints = useCallback(
     (
       points: Array<{ coords: [number, number]; coordSystem?: "gcj02" | "bd09" }>,
+      options?: { isInitial?: boolean; maxZoom?: number },
     ) => {
       const map = mapRef.current;
       const BMapGL = nsRef.current;
@@ -886,19 +1052,29 @@ export const BaiduMapGLCanvas = forwardRef<
       const resolved = points.map((p) =>
         toBd09Coords(p.coords, p.coordSystem),
       );
-      if (resolved.length === 0) {
-        const [lng, lat] = toBd09Coords(center, centerCoordSystem);
-        map.centerAndZoom(new BMapGL.Point(lng, lat), 13);
-        mapMotionRef.current = false;
-        emitViewport();
-        return;
-      }
-      if (resolved.length === 1) {
-        const pt = new BMapGL.Point(resolved[0][0], resolved[0][1]);
-        map.centerAndZoom(pt, 14);
-        mapMotionRef.current = false;
-        emitViewport();
-        return;
+      const fallbackCenter = toBd09Coords(center, centerCoordSystem);
+      const rect = hostRef.current?.getBoundingClientRect();
+      const width = rect && rect.width > 60 ? rect.width : 720;
+      const height = rect && rect.height > 60 ? rect.height : 560;
+      const { center: targetCenter, zoom: targetZoom } = computeBaiduFitViewport(
+        resolved,
+        width,
+        height,
+        getBaiduSafePadding(width, height),
+        {
+          fallbackCenter,
+          maxZoom: options?.maxZoom,
+        },
+      );
+
+      if (!options?.isInitial && lastFittedViewportRef.current) {
+        const prev = lastFittedViewportRef.current;
+        if (
+          Math.abs(prev.zoom - targetZoom) < 0.08 &&
+          haversineKm(prev.center, targetCenter) < 0.015
+        ) {
+          return;
+        }
       }
 
       mapMotionRef.current = true;
@@ -907,48 +1083,20 @@ export const BaiduMapGLCanvas = forwardRef<
       if (flowCanvas && flowContext) {
         flowContext.clearRect(0, 0, flowCanvas.width, flowCanvas.height);
       }
-      const bPoints: BMapGLPoint[] = resolved.map(
-        ([lng, lat]) => new BMapGL.Point(lng, lat),
+
+      applyBaiduViewport(
+        map,
+        BMapGL,
+        targetCenter,
+        targetZoom,
+        Boolean(options?.isInitial),
       );
-      const host = hostRef.current;
-      const rect = host?.getBoundingClientRect();
-      if (rect && rect.width > 60 && rect.height > 60) {
-        const lngs = resolved.map(([lng]) => lng);
-        const lats = resolved.map(([, lat]) => lat);
-        const centerPoint = new BMapGL.Point(
-          (Math.min(...lngs) + Math.max(...lngs)) / 2,
-          (Math.min(...lats) + Math.max(...lats)) / 2,
-        );
-        const paddingX = Math.min(52, rect.width * 0.12);
-        const paddingY = Math.min(46, rect.height * 0.16);
-        let low = 7;
-        let high = 18;
-        let best = low;
-        for (let step = 0; step < 10; step += 1) {
-          const zoom = (low + high) / 2;
-          map.centerAndZoom(centerPoint, zoom);
-          const pixels = bPoints.map((point) => map.pointToPixel(point));
-          const fits = pixels.every(
-            (pixel) =>
-              pixel.x >= paddingX &&
-              pixel.x <= rect.width - paddingX &&
-              pixel.y >= paddingY &&
-              pixel.y <= rect.height - paddingY,
-          );
-          if (fits) {
-            best = zoom;
-            low = zoom;
-          } else {
-            high = zoom;
-          }
-        }
-        map.centerAndZoom(centerPoint, best);
-      } else {
-        map.setViewport(bPoints, {
-          margins: [56, 56, 56, 56],
-          enableAnimation: false,
-        });
-      }
+      lastFittedViewportRef.current = {
+        center: targetCenter,
+        zoom: targetZoom,
+        width,
+        height,
+      };
       mapMotionRef.current = false;
       emitViewport();
     },
@@ -958,28 +1106,32 @@ export const BaiduMapGLCanvas = forwardRef<
   useImperativeHandle(
     ref,
     () => ({
-      fitPoints: (pts) => fitBdPoints(pts),
+      fitPoints: (pts) => {
+        hasUserInteractedRef.current = false;
+        fitBdPoints(pts);
+      },
       flyTo: (coords, zoom, coordSystem) => {
         const map = mapRef.current;
         const BMapGL = nsRef.current;
         if (!map || !BMapGL) return;
+        hasUserInteractedRef.current = true;
         const [lng, lat] = toBd09Coords(coords, coordSystem);
         const pt = new BMapGL.Point(lng, lat);
         const currentZoom = map.getZoom();
         const targetZoom =
           zoom !== undefined
-            ? Math.round(Math.max(9, Math.min(18, zoom)))
+            ? Math.max(9, Math.min(18, zoom))
             : currentZoom < 12
               ? 14
-              : Math.round(currentZoom);
+              : currentZoom;
 
         if (
-          Math.abs(currentZoom - targetZoom) < 0.5 &&
+          Math.abs(currentZoom - targetZoom) < 0.15 &&
           typeof map.panTo === "function"
         ) {
           map.panTo(pt);
         } else {
-          map.centerAndZoom(pt, targetZoom);
+          applyBaiduViewport(map, BMapGL, [lng, lat], targetZoom, false);
         }
         emitViewport();
       },
@@ -1009,6 +1161,9 @@ export const BaiduMapGLCanvas = forwardRef<
       emitViewport();
     };
     const handleResize = () => emitViewport();
+    const handleDragStart = () => {
+      hasUserInteractedRef.current = true;
+    };
 
     loadBMapGL(ak)
       .then((BMapGL) => {
@@ -1027,8 +1182,33 @@ export const BaiduMapGLCanvas = forwardRef<
         });
         mapRef.current = map;
 
-        const [initLng, initLat] = toBd09Coords(center, centerCoordSystem);
-        map.centerAndZoom(new BMapGL.Point(initLng, initLat), 13);
+        const {
+          days: curDays,
+          activeDayIndex: curDayIndex,
+          activeDayLegs: curDayLegs,
+        } = latestPropsRef.current;
+        const initialPts = collectActiveFitPoints(
+          curDays,
+          curDayIndex,
+          curDayLegs,
+        );
+        const resolvedInitialPts = initialPts.map((p) =>
+          toBd09Coords(p.coords, p.coordSystem),
+        );
+        const fallbackCenter = toBd09Coords(center, centerCoordSystem);
+        const rect = hostRef.current.getBoundingClientRect();
+        const hasRealSize = Boolean(rect && rect.width > 60 && rect.height > 60);
+        const initWidth = hasRealSize ? rect.width : 720;
+        const initHeight = hasRealSize ? rect.height : 560;
+        const { center: initCenter, zoom: initZoom } = computeBaiduFitViewport(
+          resolvedInitialPts,
+          initWidth,
+          initHeight,
+          getBaiduSafePadding(initWidth, initHeight),
+          { fallbackCenter },
+        );
+
+        map.centerAndZoom(new BMapGL.Point(initCenter[0], initCenter[1]), initZoom);
         map.enableScrollWheelZoom(false);
         map.disableDoubleClickZoom?.();
         map.disablePinchToZoom?.();
@@ -1056,18 +1236,22 @@ export const BaiduMapGLCanvas = forwardRef<
           map.addEventListener(evt, handleMoveEnd);
         }
         map.addEventListener("resize", handleResize);
+        map.addEventListener("dragstart", handleDragStart);
 
-        didInitialViewportRef.current = false;
-        const initialPts = collectActiveFitPoints(
-          latestPropsRef.current.days,
-          activeDayIndex,
-          latestPropsRef.current.activeDayLegs,
-        );
-        if (initialPts.length > 0) {
-          fitBdPoints(initialPts);
+        hasUserInteractedRef.current = false;
+        if (hasRealSize) {
+          lastFittedDayKeyRef.current = buildDayFitKey(curDays, curDayIndex);
+          lastFittedViewportRef.current = {
+            center: initCenter,
+            zoom: initZoom,
+            width: initWidth,
+            height: initHeight,
+          };
         } else {
-          emitViewport();
+          lastFittedDayKeyRef.current = null;
+          lastFittedViewportRef.current = null;
         }
+        emitViewport();
         didInitialViewportRef.current = true;
         setMapReady(true);
         latestPropsRef.current.onReady?.();
@@ -1086,6 +1270,10 @@ export const BaiduMapGLCanvas = forwardRef<
       const currentMap = mapRef.current;
       mapRef.current = null;
       nsRef.current = null;
+      didInitialViewportRef.current = false;
+      lastFittedDayKeyRef.current = null;
+      lastFittedViewportRef.current = null;
+      hasUserInteractedRef.current = false;
 
       if (currentMap) {
         for (const [evt, handler] of [
@@ -1094,6 +1282,7 @@ export const BaiduMapGLCanvas = forwardRef<
           ["moveend", handleMoveEnd],
           ["zoomend", handleMoveEnd],
           ["resize", handleResize],
+          ["dragstart", handleDragStart],
         ] as const) {
           try {
             currentMap.removeEventListener(evt, handler);
@@ -1156,6 +1345,30 @@ export const BaiduMapGLCanvas = forwardRef<
     }
   }, [mapReady, mapType]);
 
+  // 若初始化时容器尚未完成布局，则在首次获得真实尺寸后补做一次视口适配
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!mapReady || !host || typeof ResizeObserver === "undefined") return;
+    if (lastFittedDayKeyRef.current !== null) return;
+    const ro = new ResizeObserver(() => {
+      if (lastFittedDayKeyRef.current !== null || !mapRef.current) return;
+      const rect = host.getBoundingClientRect();
+      if (rect.width > 60 && rect.height > 60) {
+        const {
+          days: curDays,
+          activeDayIndex: curDayIndex,
+          activeDayLegs: curDayLegs,
+        } = latestPropsRef.current;
+        const pts = collectActiveFitPoints(curDays, curDayIndex, curDayLegs);
+        lastFittedDayKeyRef.current = buildDayFitKey(curDays, curDayIndex);
+        fitBdPoints(pts);
+        ro.disconnect();
+      }
+    });
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [mapReady, fitBdPoints]);
+
   // 点位或天数变更时适配视口
   const activeDayCoordsSignature = activeDay?.items
     .map(
@@ -1170,8 +1383,13 @@ export const BaiduMapGLCanvas = forwardRef<
     )
     .join("|");
 
+  // Effect 1: 天数或站点坐标真正变化时适配视口（避免 mapReady 翻转时二次重fit）
   useEffect(() => {
     if (!mapReady || !mapRef.current || !didInitialViewportRef.current) return;
+    const currentDayKey = `${activeDayIndex}|${activeDayCoordsSignature ?? ""}`;
+    if (lastFittedDayKeyRef.current === currentDayKey) return;
+    lastFittedDayKeyRef.current = currentDayKey;
+    hasUserInteractedRef.current = false;
     const pts = collectActiveFitPoints(
       days,
       activeDayIndex,
@@ -1183,12 +1401,38 @@ export const BaiduMapGLCanvas = forwardRef<
       emitViewport();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    mapReady,
-    activeDayIndex,
-    activeDayCoordsSignature,
-    activeDayLegsSignature,
-  ]);
+  }, [mapReady, activeDayIndex, activeDayCoordsSignature]);
+
+  // Effect 2: 异步路网返回后，仅当路线真实超出当前视口时才温和扩边（绝不主动放大）
+  useEffect(() => {
+    if (
+      !mapReady ||
+      !mapRef.current ||
+      !didInitialViewportRef.current ||
+      activeDayLegs.length === 0 ||
+      hasUserInteractedRef.current
+    ) {
+      return;
+    }
+    const currentVp = lastFittedViewportRef.current;
+    if (!currentVp) return;
+    const expectedDayKey = `${activeDayIndex}|${activeDayCoordsSignature ?? ""}`;
+    if (lastFittedDayKeyRef.current !== expectedDayKey) return;
+
+    const routeBdPoints = collectSampledRouteBdPoints(
+      days,
+      activeDayIndex,
+      activeDayLegs,
+    );
+    if (routeBdPoints.length === 0) return;
+    if (areBaiduPointsWithinViewport(routeBdPoints, currentVp, 24)) {
+      return;
+    }
+
+    const pts = collectActiveFitPoints(days, activeDayIndex, activeDayLegs);
+    fitBdPoints(pts, { maxZoom: currentVp.zoom });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, activeDayLegsSignature]);
 
   // 使用纯 React 托管的兄弟层 Canvas 绘制动态流光，不侵入 BMapGL 独占容器 DOM
   useEffect(() => {

@@ -70,6 +70,7 @@ export function TripWorkbench({
     return () => cancelAnimationFrame(rafId);
   }, [initialTrip.id]);
 
+  const storeTripId = useTripCanvasStore((s) => s.activeTripId);
   const activeDayIndex = useTripCanvasStore((s) => s.activeDayIndex);
   const mapDegraded = useTripCanvasStore((s) => s.mapDegraded);
   const detourBanner = useTripCanvasStore((s) => s.detourBanner);
@@ -101,12 +102,16 @@ export function TripWorkbench({
     const focus = searchParams.get("focus");
     tripCanvasActions.reset(
       Number.isFinite(urlDay) && urlDay >= 1 ? urlDay : 1,
+      initialTrip.id,
     );
     if (urlMode === "editorial") {
       tripCanvasActions.setMapDegraded(true);
     } else if (urlMode === "map" || focus === "map") {
       tripCanvasActions.setDrawerSnapPoint(15);
     }
+    return () => {
+      tripCanvasActions.reset(1, null);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTrip.id]);
 
@@ -984,16 +989,26 @@ export function TripWorkbench({
 
         {!mapDegraded && (
           <section className="workbench-map-pane" aria-label="路线地图">
-            <EditorialMap
-              center={trip.destination.center}
-              centerCoordSystem={trip.destination.coordSystem}
-              destinationName={trip.destination.name}
-              tripId={trip.isDemo ? undefined : collaborativeTripId}
-              days={trip.days}
-              nearbyPois={trip.nearbyPois}
-              isCoastal={trip.isCoastal}
-              onDayRoutesResolved={handleDayRoutesResolved}
-            />
+            {storeTripId === initialTrip.id ? (
+              <EditorialMap
+                key={trip.id}
+                center={trip.destination.center}
+                centerCoordSystem={trip.destination.coordSystem}
+                destinationName={trip.destination.name}
+                tripId={trip.isDemo ? undefined : collaborativeTripId}
+                days={trip.days}
+                nearbyPois={trip.nearbyPois}
+                isCoastal={trip.isCoastal}
+                onDayRoutesResolved={handleDayRoutesResolved}
+              />
+            ) : (
+              <div
+                className="workbench-skeleton-map"
+                style={{ minHeight: 360 }}
+                role="status"
+                aria-label="地图加载中"
+              />
+            )}
           </section>
         )}
 

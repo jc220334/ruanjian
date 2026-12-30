@@ -33,6 +33,7 @@ import type { TripPlan } from "@/types/editorial-trip";
 
 export function ShareEditorialView({ trip }: { trip: TripPlan }) {
   const router = useRouter();
+  const storeTripId = useTripCanvasStore((s) => s.activeTripId);
   const activeDayIndex = useTripCanvasStore((s) => s.activeDayIndex);
 
   const [resolvedByDay, setResolvedByDay] = useState<
@@ -44,7 +45,13 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
   const [collabModalOpen, setCollabModalOpen] = useState(false);
 
   useEffect(() => {
-    tripCanvasActions.reset(1);
+    tripCanvasActions.reset(1, trip.id);
+    return () => {
+      tripCanvasActions.reset(1, null);
+    };
+  }, [trip.id]);
+
+  useEffect(() => {
     const rafId = requestAnimationFrame(() => {
       try {
         const saved = window.localStorage.getItem(`weekend:share-like:${trip.id}`);
@@ -298,16 +305,26 @@ export function ShareEditorialView({ trip }: { trip: TripPlan }) {
 
           <div className="share-map-overview-grid">
             <div className="share-map-viewport">
-              <EditorialMap
-                center={displayTrip.destination.center}
-                centerCoordSystem={displayTrip.destination.coordSystem}
-                destinationName={displayTrip.destination.name}
-                days={displayTrip.days}
-                isCoastal={displayTrip.isCoastal}
-                onDayRoutesResolved={handleDayRoutesResolved}
-                readOnly
-                showDegradeToggle={false}
-              />
+              {storeTripId === trip.id ? (
+                <EditorialMap
+                  key={trip.id}
+                  center={displayTrip.destination.center}
+                  centerCoordSystem={displayTrip.destination.coordSystem}
+                  destinationName={displayTrip.destination.name}
+                  days={displayTrip.days}
+                  isCoastal={displayTrip.isCoastal}
+                  onDayRoutesResolved={handleDayRoutesResolved}
+                  readOnly
+                  showDegradeToggle={false}
+                />
+              ) : (
+                <div
+                  className="workbench-skeleton-map"
+                  style={{ minHeight: 360 }}
+                  role="status"
+                  aria-label="地图加载中"
+                />
+              )}
             </div>
             <div id="budget-overview" className="share-donut-aside">
               <BudgetDonutChart

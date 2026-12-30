@@ -477,6 +477,8 @@ function EditorialMapInner({
   }, [externalRouteLegs, activeDayCoordsKey, tripId, destinationName]);
 
   const didInitialFitRef = useRef(false);
+  const lastFlyToNonceRef = useRef<number>(flyToRequest?.nonce ?? 0);
+  const lastFitBoundsNonceRef = useRef<number>(fitBoundsRequest?.nonce ?? 0);
   const [centerLng, centerLat] = center;
 
   // 非百度 SVG 底图模式下：容器尺寸就绪或切换 Day 时，按当天点位自动缩放居中
@@ -518,13 +520,70 @@ function EditorialMapInner({
     isBaiduMode,
     activeDayIndex,
     activeDayCoordsKey,
-    activeDayLegsSignature,
     centerLng,
     centerLat,
     size.width,
     size.height,
     readOnly,
   ]);
+
+  // 非百度 SVG 底图模式下：异步路网返回后，仅当路线超出当前视口时才扩边
+  useEffect(() => {
+    if (
+      !hasMeasuredSize ||
+      isBaiduMode ||
+      !didInitialFitRef.current ||
+      !activeDay ||
+      activeDay.items.length < 2 ||
+      activeDayLegs.length === 0
+    ) {
+      return;
+    }
+    const routePoints = activeDayLegs.flatMap((leg) =>
+      leg.polyline
+        .filter((_, index) => index % 8 === 0)
+        .map((point) => toGcj02Coords(point, "bd09")),
+    );
+    if (routePoints.length === 0) return;
+
+    const current = viewportRef.current;
+    const originWorld = lngLatToWorld(
+      current.center[0],
+      current.center[1],
+      current.zoom,
+    );
+    const allInside = routePoints.every((pt) => {
+      const pw = lngLatToWorld(pt[0], pt[1], current.zoom);
+      const sx = size.width / 2 + (pw.x - originWorld.x);
+      const sy = size.height / 2 + (pw.y - originWorld.y);
+      return (
+        sx >= 24 &&
+        sx <= size.width - 24 &&
+        sy >= 24 &&
+        sy <= size.height - 24
+      );
+    });
+    if (allInside) return;
+
+    const itemPoints = activeDay.items.map((i) =>
+      toGcj02Coords(i.coordinates, i.coordSystem),
+    );
+    const fitted = computeFitBounds(
+      [...itemPoints, ...routePoints],
+      size.width,
+      size.height,
+      getSafeFitPadding(size.height),
+    );
+    const rafId = requestAnimationFrame(() => {
+      animateViewportTo(
+        fitted.center,
+        Math.min(fitted.zoom, current.zoom),
+        readOnly ? 0 : 460,
+      );
+    });
+    return () => cancelAnimationFrame(rafId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasMeasuredSize, isBaiduMode, activeDayLegsSignature]);
 
   // 查找某坐标对应的原始 coordSystem，确保 flyTo 精确落位
   const resolveCoordSystemForCoords = useCallback(
@@ -548,7 +607,10 @@ function EditorialMapInner({
   );
 
   useEffect(() => {
-    if (!flyToRequest) return;
+    if (!flyToRequest || flyToRequest.nonce === lastFlyToNonceRef.current) {
+      return;
+    }
+    lastFlyToNonceRef.current = flyToRequest.nonce;
     const cs = resolveCoordSystemForCoords(flyToRequest.coords);
     if (isBaiduMode && baiduHandleRef.current) {
       baiduHandleRef.current.flyTo(
@@ -570,7 +632,14 @@ function EditorialMapInner({
   }, [flyToRequest, isBaiduMode, resolveCoordSystemForCoords, animateViewportTo]);
 
   useEffect(() => {
-    if (!fitBoundsRequest || fitBoundsRequest.points.length === 0) return;
+    if (
+      !fitBoundsRequest ||
+      fitBoundsRequest.points.length === 0 ||
+      fitBoundsRequest.nonce === lastFitBoundsNonceRef.current
+    ) {
+      return;
+    }
+    lastFitBoundsNonceRef.current = fitBoundsRequest.nonce;
     if (isBaiduMode && baiduHandleRef.current) {
       baiduHandleRef.current.fitPoints(
         fitBoundsRequest.points.map((pt) => ({
@@ -736,7 +805,7 @@ function EditorialMapInner({
     return map;
   }, [activeDay, getItemScreenPos]);
 
-  // 比例尺估算
+  // 比例尺估算（百度模式采用 BD09MC 2^(18 - z) 基准，非百度采用 Web Mercator）
   const scaleInfo = useMemo(() => {
     const activeLat =
       isBaiduMode && baiduViewport
@@ -744,9 +813,10 @@ function EditorialMapInner({
         : viewport.center[1];
     const activeZoom =
       isBaiduMode && baiduViewport ? baiduViewport.zoom : viewport.zoom;
-    const metersPerPixel =
-      (156543.03392 * Math.cos((activeLat * Math.PI) / 180)) /
-      Math.pow(2, activeZoom);
+    const metersPerPixel = isBaiduMode
+      ? Math.pow(2, 18 - activeZoom) * Math.cos((activeLat * Math.PI) / 180)
+      : (156543.03392 * Math.cos((activeLat * Math.PI) / 180)) /
+        Math.pow(2, activeZoom);
     const targetMeters = metersPerPixel * 88;
     const candidates = [200, 500, 1000, 2000, 5000, 10000];
     const picked = candidates.find((c) => c >= targetMeters * 0.7) ?? 1000;

@@ -223,6 +223,7 @@ async function fetchQWeatherJson(
   url: URL,
   apiKey: string,
   fetchFn: typeof fetch,
+  hasCustomHost = false,
 ): Promise<unknown> {
   let response: Response;
   try {
@@ -246,6 +247,12 @@ async function fetchQWeatherJson(
   }
 
   if (!response.ok) {
+    if (response.status === 404 && !hasCustomHost) {
+      throw new WeatherProviderError(
+        "WEATHER_PROVIDER_CONFIG",
+        "和风天气公共域名已停用，请配置 QWEATHER_API_HOST",
+      );
+    }
     throw mapQWeatherStatusError(response.status);
   }
 
@@ -329,6 +336,7 @@ export async function resolveQWeatherLocation(
         buildGeoUrl(normalized, apiKey, apiHost),
         apiKey,
         fetchFn,
+        Boolean(apiHost),
       );
       const parsed = QWeatherLookupResponseSchema.safeParse(payload);
       if (!parsed.success) {
@@ -482,11 +490,13 @@ export async function fetchQWeather(
       buildWeatherUrl("/v7/weather/now", input.locationId, apiKey, apiHost),
       apiKey,
       fetchFn,
+      Boolean(apiHost),
     ),
     fetchQWeatherJson(
       buildWeatherUrl("/v7/weather/7d", input.locationId, apiKey, apiHost),
       apiKey,
       fetchFn,
+      Boolean(apiHost),
     ),
   ]);
 

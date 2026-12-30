@@ -254,4 +254,65 @@ describe("QWeather provider and persistent weather cache", () => {
     expect(secondPayload.data.metadata.provider).toBe("qweather");
     expect(fetchFn).toHaveBeenCalledTimes(3);
   });
+
+  it("falls back to Baidu Weather using MAP_API_KEY when qweather lacks QWEATHER_API_HOST", async () => {
+    vi.stubEnv("TRIP_DATA_MODE", "mock");
+    vi.stubEnv("WEATHER_PROVIDER_MODE", "live");
+    vi.stubEnv("WEATHER_PROVIDER_NAME", "qweather");
+    vi.stubEnv("WEATHER_API_KEY", "qw-legacy-key");
+    vi.stubEnv("QWEATHER_API_HOST", "");
+    vi.stubEnv("BAIDU_WEATHER_API_KEY", "");
+    vi.stubEnv("MAP_API_KEY", "baidu-map-ak");
+
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        status: 0,
+        result: {
+          location: {
+            country: "中国",
+            province: "山东省",
+            city: "青岛市",
+            name: "青岛市",
+            id: "370200",
+          },
+          now: { text: "多云", temp: 8, uptime: "20261230180000" },
+          forecasts: [
+            {
+              date: "2026-12-05",
+              week: "星期六",
+              text_day: "多云",
+              text_night: "晴",
+              high: 9,
+              low: 2,
+            },
+          ],
+          forecast_hours: [],
+          indexes: [],
+          alerts: [],
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchFn);
+
+    const res = await weatherRoute(
+      new Request(
+        "http://localhost/api/weather?tripId=public-editorial&location=%E9%9D%92%E5%B2%9B&startDate=2026-12-05&endDate=2026-12-06",
+      ),
+    );
+    const payload = (await res.json()) as {
+      data: {
+        now: { text: string; temperatureC: number };
+        metadata: { provider: string };
+      };
+    };
+
+    expect(res.status).toBe(200);
+    expect(payload.data.metadata.provider).toBe("baidu");
+    expect(payload.data.now).toMatchObject({ text: "多云", temperatureC: 8 });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const calledUrl = String(fetchFn.mock.calls[0]?.[0]);
+    expect(calledUrl).toContain("https://api.map.baidu.com/weather/v1/");
+    expect(calledUrl).toContain("ak=baidu-map-ak");
+    expect(calledUrl).not.toContain("qw-legacy-key");
+  });
 });

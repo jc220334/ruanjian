@@ -97,6 +97,185 @@ export type FitBoundsPadding =
   | number
   | { top: number; right: number; bottom: number; left: number };
 
+/**
+ * Baidu Maps (BD09MC) defines Resolution = 2^(18 - z) meters/pixel, while
+ * standard Web Mercator defines (2πR / 256) / 2^z ≈ 156543.033928 / 2^z.
+ * Adding this offset converts a Web Mercator zoom to the equivalent Baidu zoom.
+ */
+export const BAIDU_ZOOM_OFFSET = Math.log2(
+  262144 / ((2 * Math.PI * 6378137) / TILE_SIZE),
+);
+
+function normalizePadding(padding: FitBoundsPadding): {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+} {
+  return typeof padding === "number"
+    ? { top: padding, right: padding, bottom: padding, left: padding }
+    : { ...padding };
+}
+
+function isValidCoord(pt: [number, number]): boolean {
+  return (
+    Number.isFinite(pt[0]) &&
+    Number.isFinite(pt[1]) &&
+    !(Math.abs(pt[0]) < 1e-6 && Math.abs(pt[1]) < 1e-6)
+  );
+}
+
+/**
+ * Compute optimal Baidu (BD-09) viewport center and zoom purely from math,
+ * avoiding asynchronous BMapGL camera mutations during calculation.
+ */
+export function computeBaiduFitViewport(
+  bdPoints: [number, number][],
+  viewportWidth: number,
+  viewportHeight: number,
+  padding: FitBoundsPadding = 64,
+  options?: {
+    fallbackCenter?: [number, number];
+    minZoom?: number;
+    maxZoom?: number;
+    singlePointZoom?: number;
+  },
+): { center: [number, number]; zoom: number } {
+  const fallbackCenter = options?.fallbackCenter ?? [120.3265, 36.066];
+  const minZoom = options?.minZoom ?? 7;
+  const maxZoom = options?.maxZoom ?? 16.5;
+  const singlePointZoom = Math.max(
+    minZoom,
+    Math.min(maxZoom, options?.singlePointZoom ?? 15),
+  );
+
+  const valid = bdPoints.filter(isValidCoord);
+  if (valid.length === 0) {
+    return { center: fallbackCenter, zoom: Math.max(minZoom, Math.min(maxZoom, 13)) };
+  }
+  if (valid.length === 1) {
+    return { center: valid[0], zoom: singlePointZoom };
+  }
+
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  for (const [lng, lat] of valid) {
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+
+  const bboxCenter: [number, number] = [
+    (minLng + maxLng) / 2,
+    (minLat + maxLat) / 2,
+  ];
+  if (haversineKm([minLng, minLat], [maxLng, maxLat]) < 0.03) {
+    return { center: bboxCenter, zoom: singlePointZoom };
+  }
+
+  const safeW = Math.max(240, viewportWidth);
+  const safeH = Math.max(200, viewportHeight);
+  const pad = normalizePadding(padding);
+
+  const maxPadX = safeW * 0.45;
+  if (pad.left + pad.right > maxPadX && pad.left + pad.right > 0) {
+    const scaleX = maxPadX / (pad.left + pad.right);
+    pad.left *= scaleX;
+    pad.right *= scaleX;
+  }
+  const maxPadY = safeH * 0.45;
+  if (pad.top + pad.bottom > maxPadY && pad.top + pad.bottom > 0) {
+    const scaleY = maxPadY / (pad.top + pad.bottom);
+    pad.top *= scaleY;
+    pad.bottom *= scaleY;
+  }
+
+  const usableW = Math.max(120, safeW - pad.left - pad.right);
+  const usableH = Math.max(100, safeH - pad.top - pad.bottom);
+
+  const pMin = lngLatToWorld(minLng, maxLat, 0);
+  const pMax = lngLatToWorld(maxLng, minLat, 0);
+  const dx = Math.max(0.0001, Math.abs(pMax.x - pMin.x));
+  const dy = Math.max(0.0001, Math.abs(pMax.y - pMin.y));
+
+  const webZoom = Math.min(Math.log2(usableW / dx), Math.log2(usableH / dy));
+  const rawBaiduZoom = webZoom + BAIDU_ZOOM_OFFSET - 0.15;
+  const zoom = Number(
+    Math.max(minZoom, Math.min(maxZoom, rawBaiduZoom)).toFixed(2),
+  );
+
+  const effectiveWebZoom = zoom - BAIDU_ZOOM_OFFSET;
+  const centerWorld = lngLatToWorld(
+    bboxCenter[0],
+    bboxCenter[1],
+    effectiveWebZoom,
+  );
+  const offsetX = (pad.right - pad.left) / 2;
+  const offsetY = (pad.bottom - pad.top) / 2;
+  const center = worldToLngLat(
+    centerWorld.x + offsetX,
+    centerWorld.y + offsetY,
+    effectiveWebZoom,
+  );
+
+  return { center, zoom };
+}
+
+/**
+ * Project a BD-09 coordinate to screen pixels relative to a Baidu viewport.
+ */
+export function projectBaiduPointToPixel(
+  bdPoint: [number, number],
+  center: [number, number],
+  zoom: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): { x: number; y: number } {
+  const effectiveWebZoom = zoom - BAIDU_ZOOM_OFFSET;
+  const centerWorld = lngLatToWorld(center[0], center[1], effectiveWebZoom);
+  const ptWorld = lngLatToWorld(bdPoint[0], bdPoint[1], effectiveWebZoom);
+  return {
+    x: viewportWidth / 2 + (ptWorld.x - centerWorld.x),
+    y: viewportHeight / 2 + (ptWorld.y - centerWorld.y),
+  };
+}
+
+/**
+ * Check whether every valid BD-09 point lies inside the padded Baidu viewport.
+ */
+export function areBaiduPointsWithinViewport(
+  bdPoints: [number, number][],
+  viewport: {
+    center: [number, number];
+    zoom: number;
+    width: number;
+    height: number;
+  },
+  marginPx = 24,
+): boolean {
+  const minX = marginPx;
+  const maxX = viewport.width - marginPx;
+  const minY = marginPx;
+  const maxY = viewport.height - marginPx;
+  for (const pt of bdPoints) {
+    if (!isValidCoord(pt)) continue;
+    const px = projectBaiduPointToPixel(
+      pt,
+      viewport.center,
+      viewport.zoom,
+      viewport.width,
+      viewport.height,
+    );
+    if (px.x < minX || px.x > maxX || px.y < minY || px.y > maxY) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** 根据一组坐标计算适配视口的中心点与缩放等级，支持非对称安全边距。 */
 export function computeFitBounds(
   points: [number, number][],

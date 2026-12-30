@@ -25,7 +25,9 @@ function hasBaiduKey(): boolean {
   return Boolean(
     process.env.BAIDU_WEATHER_API_KEY?.trim() ||
       process.env.MAP_API_KEY?.trim() ||
-      (providerName !== "auto" ? process.env.WEATHER_API_KEY?.trim() : ""),
+      (providerName !== "auto" && providerName !== "qweather"
+        ? process.env.WEATHER_API_KEY?.trim()
+        : ""),
   );
 }
 
@@ -108,7 +110,17 @@ export async function fetchWeatherForQuery(
     return fetchViaBaidu(query);
   }
   if (provider === "qweather") {
-    return fetchViaQWeather(query);
+    if (!process.env.QWEATHER_API_HOST?.trim() && hasBaiduKey()) {
+      return fetchViaBaidu(query);
+    }
+    try {
+      return await fetchViaQWeather(query);
+    } catch (error) {
+      if (error instanceof WeatherProviderError && hasBaiduKey()) {
+        return fetchViaBaidu(query);
+      }
+      throw error;
+    }
   }
 
   // auto mode: prefer baidu when configured, fall back to qweather when applicable

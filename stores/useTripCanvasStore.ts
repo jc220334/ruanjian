@@ -25,6 +25,7 @@ export interface UndoSnapshot<T = unknown> {
 }
 
 export interface TripCanvasState {
+  activeTripId: string | null;
   activeDayIndex: number;
   hoveredItemId: string | null;
   selectedItemId: string | null;
@@ -44,6 +45,7 @@ export interface TripCanvasState {
 }
 
 const initialState: TripCanvasState = {
+  activeTripId: null,
   activeDayIndex: 1,
   hoveredItemId: null,
   selectedItemId: null,
@@ -107,9 +109,10 @@ export function useTripCanvasStore<T>(
 }
 
 export const tripCanvasActions = {
-  reset(dayIndex = 1) {
+  reset(dayIndex = 1, tripId: string | null = null) {
     state = {
       ...initialState,
+      activeTripId: tripId,
       activeDayIndex: dayIndex,
     };
     emit();

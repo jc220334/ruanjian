@@ -160,7 +160,9 @@ function hasBaiduKey(): boolean {
   return Boolean(
     process.env.BAIDU_WEATHER_API_KEY?.trim() ||
       process.env.MAP_API_KEY?.trim() ||
-      (providerName !== "auto" ? process.env.WEATHER_API_KEY?.trim() : ""),
+      (providerName !== "auto" && providerName !== "qweather"
+        ? process.env.WEATHER_API_KEY?.trim()
+        : ""),
   );
 }
 
@@ -307,9 +309,9 @@ export async function getAuthenticatedWeather(params: {
         tripId: parsed.tripId,
       });
 
-  if (providerName !== "auto") {
+  if (providerName === "baidu") {
     return fetchWeatherByProvider({
-      provider: providerName,
+      provider: "baidu",
       tripId: parsed.tripId,
       memberId: access.memberId,
       isPublicEditorial,
@@ -318,6 +320,47 @@ export async function getAuthenticatedWeather(params: {
       startDate: parsed.startDate,
       endDate: parsed.endDate,
     });
+  }
+
+  if (providerName === "qweather") {
+    if (!process.env.QWEATHER_API_HOST?.trim() && hasBaiduKey()) {
+      return fetchWeatherByProvider({
+        provider: "baidu",
+        tripId: parsed.tripId,
+        memberId: access.memberId,
+        isPublicEditorial,
+        districtId: parsed.districtId,
+        location: parsed.location,
+        startDate: parsed.startDate,
+        endDate: parsed.endDate,
+      });
+    }
+    try {
+      return await fetchWeatherByProvider({
+        provider: "qweather",
+        tripId: parsed.tripId,
+        memberId: access.memberId,
+        isPublicEditorial,
+        districtId: parsed.districtId,
+        location: parsed.location,
+        startDate: parsed.startDate,
+        endDate: parsed.endDate,
+      });
+    } catch (error) {
+      if (error instanceof WeatherProviderError && hasBaiduKey()) {
+        return fetchWeatherByProvider({
+          provider: "baidu",
+          tripId: parsed.tripId,
+          memberId: access.memberId,
+          isPublicEditorial,
+          districtId: parsed.districtId,
+          location: parsed.location,
+          startDate: parsed.startDate,
+          endDate: parsed.endDate,
+        });
+      }
+      throw error;
+    }
   }
 
   const candidates: Array<"baidu" | "qweather"> = hasBaiduKey()

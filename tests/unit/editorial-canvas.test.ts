@@ -9,12 +9,16 @@ import {
 } from "@/lib/editorial-trips";
 import { hydrateFinalPlanCoordinates } from "@/lib/editorial-plan-coordinates";
 import {
+  areBaiduPointsWithinViewport,
+  computeBaiduFitViewport,
   computeFitBounds,
   detectDayDetour,
   estimateTransitBetween,
   haversineKm,
   optimizeDayOrder,
+  projectBaiduPointToPixel,
   recalculateDayTransits,
+  toBd09Coords,
 } from "@/lib/geo-utils";
 import {
   demoFinalPlans,
@@ -95,6 +99,92 @@ describe("editorial canvas theme & geo utilities", () => {
     expect(fitted.zoom).toBeGreaterThan(9.2);
     expect(fitted.zoom).toBeLessThanOrEqual(15.2);
     expect(fitted.center[0]).toBeGreaterThan(120.34);
+  });
+
+  it("computes stable Baidu viewport for Qingdao Day 1 without zoom overshoot", () => {
+    const qingdaoDay1Bd: [number, number][] = [
+      [120.3198, 36.0604],
+      [120.3302, 36.0642],
+      [120.3358, 36.0631],
+      [120.3652, 36.0825],
+    ].map((pt) => toBd09Coords(pt as [number, number], "gcj02"));
+
+    for (const [w, h] of [
+      [720, 560],
+      [650, 380],
+    ]) {
+      const padding = {
+        top: Math.max(48, Math.min(82, Math.round(h * 0.16))),
+        right: Math.max(56, Math.min(96, Math.round(w * 0.16))),
+        bottom: Math.max(52, Math.min(82, Math.round(h * 0.16))),
+        left: Math.max(56, Math.min(96, Math.round(w * 0.16))),
+      };
+      const fitted = computeBaiduFitViewport(qingdaoDay1Bd, w, h, padding);
+      expect(fitted.zoom).toBeGreaterThanOrEqual(13.8);
+      expect(fitted.zoom).toBeLessThanOrEqual(15.5);
+      for (const pt of qingdaoDay1Bd) {
+        const px = projectBaiduPointToPixel(
+          pt,
+          fitted.center,
+          fitted.zoom,
+          w,
+          h,
+        );
+        expect(px.x).toBeGreaterThanOrEqual(padding.left - 2);
+        expect(px.x).toBeLessThanOrEqual(w - padding.right + 2);
+        expect(px.y).toBeGreaterThanOrEqual(padding.top - 2);
+        expect(px.y).toBeLessThanOrEqual(h - padding.bottom + 2);
+      }
+      expect(
+        areBaiduPointsWithinViewport(
+          qingdaoDay1Bd,
+          { center: fitted.center, zoom: fitted.zoom, width: w, height: h },
+          24,
+        ),
+      ).toBe(true);
+    }
+
+    // Single point and near-identical points clamp to singlePointZoom (<= maxZoom)
+    const single = computeBaiduFitViewport([qingdaoDay1Bd[0]!], 720, 560, 64);
+    expect(single.zoom).toBe(15);
+    const twin = computeBaiduFitViewport(
+      [qingdaoDay1Bd[0]!, [qingdaoDay1Bd[0]![0] + 0.00005, qingdaoDay1Bd[0]![1]]],
+      720,
+      560,
+      64,
+      { maxZoom: 14.2 },
+    );
+    expect(twin.zoom).toBe(14.2);
+
+    // Huge padding on small container is proportionally clamped
+    const compact = computeBaiduFitViewport(qingdaoDay1Bd, 260, 220, {
+      top: 120,
+      right: 140,
+      bottom: 120,
+      left: 140,
+    });
+    expect(Number.isFinite(compact.zoom)).toBe(true);
+    expect(compact.zoom).toBeGreaterThanOrEqual(7);
+    expect(compact.zoom).toBeLessThanOrEqual(16.5);
+
+    // Containment returns false when a road detour extends outside viewport
+    const desktopFit = computeBaiduFitViewport(qingdaoDay1Bd, 720, 560, 64);
+    const detourPoint: [number, number] = [
+      desktopFit.center[0] + 0.18,
+      desktopFit.center[1] + 0.12,
+    ];
+    expect(
+      areBaiduPointsWithinViewport(
+        [...qingdaoDay1Bd, detourPoint],
+        {
+          center: desktopFit.center,
+          zoom: desktopFit.zoom,
+          width: 720,
+          height: 560,
+        },
+        24,
+      ),
+    ).toBe(false);
   });
 
   it("detects detours and optimizes route distance", () => {

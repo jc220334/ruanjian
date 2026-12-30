@@ -67,11 +67,31 @@ export interface BMapGLMapInstance {
     options?: {
       margins?: [number, number, number, number];
       enableAnimation?: boolean;
+      noAnimation?: boolean;
       zoomFactor?: number;
+      delay?: number;
     },
   ): void;
+  getViewport?(
+    points: BMapGLPoint[],
+    options?: {
+      margins?: [number, number, number, number];
+      zoomFactor?: number;
+    },
+  ): { center: BMapGLPoint; zoom: number };
+  setCenter?(
+    point: BMapGLPoint,
+    options?: { noAnimation?: boolean; callback?: () => void },
+  ): void;
   panTo?(point: BMapGLPoint): void;
-  setZoom?(zoom: number): void;
+  setZoom?(
+    zoom: number,
+    options?: {
+      noAnimation?: boolean;
+      zoomCenter?: BMapGLPoint;
+      callback?: () => void;
+    },
+  ): void;
   flyTo?(point: BMapGLPoint, zoom?: number): void;
   setTilt(tilt: number): void;
   getZoom(): number;

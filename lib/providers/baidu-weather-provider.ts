@@ -250,7 +250,7 @@ function resolveApiKey(override: string | undefined): string {
     override !== undefined
       ? override
       : process.env.BAIDU_WEATHER_API_KEY?.trim() ||
-        (providerName === "auto"
+        (providerName === "auto" || providerName === "qweather"
           ? process.env.MAP_API_KEY?.trim()
           : process.env.WEATHER_API_KEY?.trim() ||
             process.env.MAP_API_KEY?.trim()) ||
@@ -449,6 +449,9 @@ const CITY_DISTRICT_IDS: Record<string, string> = {
   西宁: "630100",
   拉萨: "540100",
   长春: "220100",
+  洛阳: "410300",
+  秦皇岛: "130300",
+  乌镇: "330483",
 };
 
 function resolveStaticDistrictId(
