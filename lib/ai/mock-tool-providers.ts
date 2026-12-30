@@ -14,6 +14,9 @@ import {
   fetchWeatherForQuery,
   mockRideProvider,
   mockTransportProvider,
+  quoteRideWithBaiduEstimate,
+  searchRealHotels,
+  searchTransportWithBaiduEstimate,
 } from "@/lib/providers";
 import { findAttractionRule } from "@/lib/rag";
 
@@ -24,6 +27,8 @@ export function createMockToolHandlers(
   context: PlanAgentContext,
   options: {
     liveWeather?: boolean;
+    liveMaps?: boolean;
+    liveHotels?: boolean;
     mcpBridge?: McpToolBridge;
     enableRagAttractionRules?: boolean;
   } = {},
@@ -31,6 +36,10 @@ export function createMockToolHandlers(
   const baseHandlers: ToolHandlerMap = {
     search_transport: async (rawArgs) => {
       const args = SearchTransportInputSchema.parse(rawArgs);
+      if (options.liveMaps) {
+        const estimated = await searchTransportWithBaiduEstimate(args);
+        if (estimated) return estimated;
+      }
       return mockTransportProvider.search(args);
     },
     quote_transport: async (rawArgs) => {
@@ -41,11 +50,21 @@ export function createMockToolHandlers(
       }
       return {
         offer,
-        sourceKind: "mock_adapter" as const,
+        sourceKind:
+          offer.confidence === "estimated"
+            ? ("heuristic_estimate" as const)
+            : ("mock_adapter" as const),
       };
     },
     search_hotels: async (rawArgs) => {
-      SearchHotelsInputSchema.parse(rawArgs);
+      const args = SearchHotelsInputSchema.parse(rawArgs);
+      if (options.liveHotels) {
+        const real = await searchRealHotels({
+          destination: args.destination,
+          maxPriceCents: args.maxPriceCents,
+        });
+        if (real) return real;
+      }
       return {
         hotels: [
           {
@@ -189,6 +208,12 @@ export function createMockToolHandlers(
     }),
     quote_ride: async (rawArgs) => {
       const args = QuoteRideInputSchema.parse(rawArgs);
+      if (options.liveMaps) {
+        const estimated = await quoteRideWithBaiduEstimate(args, {
+          city: context.destination,
+        });
+        if (estimated) return estimated;
+      }
       return mockRideProvider.quote(args);
     },
     create_ride_order_draft: async (rawArgs) => {

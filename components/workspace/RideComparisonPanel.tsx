@@ -17,6 +17,7 @@ type RideQuoteItem = {
   estimatedPriceCents: number;
   estimatedDurationMinutes: number;
   pickupEtaMinutes?: number;
+  cancellationPolicy?: string;
   confidence: string;
 };
 
@@ -241,7 +242,10 @@ export function RideComparisonPanel({
         </span>
       </div>
       <p className="hint" style={{ padding: 0 }}>
-        普通五座车最多核载 4 名乘客；系统自动排除不合规车型并比较七座、两辆车及公交组合的人均成本。报价来自模拟适配器，确认后不触发真实派车扣费。
+        普通五座车最多核载 4 名乘客；系统自动排除不合规车型并比较七座、两辆车及公交组合的人均成本。
+        {result?.provider === "baidu-ride-estimate"
+          ? " 当前报价基于百度路网距离与出租车计价估算，请以叫车平台实时报价为准。"
+          : " 优先使用百度路网距离与出租车计价估算，未命中时回退至模拟适配器；确认后不触发真实派车扣费。"}
       </p>
 
       <div className="form-grid" style={{ marginTop: "0.75rem" }}>
@@ -356,12 +360,21 @@ export function RideComparisonPanel({
               >
                 <div className="ride-option-head">
                   <strong>{quote.vehicleType}</strong>
-                  <span className="pill-badge">{quote.confidence}</span>
+                  <span className="pill-badge">
+                    {quote.provider.startsWith("baidu-")
+                      ? "百度路网估算"
+                      : quote.confidence}
+                  </span>
                 </div>
                 <div className="ride-option-price tabular-nums">
                   <span>{money(quote.estimatedPriceCents)}</span>
                   <small>人均约 {money(perPerson)} · {quote.estimatedDurationMinutes} 分钟</small>
                 </div>
+                {quote.cancellationPolicy && (
+                  <p className="hint" style={{ padding: 0, margin: "0.25rem 0 0", fontSize: "0.78rem" }}>
+                    {quote.cancellationPolicy}
+                  </p>
+                )}
                 {detail && detail.assignments.length > 0 && (
                   <ul className="ride-assignment-list">
                     {detail.assignments.map((a) => (
@@ -372,7 +385,9 @@ export function RideComparisonPanel({
                     ))}
                   </ul>
                 )}
-                {quote.quoteId && quote.provider !== "mock-public-transit" && (
+                {quote.quoteId &&
+                  quote.provider !== "mock-public-transit" &&
+                  quote.provider !== "baidu-public-transit" && (
                   <button
                     type="button"
                     className="mini-action-btn"

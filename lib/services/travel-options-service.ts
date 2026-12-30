@@ -26,7 +26,10 @@ import {
 import {
   mockRideProvider,
   mockTransportProvider,
+  quoteRideWithBaiduEstimate,
+  resolveRideProviderMode,
   RideProviderError,
+  searchTransportWithBaiduEstimate,
 } from "@/lib/providers";
 
 type TravelMember = {
@@ -37,6 +40,7 @@ type TravelMember = {
 type TravelContext = {
   isDemo: boolean;
   tripId: string;
+  destination?: string;
   actor: TravelMember;
   members: TravelMember[];
 };
@@ -84,6 +88,7 @@ async function resolveTravelContext(
     return {
       isDemo: true,
       tripId,
+      destination: "青岛",
       actor: {
         id: member.id,
         role: member.role === "organizer" ? "organizer" : "member",
@@ -97,14 +102,22 @@ async function resolveTravelContext(
 
   if (isDatabaseMode()) {
     const context = await getActiveMemberContext(request, tripId);
-    const dbMembers = await prisma.member.findMany({
-      where: { tripId },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, role: true },
-    });
+    const [dbMembers, dbTrip] = await Promise.all([
+      prisma.member.findMany({
+        where: { tripId },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, role: true },
+      }),
+      prisma.trip.findUnique({
+        where: { id: tripId },
+        select: { destination: true, destinationPreference: true },
+      }),
+    ]);
     return {
       isDemo: false,
       tripId,
+      destination:
+        dbTrip?.destination ?? dbTrip?.destinationPreference ?? undefined,
       actor: {
         id: context.member.id,
         role: context.member.role === "organizer" ? "organizer" : "member",
@@ -254,16 +267,16 @@ async function loadTripOrder(
   return mockRideProvider.getOrder(orderId);
 }
 
-function requireMockRideProvider() {
-  const mode = process.env.RIDE_PROVIDER_MODE ?? "mock";
-  if (mode !== "mock") {
+function requireRideProvider() {
+  const mode = resolveRideProviderMode();
+  if (mode !== "mock" && mode !== "auto" && mode !== "baidu_estimate") {
     throw new MockServiceError(
       503,
       "RIDE_PROVIDER_NOT_CONFIGURED",
       `打车Provider模式${mode}尚未完成真实接口配置`,
     );
   }
-  return mockRideProvider;
+  return { mode, provider: mockRideProvider };
 }
 
 export async function searchTransportOptions(params: {
@@ -309,6 +322,26 @@ export async function searchTransportOptions(params: {
       await mcpBridge.close();
     }
   }
+  const transportMode = (process.env.TRANSPORT_PROVIDER_MODE ?? "auto")
+    .trim()
+    .toLowerCase();
+  if (
+    !ctx.isDemo &&
+    transportMode !== "mock" &&
+    process.env.MAP_API_KEY?.trim() &&
+    process.env.VITEST !== "true"
+  ) {
+    const estimated = await searchTransportWithBaiduEstimate(input);
+    if (estimated) {
+      return {
+        tripId: params.tripId,
+        isDemo: ctx.isDemo,
+        provider: "baidu-transport-estimate",
+        sourceKind: estimated.sourceKind,
+        offers: estimated.offers,
+      };
+    }
+  }
   const result = await mockTransportProvider.search(input);
   return {
     tripId: params.tripId,
@@ -341,7 +374,7 @@ export async function quoteRideOptions(params: {
     sourceKind: ToolProviderSourceKind;
   } | null = null;
   let providerName = mockRideProvider.name;
-  let providerForLinks: ReturnType<typeof requireMockRideProvider> | null = null;
+  let providerForLinks: typeof mockRideProvider | null = null;
 
   const mcpConfig = readMcpBridgeConfigFromEnv();
   if (mcpConfig.enabled) {
@@ -368,10 +401,26 @@ export async function quoteRideOptions(params: {
   }
 
   if (!result) {
-    const provider = requireMockRideProvider();
+    const { mode, provider } = requireRideProvider();
     providerForLinks = provider;
-    providerName = provider.name;
-    result = await provider.quote(input);
+    const shouldTryBaidu =
+      mode === "baidu_estimate" ||
+      (mode === "auto" &&
+        Boolean(process.env.MAP_API_KEY?.trim()) &&
+        process.env.VITEST !== "true");
+    if (shouldTryBaidu) {
+      const estimated = await quoteRideWithBaiduEstimate(input, {
+        city: ctx.destination,
+      });
+      if (estimated) {
+        result = estimated;
+        providerName = "baidu-ride-estimate";
+      }
+    }
+    if (!result) {
+      providerName = provider.name;
+      result = await provider.quote(input);
+    }
   }
   await Promise.all(
     result.quotes.map((quote) => saveTripQuote(ctx, quote)),
@@ -383,7 +432,23 @@ export async function quoteRideOptions(params: {
           { length: input.passengerCount },
           (_, index) => `passenger-${index + 1}`,
         );
+  const twoCarSibling = result.quotes.find(
+    (q) => q.vehicleType === "两辆标准轿车组合",
+  );
+  const sedanSibling = result.quotes.find(
+    (q) => q.vehicleType === "普通五座车",
+  );
+  const derivedSingleCarCents = sedanSibling
+    ? sedanSibling.estimatedPriceCents
+    : twoCarSibling
+      ? Math.round(twoCarSibling.estimatedPriceCents / 2)
+      : 3600;
   const optionDetails = result.quotes.map((quote) => {
+    const halfTwoCar = Math.round(quote.estimatedPriceCents / 2);
+    const mixedCarCents = Math.min(
+      quote.estimatedPriceCents,
+      derivedSingleCarCents,
+    );
     const assignments =
       quote.vehicleType === "七座商务车"
         ? [
@@ -402,14 +467,14 @@ export async function quoteRideOptions(params: {
                 vehicleType: "标准轿车",
                 maxPassengers: 4,
                 passengerIds: passengerIds.slice(0, 4),
-                estimatedPriceCents: 4000,
+                estimatedPriceCents: halfTwoCar,
               },
               {
                 label: "车辆2",
                 vehicleType: "标准轿车",
                 maxPassengers: 4,
                 passengerIds: passengerIds.slice(4, 8),
-                estimatedPriceCents: 4000,
+                estimatedPriceCents: quote.estimatedPriceCents - halfTwoCar,
               },
             ]
           : quote.vehicleType === "部分打车+公共交通"
@@ -419,7 +484,7 @@ export async function quoteRideOptions(params: {
                   vehicleType: "标准轿车",
                   maxPassengers: 4,
                   passengerIds: passengerIds.slice(0, 4),
-                  estimatedPriceCents: 3600,
+                  estimatedPriceCents: mixedCarCents,
                 },
                 {
                   label: "公共交通",
@@ -431,7 +496,7 @@ export async function quoteRideOptions(params: {
                   passengerIds: passengerIds.slice(4),
                   estimatedPriceCents: Math.max(
                     0,
-                    quote.estimatedPriceCents - 3600,
+                    quote.estimatedPriceCents - mixedCarCents,
                   ),
                 },
               ]
@@ -472,6 +537,7 @@ export async function quoteRideOptions(params: {
       url:
         !providerForLinks ||
         quote.provider === "mock-public-transit" ||
+        quote.provider === "baidu-public-transit" ||
         quote.vehicleType === "公共交通组合"
           ? null
           : quote.quoteId
@@ -505,7 +571,7 @@ export async function createRideOrderDraft(params: {
     );
   }
   const input = parsed.data;
-  const provider = requireMockRideProvider();
+  const { provider } = requireRideProvider();
   const passengerIds =
     input.passengerIds ?? ctx.members.map((item) => item.id);
   const uniquePassengerIds = Array.from(new Set(passengerIds));
@@ -628,7 +694,7 @@ export async function confirmRideOrder(params: {
   body: unknown;
 }) {
   const ctx = await resolveTravelContext(params.request, params.tripId);
-  const provider = requireMockRideProvider();
+  const { provider } = requireRideProvider();
 
   if (
     !params.body ||
@@ -711,13 +777,15 @@ export async function confirmRideOrder(params: {
   return {
     tripId: params.tripId,
     isDemo: ctx.isDemo,
-    provider: provider.name,
+    provider: order.provider,
     order,
     confirmationAccepted: true,
     dispatchPerformed: false,
     message: ctx.isDemo
       ? "演示模式已校验用户确认，但未向真实打车平台派车。"
-      : "已校验用户确认并保存模拟叫车状态，当前未向真实打车平台派车。",
+      : order.provider.startsWith("baidu-")
+        ? "已校验用户确认并保存基于百度路网估价的打车记录，当前未向真实打车平台派车，请唤起地图或叫车平台下单。"
+        : "已校验用户确认并保存模拟叫车状态，当前未向真实打车平台派车。",
     requestId: `ride-confirm-${randomUUID()}`,
   };
 }
@@ -728,7 +796,7 @@ export async function getRideOrder(params: {
   orderId: string;
 }) {
   const ctx = await resolveTravelContext(params.request, params.tripId);
-  const provider = requireMockRideProvider();
+  requireRideProvider();
   const order = await loadTripOrder(ctx, params.orderId);
   if (!order) {
     throw new MockServiceError(404, "RIDE_ORDER_NOT_FOUND", "找不到打车订单");
@@ -736,7 +804,7 @@ export async function getRideOrder(params: {
   return {
     tripId: params.tripId,
     isDemo: ctx.isDemo,
-    provider: provider.name,
+    provider: order.provider,
     order,
   };
 }

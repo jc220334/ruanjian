@@ -331,6 +331,16 @@ export async function generatePlansWithTools(params: {
     liveWeather:
       config.mode === "live" &&
       process.env.WEATHER_PROVIDER_MODE === "live",
+    liveMaps:
+      config.mode === "live" &&
+      Boolean(process.env.MAP_API_KEY?.trim()) &&
+      process.env.VITEST !== "true",
+    liveHotels:
+      config.mode === "live" &&
+      Boolean(
+        process.env.AMAP_API_KEY?.trim() || process.env.MAP_API_KEY?.trim(),
+      ) &&
+      process.env.VITEST !== "true",
     mcpBridge,
   });
   let usedFallback = false;

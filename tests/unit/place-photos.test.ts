@@ -7,6 +7,7 @@ import {
   splitScheduleTitle,
 } from "@/lib/place-photos";
 import {
+  fetchAmapPlacePhoto,
   resetPlacePhotoCacheForTests,
   resolvePlacePhoto,
 } from "@/lib/services/place-photo-service";
@@ -158,6 +159,88 @@ describe("place photo catalog, title cleaning & Wikimedia resolver", () => {
     });
     expect(second.cached).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves AMap POI v5 photos, upgrades http to https, filters svgs, and falls back to Wikimedia", async () => {
+    const amapFetch = vi.fn<typeof fetch>(async () =>
+      new Response(
+        JSON.stringify({
+          status: "1",
+          pois: [
+            {
+              id: "B001",
+              name: "即墨古城",
+              photos: [
+                { url: "https://store.is.autonavi.com/showpic/logo.svg" },
+                { url: "http://store.is.autonavi.com/showpic/jimo123456" },
+              ],
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const direct = await fetchAmapPlacePhoto({
+      name: "即墨古城",
+      city: "青岛",
+      apiKey: "amap-test-key",
+      fetchImpl: amapFetch,
+    });
+    expect(direct?.status).toBe("found");
+    expect(direct?.source).toBe("amap");
+    expect(direct?.url).toBe("https://store.is.autonavi.com/showpic/jimo123456");
+
+    const resolved = await resolvePlacePhoto({
+      name: "即墨古城",
+      city: "青岛",
+      mode: "live",
+      amapApiKey: "amap-test-key",
+      fetchImpl: amapFetch,
+    });
+    expect(resolved.source).toBe("amap");
+    expect(resolved.url).toBe("https://store.is.autonavi.com/showpic/jimo123456");
+
+    // Fallback to Wikimedia when AMap returns empty photos
+    resetPlacePhotoCacheForTests();
+    const fallbackFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "1", pois: [{ name: "即墨古城", photos: [] }] }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            query: {
+              pages: {
+                "1": {
+                  index: 1,
+                  title: "即墨古城",
+                  thumbnail: {
+                    source:
+                      "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Jimo_Fallback.jpg/480px-Jimo_Fallback.jpg",
+                  },
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const fellBack = await resolvePlacePhoto({
+      name: "即墨古城",
+      city: "青岛",
+      mode: "live",
+      amapApiKey: "amap-test-key",
+      fetchImpl: fallbackFetch,
+    });
+    expect(fellBack.status).toBe("found");
+    expect(fellBack.source).toBe("wikimedia");
+    expect(fellBack.url).toContain("Jimo_Fallback.jpg");
+    expect(fallbackFetch).toHaveBeenCalledTimes(2);
   });
 
   it("assigns distinct cover images for ancient town vs Qingdao and falls back by theme", () => {

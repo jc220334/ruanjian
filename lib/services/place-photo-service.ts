@@ -289,13 +289,158 @@ async function writeDbCache(key: string, value: PlacePhotoResult): Promise<void>
   }
 }
 
+function isCleanAmapPhotoUrl(rawUrl: string): string | null {
+  if (!rawUrl || !rawUrl.trim()) return null;
+  let normalized = rawUrl.trim();
+  if (normalized.startsWith("http://store.is.autonavi.com/")) {
+    normalized = `https://${normalized.slice("http://".length)}`;
+  } else if (normalized.startsWith("http://aos-cdn-image.amap.com/")) {
+    normalized = `https://${normalized.slice("http://".length)}`;
+  }
+  if (!normalized.startsWith("https://")) {
+    return null;
+  }
+  const lower = normalized.toLowerCase();
+  if (lower.endsWith(".svg") || lower.includes(".svg/")) return null;
+  if (
+    /(map|logo|flag|coat_of_arms|icon|locator|blank|diagram|chart|emblem|seal|stamp)/.test(
+      lower,
+    )
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+type AmapPhotoItem = {
+  title?: string;
+  url?: string;
+};
+
+type AmapPoiItem = {
+  id?: string;
+  name?: string;
+  cityname?: string;
+  photos?: AmapPhotoItem[];
+};
+
+type AmapPlaceSearchResponse = {
+  status?: string;
+  info?: string;
+  pois?: AmapPoiItem[];
+};
+
+export async function fetchAmapPlacePhoto(params: {
+  name: string;
+  city?: string;
+  apiKey?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<PlacePhotoResult | null> {
+  const apiKey = (params.apiKey ?? process.env.AMAP_API_KEY ?? "").trim();
+  if (!apiKey) return null;
+
+  const cleanName = splitScheduleTitle(params.name).displayName;
+  if (!cleanName) return null;
+  const coreName = stripGenericSuffix(cleanName);
+  const city = params.city?.trim() ?? "";
+
+  const searchParams = new URLSearchParams({
+    keywords: cleanName,
+    page_size: "5",
+    show_fields: "photos",
+    key: apiKey,
+  });
+  if (city) {
+    searchParams.set("region", city);
+    searchParams.set("city_limit", "true");
+  }
+
+  const url = `https://restapi.amap.com/v5/place/text?${searchParams.toString()}`;
+  const fetchImpl = params.fetchImpl ?? fetch;
+
+  let data: AmapPlaceSearchResponse;
+  try {
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    data = (await response.json()) as AmapPlaceSearchResponse;
+  } catch {
+    return null;
+  }
+
+  if (data.status !== "1" || !Array.isArray(data.pois) || data.pois.length === 0) {
+    return null;
+  }
+
+  const pickPhotoFromPoi = (poi: AmapPoiItem): string | null => {
+    if (!Array.isArray(poi.photos)) return null;
+    for (const photo of poi.photos) {
+      const cleaned = photo.url ? isCleanAmapPhotoUrl(photo.url) : null;
+      if (cleaned) return cleaned;
+    }
+    return null;
+  };
+
+  let matchedPoi: AmapPoiItem | null = null;
+  let matchedUrl: string | null = null;
+
+  // Prefer exact/core-name match
+  for (const poi of data.pois) {
+    const title = poi.name?.trim() ?? "";
+    if (!title) continue;
+    const photoUrl = pickPhotoFromPoi(poi);
+    if (!photoUrl) continue;
+    const coreTitle = stripGenericSuffix(title);
+    const isMatch =
+      title.includes(cleanName) ||
+      cleanName.includes(title) ||
+      (coreName.length >= 2 &&
+        (coreTitle.includes(coreName) ||
+          (coreTitle.length >= 2 && coreName.includes(coreTitle))));
+    if (isMatch) {
+      matchedPoi = poi;
+      matchedUrl = photoUrl;
+      break;
+    }
+  }
+
+  // Fallback to first valid photo in the requested city
+  if (!matchedUrl && city) {
+    for (const poi of data.pois) {
+      const photoUrl = pickPhotoFromPoi(poi);
+      if (photoUrl) {
+        matchedPoi = poi;
+        matchedUrl = photoUrl;
+        break;
+      }
+    }
+  }
+
+  if (!matchedPoi || !matchedUrl) {
+    return null;
+  }
+
+  return {
+    status: "found",
+    url: matchedUrl,
+    source: "amap",
+    sourceLabel: "高德实景",
+    attribution: matchedPoi.name ? `高德地图 · ${matchedPoi.name}` : "高德地图",
+    license: "AMap POI",
+    cached: false,
+  };
+}
+
 /**
  * 统一景点实景图解析（四级漏斗）：
  * L1: 本地内置图库精确匹配（零延迟）
  * L2: 内存缓存 + Prisma MapCacheEntry 持久化缓存（30 天有效 / 未命中 24 小时负缓存）
  * L3: 联网 Provider 链
- *     - 预留组合 B 扩展口：若配置 AMAP_API_KEY，可在此链首位追加高德 POI v5 photos Provider
- *     - 当前组合 A：Wikimedia 中文维基词条 + Commons 500m 地理邻近检索（免 Key）
+ *     - 优先：高德 POI v5 photos（配置 AMAP_API_KEY 时自动启用）
+ *     - 兜底：Wikimedia 中文维基词条 + Commons 500m 地理邻近检索（免 Key）
  * L4: 返回 status="none"，前端渲染手账场景圆章兜底
  */
 export async function resolvePlacePhoto(params: {
@@ -305,6 +450,7 @@ export async function resolvePlacePhoto(params: {
   lat?: number;
   lng?: number;
   mode?: "live" | "local";
+  amapApiKey?: string;
   fetchImpl?: typeof fetch;
 }): Promise<PlacePhotoResult> {
   const cleanName = splitScheduleTitle(params.name).displayName;
@@ -380,15 +526,33 @@ export async function resolvePlacePhoto(params: {
     return existing;
   }
 
+  const effectiveAmapKey =
+    params.amapApiKey !== undefined
+      ? params.amapApiKey.trim()
+      : process.env.VITEST === "true"
+        ? ""
+        : (process.env.AMAP_API_KEY ?? "").trim();
+
   const task = (async (): Promise<PlacePhotoResult> => {
     try {
-      const result = await fetchWikimediaPlacePhoto({
-        name: cleanName,
-        city: params.city,
-        lat: params.lat,
-        lng: params.lng,
-        fetchImpl: params.fetchImpl,
-      });
+      let result: PlacePhotoResult | null = null;
+      if (effectiveAmapKey) {
+        result = await fetchAmapPlacePhoto({
+          name: cleanName,
+          city: params.city,
+          apiKey: effectiveAmapKey,
+          fetchImpl: params.fetchImpl,
+        });
+      }
+      if (!result || result.status !== "found") {
+        result = await fetchWikimediaPlacePhoto({
+          name: cleanName,
+          city: params.city,
+          lat: params.lat,
+          lng: params.lng,
+          fetchImpl: params.fetchImpl,
+        });
+      }
       memCache.set(key, {
         value: result,
         expiresAtMs:

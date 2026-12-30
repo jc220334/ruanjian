@@ -17,6 +17,14 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "upload.wikimedia.org",
       },
+      {
+        protocol: "https",
+        hostname: "store.is.autonavi.com",
+      },
+      {
+        protocol: "https",
+        hostname: "aos-cdn-image.amap.com",
+      },
     ],
   },
   allowedDevOrigins: [
