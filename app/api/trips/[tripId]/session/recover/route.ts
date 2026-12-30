@@ -5,7 +5,10 @@ import {
   apiSuccess,
   appendSetCookies,
 } from "@/lib/api-response";
-import { buildSessionSetCookies } from "@/lib/auth/session";
+import {
+  buildMiniProgramSessionPayload,
+  buildSessionSetCookies,
+} from "@/lib/auth/session";
 import { recoverMemberSession } from "@/lib/db-services/member-service";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { handleRouteError } from "@/lib/route-error";
@@ -52,6 +55,11 @@ export async function POST(
     const response = apiSuccess({
       member: recovered.member,
       nextPage: `/trips/${tripId}/collaborate`,
+      ...buildMiniProgramSessionPayload(
+        request,
+        recovered.token,
+        recovered.expiresAt,
+      ),
     });
 
     return appendSetCookies(

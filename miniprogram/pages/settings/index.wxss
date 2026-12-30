@@ -1,0 +1,21 @@
+.accent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 14rpx 24rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+
+.accent-pill.active {
+  background: #f8fafc;
+}
+
+.accent-dot {
+  width: 22rpx;
+  height: 22rpx;
+  border-radius: 50%;
+}

@@ -1,0 +1,186 @@
+<view class="page-container has-footer">
+  <view wx:if="{{loading}}" class="skeleton-card">
+    <view class="skeleton-line mid"></view>
+    <view class="skeleton-line short"></view>
+  </view>
+
+  <view wx:elif="{{error}}" class="banner banner-danger">{{error}}</view>
+
+  <block wx:elif="{{finalPlan}}">
+    <view wx:if="{{offlineMode}}" class="banner banner-warn">
+      当前网络不可用，正在展示本地离线缓存快照（缓存于 {{cachedAt}}）。
+    </view>
+
+    <!-- 顶部行程摘要 -->
+    <view class="card card-accent">
+      <view class="row-between" style="margin-bottom: 8rpx;">
+        <text class="pill" style="background: rgba(255,255,255,0.18); color: #fff;">第 {{finalPlan.version}} 版 · 共享行程</text>
+        <button class="btn btn-secondary btn-sm" bindtap="toggleMine">
+          {{mineOnly ? '查看全部' : '只看我的'}}
+        </button>
+      </view>
+      <view style="font-size: 34rpx; font-weight: 800; margin-bottom: 8rpx;">{{finalPlan.title}}</view>
+      <view wx:if="{{weatherText}}" style="font-size: 24rpx; color: rgba(255,255,255,0.82);">
+        天气参考：{{weatherText}}
+      </view>
+      <view wx:if="{{hasRainRisk}}" class="rain-alert row-between" bindtap="goLiveChanges">
+        <text style="font-size: 24rpx;">预报有降雨风险，可一键发起室内应急方案</text>
+        <text class="pill" style="background: #fffbeb; color: #b45309;">去应变 →</text>
+      </view>
+    </view>
+
+    <!-- 4 子标签 -->
+    <view class="tabs">
+      <view class="tab-item {{activeTab === 'itinerary' ? 'active' : ''}}" data-tab="itinerary" bindtap="switchTab">行程/地图</view>
+      <view class="tab-item {{activeTab === 'tasks' ? 'active' : ''}}" data-tab="tasks" bindtap="switchTab">任务分工</view>
+      <view class="tab-item {{activeTab === 'costs' ? 'active' : ''}}" data-tab="costs" bindtap="switchTab">费用/AA</view>
+      <view class="tab-item {{activeTab === 'share' ? 'active' : ''}}" data-tab="share" bindtap="switchTab">播报</view>
+    </view>
+
+    <!-- Tab 1: 行程与原生地图 -->
+    <block wx:if="{{activeTab === 'itinerary'}}">
+      <view wx:if="{{mapMarkers.length}}" class="card" style="padding: 0; overflow: hidden;">
+        <map
+          class="plan-map"
+          latitude="{{mapLatitude}}"
+          longitude="{{mapLongitude}}"
+          scale="12"
+          markers="{{mapMarkers}}"
+          polyline="{{mapPolyline}}"
+          include-points="{{mapIncludePoints}}"
+        />
+      </view>
+
+      <view class="card">
+        <view class="section-title" style="margin-bottom: 14rpx;">共同主干时间轴</view>
+        <view wx:for="{{decoratedSegments}}" wx:key="id" class="seg-item">
+          <view class="row-between">
+            <view class="row flex-1">
+              <text class="seg-dot">{{item.indexLabel}}</text>
+              <view class="flex-1">
+                <view style="font-weight: 700;">{{item.title}}</view>
+                <view class="muted">{{item.timeRangeLabel}}{{item.location ? ' · ' + item.location : ''}}</view>
+              </view>
+            </view>
+            <button wx:if="{{item.hasCoords}}" class="btn btn-soft btn-sm" data-idx="{{index}}" bindtap="openSegmentLocation">导航</button>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{finalPlan.branches && finalPlan.branches.length}}" class="card card-branch">
+        <view class="section-title" style="margin-bottom: 12rpx; color: #c53d1e;">个人 / 分支安排</view>
+        <view wx:for="{{finalPlan.branches}}" wx:key="id" class="seg-item">
+          <view style="font-weight: 700;">{{item.title}}</view>
+          <view class="muted">{{item.detail}}</view>
+        </view>
+      </view>
+    </block>
+
+    <!-- Tab 2: 任务看板 -->
+    <block wx:elif="{{activeTab === 'tasks'}}">
+      <view class="card">
+        <view class="row">
+          <input class="input flex-1" style="min-height: 70rpx;" placeholder="新增任务，如：带雨伞、订门票" value="{{newTaskTitle}}" data-field="newTaskTitle" bindinput="onInput" />
+          <button class="btn btn-primary btn-sm" loading="{{taskBusy}}" bindtap="onCreateTask">添加</button>
+        </view>
+      </view>
+
+      <view class="card">
+        <view class="section-header">
+          <view class="section-title">分工清单</view>
+          <text class="section-subtitle">{{tasks.length}} 项</text>
+        </view>
+        <view wx:if="{{!tasks.length}}" class="muted">暂无任务。</view>
+        <view wx:for="{{tasks}}" wx:key="id" class="seg-item row-between">
+          <view class="flex-1" data-id="{{item.id}}" data-status="{{item.status}}" bindtap="onCycleTaskStatus">
+            <view style="font-weight: 600; {{item.status === 'done' ? 'text-decoration: line-through; color: #94a3b8;' : ''}}">
+              {{item.title}}
+            </view>
+            <view class="row" style="margin-top: 6rpx;">
+              <text class="pill">{{item.categoryLabel}}</text>
+              <text class="pill {{item.status === 'done' ? 'pill-success' : item.status === 'in_progress' ? 'pill-accent' : 'pill-warn'}}">{{item.statusLabel}}</text>
+            </view>
+          </view>
+          <button class="btn btn-danger btn-sm" data-id="{{item.id}}" bindtap="onDeleteTask">删</button>
+        </view>
+      </view>
+    </block>
+
+    <!-- Tab 3: 费用账本与 AA 清分 -->
+    <block wx:elif="{{activeTab === 'costs'}}">
+      <view wx:if="{{ledger}}" class="card row-between">
+        <view>
+          <view class="muted">账本总计</view>
+          <view style="font-size: 36rpx; font-weight: 800;">{{ledger.totalLabel}}</view>
+        </view>
+        <view style="text-align: right;">
+          <view class="muted">共同支出</view>
+          <view style="font-size: 28rpx; font-weight: 700;">{{ledger.sharedLabel}}</view>
+        </view>
+      </view>
+
+      <view class="card">
+        <view class="row-between" style="margin-bottom: 14rpx;">
+          <view class="section-title" style="font-size: 29rpx;">记一笔消费</view>
+          <button class="btn btn-accent btn-sm" loading="{{ocrBusy}}" bindtap="onScanReceipt">拍照识小票</button>
+        </view>
+        <view class="field">
+          <input class="input" placeholder="项目名称，如：海鲜晚餐" value="{{costTitle}}" data-field="costTitle" bindinput="onInput" />
+        </view>
+        <view class="row" style="margin-bottom: 14rpx;">
+          <input class="input flex-1" type="digit" placeholder="金额（元）" value="{{costAmountYuan}}" data-field="costAmountYuan" bindinput="onInput" />
+          <view class="row">
+            <text class="chip {{costScope === 'shared' ? 'active' : ''}}" style="margin: 0; padding: 12rpx 18rpx;" data-scope="shared" bindtap="selectCostScope">共同</text>
+            <text class="chip {{costScope === 'personal' ? 'active' : ''}}" style="margin: 0; padding: 12rpx 18rpx;" data-scope="personal" bindtap="selectCostScope">个人</text>
+          </view>
+        </view>
+        <button class="btn btn-primary btn-block" loading="{{costBusy}}" bindtap="onCreateCost">保存记账</button>
+      </view>
+
+      <view wx:if="{{transfers.length}}" class="card">
+        <view class="section-title" style="margin-bottom: 12rpx;">最少转账 AA 清分</view>
+        <view wx:for="{{transfers}}" wx:key="key" class="seg-item row-between">
+          <view class="flex-1">
+            <view style="font-weight: 600;">{{item.fromName}} → {{item.toName}}</view>
+            <view class="muted">应付 {{item.amountLabel}}</view>
+          </view>
+          <button
+            class="btn btn-sm {{item.settled ? 'btn-success' : 'btn-soft'}}"
+            data-key="{{item.transferKey}}"
+            data-settled="{{item.settled}}"
+            bindtap="onToggleTransfer"
+          >{{item.settled ? '已结清' : '标记结清'}}</button>
+        </view>
+      </view>
+
+      <view class="card">
+        <view class="section-title" style="margin-bottom: 12rpx;">消费明细</view>
+        <view wx:if="{{!costItems.length}}" class="muted">暂无记账记录。</view>
+        <view wx:for="{{costItems}}" wx:key="id" class="seg-item row-between">
+          <view class="flex-1">
+            <view style="font-weight: 600;">{{item.title}}</view>
+            <text class="pill">{{item.scopeLabel}}</text>
+          </view>
+          <text style="font-weight: 700;">{{item.amountLabel}}</text>
+        </view>
+      </view>
+    </block>
+
+    <!-- Tab 4: 微信群播报 -->
+    <block wx:else>
+      <view class="card">
+        <view class="section-title" style="margin-bottom: 12rpx;">微信群结构化播报</view>
+        <view class="broadcast-box">{{broadcastText}}</view>
+        <view class="row" style="margin-top: 18rpx;">
+          <button class="btn btn-secondary flex-1" bindtap="copyBroadcast">一键复制播报</button>
+          <button class="btn btn-primary flex-1" open-type="share">转发微信卡片</button>
+        </view>
+      </view>
+    </block>
+
+    <view class="sticky-footer">
+      <button class="btn btn-secondary flex-1" open-type="share">分享行程</button>
+      <button class="btn btn-primary flex-1" bindtap="goLiveChanges">行中变更与通知</button>
+    </view>
+  </block>
+</view>

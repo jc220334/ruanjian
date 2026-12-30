@@ -1,0 +1,96 @@
+<view class="page-container">
+  <!-- 后端环境状态条 -->
+  <view class="card card-tight row-between" bindtap="openSettings">
+    <view class="flex-1">
+      <view style="font-size: 26rpx; font-weight: 600;">后端服务地址</view>
+      <view class="muted" style="word-break: break-all;">{{apiBaseUrl}}</view>
+    </view>
+    <text class="pill pill-accent">环境设置</text>
+  </view>
+
+  <!-- 邀请链接 / 恢复码快速加入 -->
+  <view class="card">
+    <view class="section-header">
+      <view class="section-title">加入朋友的行程</view>
+      <text class="pill">30秒入组</text>
+    </view>
+    <view class="muted" style="margin-bottom: 16rpx;">粘贴 Web 邀请链接、小程序路径或「tripId token」即可加入或找回身份。</view>
+    <input
+      class="input"
+      placeholder="粘贴邀请链接..."
+      value="{{inviteInput}}"
+      bindinput="onInviteInput"
+    />
+    <view class="row" style="margin-top: 16rpx;">
+      <button class="btn btn-soft btn-sm flex-1" bindtap="pasteFromClipboard">从剪贴板读取</button>
+      <button class="btn btn-primary btn-sm flex-1" bindtap="submitInvite">前往加入</button>
+    </view>
+  </view>
+
+  <!-- 我的多人共创行程 -->
+  <view class="section-header">
+    <view class="section-title">我的多人行程</view>
+    <text class="section-subtitle">{{trips.length}} 个</text>
+  </view>
+
+  <view wx:if="{{error}}" class="banner banner-danger">{{error}}</view>
+
+  <view wx:if="{{loading}}" class="skeleton-card">
+    <view class="skeleton-line mid"></view>
+    <view class="skeleton-line short"></view>
+  </view>
+
+  <view wx:elif="{{isDemoMode}}" class="banner banner-info">
+    当前后端运行在演示模式（TRIP_DATA_MODE=mock）。如需持久化多人行程，请后端切换为 TRIP_DATA_MODE=db。
+  </view>
+
+  <view wx:elif="{{!trips.length}}" class="card empty-state">
+    <view class="empty-title">还没有加入的多人行程</view>
+    <view class="muted" style="margin-bottom: 20rpx;">发起一条新行程并转发给朋友，或先体验五人青岛协作演示。</view>
+    <button class="btn btn-primary btn-sm" bindtap="goCreate">发起新行程</button>
+  </view>
+
+  <view wx:for="{{trips}}" wx:key="tripId" class="card" data-tripid="{{item.tripId}}" data-version="{{item.currentVersion}}" bindtap="openTrip">
+    <view class="row-between" style="margin-bottom: 10rpx;">
+      <view class="section-title" style="font-size: 30rpx;">{{item.title}}</view>
+      <text class="pill {{item.currentVersion > 0 ? 'pill-success' : 'pill-accent'}}">{{item.statusLabel}}</text>
+    </view>
+    <view class="muted">{{item.origin}}出发 · {{item.dateRangeLabel}} · {{item.memberCount}} 人</view>
+    <view class="row-wrap" style="margin-top: 14rpx;">
+      <text class="pill">{{item.roleLabel}} · {{item.myMemberName}}</text>
+      <text wx:if="{{item.currentVersion > 0}}" class="pill pill-success">已发布 v{{item.currentVersion}}</text>
+      <text wx:else class="pill">协作筹备中</text>
+    </view>
+  </view>
+
+  <!-- 固定五人演示入口 -->
+  <view class="section-header" style="margin-top: 10rpx;">
+    <view class="section-title">交互演示</view>
+  </view>
+  <view class="card card-accent" data-tripid="{{demoTripId}}" bindtap="openTripCollaborate">
+    <view class="row-between">
+      <view class="flex-1">
+        <view style="font-size: 30rpx; font-weight: 700; margin-bottom: 6rpx;">五人周末去青岛</view>
+        <view style="font-size: 24rpx; color: rgba(255,255,255,0.78);">可切换发起人/成员视角，完整体验共识板、候选方案、AA 账本与行中变更。</view>
+      </view>
+      <text class="pill" style="background: rgba(255,255,255,0.16); color: #ffffff;">体验</text>
+    </view>
+  </view>
+
+  <!-- 本地画布草稿 -->
+  <view wx:if="{{drafts.length}}">
+    <view class="section-header" style="margin-top: 10rpx;">
+      <view class="section-title">本地编辑草稿</view>
+      <text class="section-subtitle">{{drafts.length}} 份</text>
+    </view>
+    <view wx:for="{{drafts}}" wx:key="id" class="card card-tight" data-id="{{item.id}}" bindtap="openDraft">
+      <view class="row-between">
+        <view class="flex-1">
+          <view style="font-size: 28rpx; font-weight: 600;">{{item.title}}</view>
+          <view class="muted">{{item.destinationName}} · {{item.daysCount}} 天草稿</view>
+        </view>
+        <text class="pill">继续编辑</text>
+      </view>
+    </view>
+  </view>
+</view>

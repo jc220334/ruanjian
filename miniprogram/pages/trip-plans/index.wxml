@@ -1,0 +1,88 @@
+<view class="page-container">
+  <view class="card card-tight row-between">
+    <view class="flex-1">
+      <view style="font-size: 28rpx; font-weight: 700;">方案投票与定稿</view>
+      <view class="muted">当前已发布版本：{{currentVersion > 0 ? 'v' + currentVersion : '尚未发布'}}</view>
+    </view>
+    <button
+      wx:if="{{isOrganizer}}"
+      class="btn btn-accent btn-sm"
+      loading="{{generating}}"
+      disabled="{{generating}}"
+      bindtap="onGeneratePlans"
+    >AI 重新生成</button>
+  </view>
+
+  <view wx:if="{{error}}" class="banner banner-danger">{{error}}</view>
+
+  <view wx:if="{{loading}}" class="skeleton-card">
+    <view class="skeleton-line mid"></view>
+    <view class="skeleton-line short"></view>
+  </view>
+
+  <view wx:elif="{{!plans.length}}" class="card empty-state">
+    <view class="empty-title">还没有候选方案</view>
+    <view class="muted" style="margin-bottom: 20rpx;">先让 AI 根据大家的需求生成 3 套取舍不同的周末方案吧。</view>
+    <button wx:if="{{isOrganizer}}" class="btn btn-primary btn-sm" loading="{{generating}}" bindtap="onGeneratePlans">生成 3 套方案</button>
+  </view>
+
+  <view wx:for="{{plans}}" wx:key="id" class="card">
+    <view class="row-between" style="margin-bottom: 10rpx;">
+      <view class="row">
+        <text class="pill pill-accent">{{item.typeLabel}}</text>
+        <text class="pill">{{item.confidenceLabel}}</text>
+      </view>
+      <text class="pill {{item.constraintStatusLabel === '硬约束通过' ? 'pill-success' : 'pill-warn'}}">{{item.constraintStatusLabel}}</text>
+    </view>
+
+    <view style="font-size: 32rpx; font-weight: 800; margin-bottom: 6rpx;">{{item.title}}</view>
+    <view class="secondary" style="margin-bottom: 12rpx;">{{item.summary}}</view>
+
+    <view class="cost-strip row-between">
+      <view>
+        <view class="muted">团队总估算</view>
+        <view style="font-size: 30rpx; font-weight: 800;">{{item.totalLabel}}</view>
+      </view>
+      <view style="text-align: right;">
+        <view class="muted">人均区间</view>
+        <view style="font-size: 27rpx; font-weight: 700;">{{item.perPersonLabel}}</view>
+      </view>
+    </view>
+
+    <view wx:if="{{item.highlights && item.highlights.length}}" style="margin: 12rpx 0;">
+      <view wx:for="{{item.highlights}}" wx:key="*this" class="muted" style="color: #047857;">+ {{item}}</view>
+    </view>
+    <view wx:if="{{item.tradeoffs && item.tradeoffs.length}}" style="margin-bottom: 14rpx;">
+      <view wx:for="{{item.tradeoffs}}" wx:key="*this" class="muted" style="color: #b45309;">− {{item}}</view>
+    </view>
+
+    <!-- 四态投票 -->
+    <view class="divider"></view>
+    <view class="row-between" style="margin-bottom: 10rpx;">
+      <text style="font-size: 25rpx; font-weight: 600;">我的表态</text>
+      <text class="muted">想去{{item.counts.love}} · 可{{item.counts.acceptable}} · 勉{{item.counts.reluctant}} · 否{{item.counts.reject}}</text>
+    </view>
+    <view class="vote-grid">
+      <button
+        wx:for="{{voteOptions}}"
+        wx:for-item="opt"
+        wx:key="key"
+        class="btn btn-sm {{item.myVoteStance === opt.key ? (opt.key === 'reject' ? 'btn-danger' : 'btn-primary') : 'btn-soft'}}"
+        data-planid="{{item.id}}"
+        data-stance="{{opt.key}}"
+        bindtap="onVote"
+      >{{opt.label}}</button>
+    </view>
+
+    <button
+      wx:if="{{isOrganizer}}"
+      class="btn btn-primary btn-block"
+      style="margin-top: 18rpx;"
+      loading="{{publishingId === item.id}}"
+      disabled="{{publishingId === item.id}}"
+      data-planid="{{item.id}}"
+      data-title="{{item.title}}"
+      bindtap="onFinalizeAndPublish"
+    >定稿预览并发布</button>
+  </view>
+</view>

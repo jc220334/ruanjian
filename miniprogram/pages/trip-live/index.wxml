@@ -1,0 +1,68 @@
+<view class="page-container">
+  <view class="tabs">
+    <view class="tab-item {{activeTab === 'changes' ? 'active' : ''}}" data-tab="changes" bindtap="switchTab">行中变更 ({{changes.length}})</view>
+    <view class="tab-item {{activeTab === 'notifications' ? 'active' : ''}}" data-tab="notifications" bindtap="switchTab">通知中心 ({{notifications.length}})</view>
+  </view>
+
+  <view wx:if="{{error}}" class="banner banner-danger">{{error}}</view>
+
+  <block wx:if="{{activeTab === 'changes'}}">
+    <view class="card">
+      <view class="section-title" style="margin-bottom: 12rpx;">发起局部应变</view>
+      <view class="row" style="margin-bottom: 14rpx;">
+        <picker class="flex-1" mode="selector" range="{{typeOptions}}" range-key="label" bindchange="onTypeChange">
+          <view class="picker-box">{{typeOptions[typeIdx].label}} <text class="muted">▼</text></view>
+        </picker>
+        <picker class="flex-1" mode="selector" range="{{urgencyOptions}}" range-key="label" bindchange="onUrgencyChange">
+          <view class="picker-box">{{urgencyOptions[urgencyIdx].label}} <text class="muted">▼</text></view>
+        </picker>
+      </view>
+      <view class="field">
+        <input class="input" placeholder="事件标题，如：下午突发阵雨" value="{{title}}" data-field="title" bindinput="onInput" />
+      </view>
+      <view class="field">
+        <textarea class="textarea" style="min-height: 120rpx;" placeholder="描述受影响片段或期望调整方式..." value="{{description}}" data-field="description" bindinput="onInput" />
+      </view>
+      <button class="btn btn-primary btn-block" loading="{{busy}}" disabled="{{busy}}" bindtap="onCreateChange">AI 生成局部修复方案</button>
+    </view>
+
+    <view wx:if="{{!changes.length}}" class="card empty-state">
+      <view class="muted">暂无行中变更记录</view>
+    </view>
+
+    <view wx:for="{{changes}}" wx:key="id" class="card">
+      <view class="row-between" style="margin-bottom: 8rpx;">
+        <view class="row">
+          <text class="pill pill-warn">{{item.typeLabel}}</text>
+          <text wx:if="{{item.urgencyLabel}}" class="pill">{{item.urgencyLabel}}</text>
+        </view>
+        <text class="muted">{{item.status}}</text>
+      </view>
+      <view style="font-size: 30rpx; font-weight: 700; margin-bottom: 12rpx;">{{item.title}}</view>
+
+      <view wx:for="{{item.options}}" wx:for-item="opt" wx:key="id" class="opt-box">
+        <view style="font-weight: 700; margin-bottom: 6rpx;">{{opt.title}}</view>
+        <view class="secondary" style="margin-bottom: 12rpx;">{{opt.summary}}</view>
+        <view class="row-wrap">
+          <button class="btn btn-soft btn-sm" data-changeid="{{item.id}}" data-optionid="{{opt.id}}" data-decision="accept" bindtap="onConfirmOption">确认接受</button>
+          <button class="btn btn-danger btn-sm" data-changeid="{{item.id}}" data-optionid="{{opt.id}}" data-decision="decline" bindtap="onConfirmOption">暂不接受</button>
+          <button wx:if="{{isOrganizer}}" class="btn btn-primary btn-sm" data-changeid="{{item.id}}" data-optionid="{{opt.id}}" data-title="{{opt.title}}" bindtap="onPublishOption">发布新版本</button>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{!notifications.length}}" class="card empty-state">
+      <view class="muted">暂无通知</view>
+    </view>
+    <view wx:for="{{notifications}}" wx:key="id" class="card {{!item.readAt ? 'unread-card' : ''}}">
+      <view class="row-between" style="margin-bottom: 6rpx;">
+        <text style="font-weight: 700;">{{item.title}}</text>
+        <text class="muted">{{item.timeLabel}}</text>
+      </view>
+      <view class="secondary" style="margin-bottom: 12rpx;">{{item.message}}</view>
+      <button wx:if="{{!item.readAt}}" class="btn btn-soft btn-sm" data-id="{{item.id}}" bindtap="onMarkRead">标记已读</button>
+    </view>
+  </block>
+</view>

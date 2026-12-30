@@ -1,0 +1,56 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/my-trips/index",
+    "pages/trip-create/index",
+    "pages/editorial/index",
+    "pages/trip-join/index",
+    "pages/trip-collaborate/index",
+    "pages/trip-plans/index",
+    "pages/trip-plan/index",
+    "pages/trip-live/index",
+    "pages/settings/index"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "漫游志",
+    "backgroundColor": "#f4f5f7",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#64748b",
+    "selectedColor": "#2563eb",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "text": "灵感",
+        "iconPath": "assets/tab/explore.png",
+        "selectedIconPath": "assets/tab/explore-active.png"
+      },
+      {
+        "pagePath": "pages/my-trips/index",
+        "text": "行程",
+        "iconPath": "assets/tab/trips.png",
+        "selectedIconPath": "assets/tab/trips-active.png"
+      },
+      {
+        "pagePath": "pages/trip-create/index",
+        "text": "新建",
+        "iconPath": "assets/tab/create.png",
+        "selectedIconPath": "assets/tab/create-active.png"
+      }
+    ]
+  },
+  "networkTimeout": {
+    "request": 120000,
+    "connectSocket": 30000,
+    "uploadFile": 120000,
+    "downloadFile": 60000
+  },
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
+  "sitemapLocation": "sitemap.json"
+}

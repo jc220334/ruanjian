@@ -1,0 +1,138 @@
+<view class="page-container">
+  <!-- 旗舰首屏英雄卡 -->
+  <view class="hero-card">
+    <view class="hero-kicker">
+      <text class="hero-dot"></text>
+      <text>漫游志 · 周末多人协作旅行指南</text>
+    </view>
+    <view class="hero-title">挑个好地方，和朋友轻松出发</view>
+    <view class="hero-desc">看地图、用 AI 随手调路线、30 秒拉朋友入组投票与 AA 分账。</view>
+
+    <view class="search-bar">
+      <input
+        class="search-input"
+        placeholder="搜索目的地、景点或标签（如：青岛、看海）"
+        value="{{query}}"
+        confirm-type="search"
+        bindinput="onQueryInput"
+        bindconfirm="onSearchConfirm"
+      />
+      <text wx:if="{{query}}" class="search-clear" bindtap="onClearSearch">✕</text>
+      <button class="btn btn-accent btn-sm" bindtap="onSearchConfirm">探索</button>
+    </view>
+
+    <view class="hero-actions">
+      <button class="btn btn-secondary btn-sm flex-1" bindtap="openDemoTrip">五人青岛演示</button>
+      <button class="btn btn-primary btn-sm flex-1" bindtap="openCreateTab">新建共创行程</button>
+    </view>
+  </view>
+
+  <!-- 主题与多维筛选 -->
+  <view class="filter-block">
+    <scroll-view class="chip-scroll" scroll-x enable-flex>
+      <view
+        wx:for="{{themeOptions}}"
+        wx:key="key"
+        class="chip {{themeFilter === item.key ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onSelectTheme"
+      >{{item.label}}</view>
+    </scroll-view>
+
+    <scroll-view class="chip-scroll filter-row-sub" scroll-x enable-flex>
+      <view
+        wx:for="{{daysOptions}}"
+        wx:key="key"
+        class="mini-chip {{daysFilter === item.key ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onSelectDays"
+      >{{item.label}}</view>
+      <view
+        wx:for="{{budgetOptions}}"
+        wx:key="key"
+        class="mini-chip {{budgetFilter === item.key ? 'active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onSelectBudget"
+      >{{item.label}}</view>
+    </scroll-view>
+
+    <scroll-view class="chip-scroll filter-row-sub" scroll-x enable-flex>
+      <view
+        wx:for="{{originOptions}}"
+        wx:key="*this"
+        class="mini-chip {{originFilter === item ? 'active' : ''}}"
+        data-key="{{item}}"
+        bindtap="onSelectOrigin"
+      >{{item === 'all' ? '不限出发地' : item + '出发'}}</view>
+    </scroll-view>
+  </view>
+
+  <!-- 错误提示 -->
+  <view wx:if="{{error}}" class="banner banner-danger">
+    <view>{{error}}</view>
+    <view class="row" style="margin-top: 14rpx;">
+      <button class="btn btn-secondary btn-sm" bindtap="loadTrips">重试</button>
+      <button class="btn btn-soft btn-sm" bindtap="openSettings">检查后端地址</button>
+    </view>
+  </view>
+
+  <!-- 列表头 -->
+  <view class="section-header" style="margin-top: 12rpx;">
+    <view class="section-title">精选周末路线</view>
+    <view class="row">
+      <text class="section-subtitle">{{trips.length}} 条灵感</text>
+      <text class="link-settings" bindtap="openSettings">设置</text>
+    </view>
+  </view>
+
+  <!-- 加载骨架屏 -->
+  <view wx:if="{{loading}}">
+    <view class="skeleton-card" wx:for="{{[1,2,3]}}" wx:key="*this">
+      <view class="skeleton-cover"></view>
+      <view class="skeleton-line mid"></view>
+      <view class="skeleton-line short"></view>
+    </view>
+  </view>
+
+  <!-- 空态 -->
+  <view wx:elif="{{!trips.length}}" class="card empty-state">
+    <view class="empty-title">没有找到符合条件的路线</view>
+    <view class="muted" style="margin-bottom: 24rpx;">可以放宽筛选条件，或直接发起一条自定义多人共创行程。</view>
+    <view class="row" style="justify-content: center;">
+      <button class="btn btn-secondary btn-sm" bindtap="onResetFilters">重置筛选</button>
+      <button class="btn btn-primary btn-sm" bindtap="openCreateTab">去新建</button>
+    </view>
+  </view>
+
+  <!-- 路线卡片 -->
+  <view wx:else class="trip-list">
+    <view
+      wx:for="{{trips}}"
+      wx:key="id"
+      class="trip-card"
+      data-id="{{item.id}}"
+      bindtap="openEditorial"
+    >
+      <view class="trip-cover-wrap">
+        <image
+          wx:if="{{item.coverImage}}"
+          class="trip-cover"
+          src="{{item.coverImage}}"
+          mode="aspectFill"
+          lazy-load
+        />
+        <view class="trip-cover-badge">{{item.region || item.destination.name}}</view>
+        <view class="trip-budget-badge">{{item.budgetLabel}}</view>
+      </view>
+      <view class="trip-body">
+        <view class="trip-title">{{item.title}}</view>
+        <view wx:if="{{item.subtitle}}" class="trip-subtitle">{{item.subtitle}}</view>
+        <view class="row-wrap" style="margin-top: 14rpx;">
+          <text class="pill pill-accent">{{item.destination.name}}</text>
+          <text class="pill">{{item.daysCount}}天 · {{item.stopCount}}站</text>
+          <text wx:if="{{item.originHint}}" class="pill">{{item.originHint}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

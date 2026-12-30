@@ -8,6 +8,7 @@ export default defineConfig([
   globalIgnores([
     ".next/**",
     "coverage/**",
+    "miniprogram/**",
     "next-env.d.ts",
     "prisma/generated/**",
   ]),

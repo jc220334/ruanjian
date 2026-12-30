@@ -1,0 +1,453 @@
+/* 漫游志 · Flagship Optical System (WeChat Mini Program) */
+
+page {
+  --bg-canvas: #f4f5f7;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eff1f5;
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+  --ink-tertiary: #94a3b8;
+  --border-subtle: rgba(15, 23, 42, 0.06);
+  --border: rgba(15, 23, 42, 0.1);
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-border: rgba(37, 99, 235, 0.28);
+  --branch-accent: #e14d2a;
+  --branch-soft: rgba(225, 77, 42, 0.08);
+  --branch-border: rgba(225, 77, 42, 0.28);
+  --success-bg: #ecfdf5;
+  --success-ink: #047857;
+  --success-border: rgba(5, 150, 105, 0.25);
+  --warn-bg: #fffbeb;
+  --warn-ink: #b45309;
+  --warn-border: rgba(217, 119, 6, 0.28);
+  --danger-bg: #fef2f2;
+  --danger-ink: #b91c1c;
+  --danger-border: rgba(220, 38, 38, 0.26);
+  --info-bg: #eff6ff;
+  --info-ink: #1d4ed8;
+  --info-border: rgba(37, 99, 235, 0.24);
+
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+view,
+text,
+button,
+input,
+textarea,
+scroll-view {
+  box-sizing: border-box;
+}
+
+button::after {
+  border: none;
+}
+
+.page-container {
+  padding: 24rpx 24rpx calc(48rpx + env(safe-area-inset-bottom));
+  min-height: 100vh;
+}
+
+.page-container.has-footer {
+  padding-bottom: calc(168rpx + env(safe-area-inset-bottom));
+}
+
+.card {
+  background: var(--bg-surface);
+  border-radius: 24rpx;
+  padding: 28rpx;
+  border: 1rpx solid var(--border-subtle);
+  box-shadow: 0 8rpx 28rpx -12rpx rgba(15, 23, 42, 0.08);
+  margin-bottom: 24rpx;
+}
+
+.card-tight {
+  padding: 20rpx 24rpx;
+  margin-bottom: 18rpx;
+}
+
+.card-accent {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  color: #ffffff;
+  border: 1rpx solid rgba(255, 255, 255, 0.08);
+}
+
+.card-branch {
+  border-color: var(--branch-border);
+  background: linear-gradient(180deg, #fffaf8 0%, #ffffff 100%);
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 18rpx;
+}
+
+.section-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--ink-primary);
+  letter-spacing: -0.01em;
+}
+
+.section-subtitle {
+  font-size: 24rpx;
+  color: var(--ink-muted);
+}
+
+.muted {
+  color: var(--ink-muted);
+  font-size: 24rpx;
+}
+
+.secondary {
+  color: var(--ink-secondary);
+  font-size: 26rpx;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.row-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.flex-1 {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 78rpx;
+  padding: 0 32rpx;
+  border-radius: 999rpx;
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 1;
+  margin: 0;
+  border: 1rpx solid transparent;
+  transition: opacity 0.15s ease;
+}
+
+.btn[disabled] {
+  opacity: 0.5;
+}
+
+.btn-block {
+  width: 100%;
+  display: flex;
+}
+
+.btn-sm {
+  height: 62rpx;
+  padding: 0 24rpx;
+  font-size: 24rpx;
+}
+
+.btn-primary {
+  background: #0f172a;
+  color: #ffffff;
+  box-shadow: 0 8rpx 20rpx -8rpx rgba(15, 23, 42, 0.35);
+}
+
+.btn-accent {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 8rpx 20rpx -8rpx rgba(37, 99, 235, 0.42);
+}
+
+.btn-secondary {
+  background: #ffffff;
+  color: var(--ink-primary);
+  border-color: var(--border);
+}
+
+.btn-soft {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.btn-danger {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
+}
+
+.btn-success {
+  background: var(--success-bg);
+  color: var(--success-ink);
+  border-color: var(--success-border);
+}
+
+/* Pills & Badges */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.pill-accent {
+  background: var(--accent-soft);
+  color: #1d4ed8;
+}
+
+.pill-success {
+  background: var(--success-bg);
+  color: var(--success-ink);
+}
+
+.pill-warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.pill-danger {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+
+.pill-branch {
+  background: var(--branch-soft);
+  color: var(--branch-accent);
+}
+
+/* Filter chips */
+.chip-scroll {
+  white-space: nowrap;
+  width: 100%;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 12rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: 25rpx;
+  font-weight: 500;
+  background: #ffffff;
+  color: var(--ink-secondary);
+  border: 1rpx solid var(--border);
+  margin-right: 12rpx;
+}
+
+.chip.active {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+/* Segmented Tabs */
+.tabs {
+  display: flex;
+  background: #e8ebf1;
+  border-radius: 18rpx;
+  padding: 6rpx;
+  margin-bottom: 24rpx;
+  gap: 6rpx;
+}
+
+.tab-item {
+  flex: 1;
+  text-align: center;
+  padding: 14rpx 8rpx;
+  border-radius: 14rpx;
+  font-size: 25rpx;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.tab-item.active {
+  background: #ffffff;
+  color: var(--ink-primary);
+  font-weight: 700;
+  box-shadow: 0 2rpx 10rpx rgba(15, 23, 42, 0.08);
+}
+
+/* Banners */
+.banner {
+  padding: 20rpx 24rpx;
+  border-radius: 18rpx;
+  font-size: 25rpx;
+  line-height: 1.5;
+  margin-bottom: 20rpx;
+  border: 1rpx solid transparent;
+}
+
+.banner-info {
+  background: var(--info-bg);
+  color: var(--info-ink);
+  border-color: var(--info-border);
+}
+
+.banner-warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
+}
+
+.banner-danger {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
+}
+
+.banner-success {
+  background: var(--success-bg);
+  color: var(--success-ink);
+  border-color: var(--success-border);
+}
+
+/* Forms */
+.field {
+  margin-bottom: 24rpx;
+}
+
+.field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: var(--ink-primary);
+  margin-bottom: 10rpx;
+}
+
+.field-hint {
+  font-size: 22rpx;
+  color: var(--ink-muted);
+  margin-top: 8rpx;
+}
+
+.input,
+.textarea,
+.picker-box {
+  width: 100%;
+  background: var(--bg-subtle);
+  border: 1rpx solid var(--border-subtle);
+  border-radius: 16rpx;
+  padding: 18rpx 22rpx;
+  font-size: 28rpx;
+  color: var(--ink-primary);
+  min-height: 82rpx;
+}
+
+.textarea {
+  min-height: 160rpx;
+  line-height: 1.55;
+}
+
+.picker-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Fixed Footer Bar */
+.sticky-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  border-top: 1rpx solid var(--border);
+  padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  z-index: 40;
+}
+
+/* Empty & Loading */
+.empty-state {
+  text-align: center;
+  padding: 64rpx 32rpx;
+  color: var(--ink-muted);
+}
+
+.empty-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink-primary);
+  margin-bottom: 10rpx;
+}
+
+.skeleton-card {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 28rpx;
+  margin-bottom: 20rpx;
+}
+
+.skeleton-line {
+  height: 26rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(90deg, #eff1f5 25%, #e2e6ee 50%, #eff1f5 75%);
+  margin-bottom: 16rpx;
+}
+
+.skeleton-line.short {
+  width: 38%;
+}
+
+.skeleton-line.mid {
+  width: 68%;
+}
+
+.divider {
+  height: 1rpx;
+  background: var(--border-subtle);
+  margin: 20rpx 0;
+}
+
+/* Modal overlay */
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.modal-sheet {
+  width: 100%;
+  max-height: 82vh;
+  background: #ffffff;
+  border-radius: 32rpx 32rpx 0 0;
+  padding: 28rpx 28rpx calc(36rpx + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}

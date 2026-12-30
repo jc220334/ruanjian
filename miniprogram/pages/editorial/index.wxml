@@ -1,0 +1,167 @@
+<view class="page-container has-footer">
+  <view wx:if="{{loading}}" class="skeleton-card">
+    <view class="skeleton-line mid"></view>
+    <view class="skeleton-line short"></view>
+  </view>
+
+  <view wx:elif="{{error}}" class="banner banner-danger">{{error}}</view>
+
+  <block wx:elif="{{trip}}">
+    <!-- 顶部地图与标题 -->
+    <view class="map-card">
+      <view class="row-between map-header">
+        <view class="flex-1">
+          <view class="editorial-title">{{trip.title}}</view>
+          <view class="muted">
+            {{trip.destination.name}}
+            <text wx:if="{{weatherText}}"> · {{weatherText}}</text>
+          </view>
+        </view>
+        <button class="btn btn-soft btn-sm" bindtap="toggleMap">
+          {{mapExpanded ? '收起地图' : '展开地图'}}
+        </button>
+      </view>
+      <map
+        wx:if="{{mapExpanded}}"
+        class="native-map"
+        latitude="{{mapLatitude}}"
+        longitude="{{mapLongitude}}"
+        scale="13"
+        markers="{{mapMarkers}}"
+        polyline="{{mapPolyline}}"
+        include-points="{{mapIncludePoints}}"
+        bindmarkertap="onMarkerTap"
+        show-compass
+      />
+    </view>
+
+    <!-- Day 切换条 -->
+    <scroll-view class="chip-scroll" scroll-x enable-flex style="margin-bottom: 18rpx;">
+      <view
+        wx:for="{{trip.days}}"
+        wx:key="dayIndex"
+        class="chip {{activeDayIndex === item.dayIndex ? 'active' : ''}}"
+        data-day="{{item.dayIndex}}"
+        bindtap="onSwitchDay"
+      >Day {{item.dayIndex}} · {{item.date}}</view>
+    </scroll-view>
+
+    <view wx:if="{{activeDay && activeDay.summary}}" class="muted" style="margin: 0 4rpx 16rpx;">
+      {{activeDay.summary}}
+    </view>
+
+    <!-- 绕路检测提示 -->
+    <view wx:if="{{detourInfo}}" class="banner banner-warn row-between">
+      <view class="flex-1">
+        检测到约 {{detourInfo.savedKm}}km 可省绕路（当前 {{detourInfo.currentKm}}km → 最优 {{detourInfo.optimalKm}}km）
+      </view>
+      <button class="btn btn-primary btn-sm" bindtap="applyDetourOptimize">顺路重排</button>
+    </view>
+
+    <!-- AI 随手调路线 -->
+    <view class="card">
+      <view class="row-between" style="margin-bottom: 12rpx;">
+        <view class="section-title" style="font-size: 29rpx;">AI 随手调路线</view>
+        <button
+          wx:if="{{undoStack.length}}"
+          class="btn btn-soft btn-sm"
+          bindtap="onUndo"
+        >撤销</button>
+      </view>
+      <scroll-view class="chip-scroll" scroll-x enable-flex style="margin-bottom: 14rpx;">
+        <view
+          wx:for="{{quickIntents}}"
+          wx:key="key"
+          class="intent-chip"
+          data-key="{{item.key}}"
+          data-prompt="{{item.prompt}}"
+          bindtap="onQuickIntent"
+        >{{item.label}}</view>
+      </scroll-view>
+      <view class="row">
+        <input
+          class="input flex-1"
+          style="min-height: 70rpx; font-size: 26rpx;"
+          placeholder="如：加一个室内咖啡馆、避开爬山..."
+          value="{{aiPrompt}}"
+          confirm-type="send"
+          bindinput="onAiPromptInput"
+          bindconfirm="onSubmitAiPrompt"
+        />
+        <button
+          class="btn btn-accent btn-sm"
+          loading="{{aiBusy}}"
+          disabled="{{aiBusy}}"
+          bindtap="onSubmitAiPrompt"
+        >调整</button>
+      </view>
+      <view wx:if="{{aiSummary}}" class="banner banner-success" style="margin-top: 14rpx; margin-bottom: 0;">
+        {{aiSummary}}
+      </view>
+    </view>
+
+    <!-- 当日节点卡片列表 -->
+    <view wx:for="{{decoratedItems}}" wx:key="id" class="stop-wrap">
+      <view class="card card-tight stop-card">
+        <view class="row" data-idx="{{index}}" bindtap="openSpotDetail">
+          <view class="stop-index">{{item.indexLabel}}</view>
+          <image wx:if="{{item.coverImage}}" class="stop-thumb" src="{{item.coverImage}}" mode="aspectFill" lazy-load />
+          <view class="flex-1">
+            <view class="stop-name">{{item.name}}</view>
+            <view class="row-wrap" style="margin-top: 6rpx;">
+              <text class="pill pill-accent">{{item.categoryLabel}}</text>
+              <text wx:if="{{item.startTime}}" class="pill">{{item.startTime}}</text>
+              <text class="pill">{{item.durationMin}}分钟</text>
+              <text wx:if="{{item.estimatedCostYuan}}" class="pill">¥{{item.estimatedCostYuan}}</text>
+            </view>
+            <view wx:if="{{item.aiNote}}" class="muted stop-note">{{item.aiNote}}</view>
+          </view>
+        </view>
+        <view class="divider" style="margin: 14rpx 0;"></view>
+        <view class="row-between">
+          <view class="row">
+            <button class="btn btn-soft btn-sm" data-idx="{{index}}" bindtap="navigateToSpot">导航</button>
+            <button class="btn btn-soft btn-sm" data-idx="{{index}}" data-dir="-1" disabled="{{index === 0}}" bindtap="moveItem">上移</button>
+            <button class="btn btn-soft btn-sm" data-idx="{{index}}" data-dir="1" disabled="{{index === decoratedItems.length - 1}}" bindtap="moveItem">下移</button>
+          </view>
+          <button class="btn btn-danger btn-sm" data-idx="{{index}}" bindtap="deleteItem">移除</button>
+        </view>
+      </view>
+      <view wx:if="{{item.transitLabel}}" class="transit-line">↓ {{item.transitLabel}}</view>
+    </view>
+
+    <!-- 底部栏 -->
+    <view class="sticky-footer">
+      <button class="btn btn-secondary flex-1" open-type="share">分享路线</button>
+      <button
+        class="btn btn-primary flex-1"
+        loading="{{collabBusy}}"
+        disabled="{{collabBusy}}"
+        bindtap="onConvertToCollab"
+      >转为多人共创</button>
+    </view>
+  </block>
+
+  <!-- 景点详情弹层 -->
+  <view wx:if="{{selectedSpot}}" class="modal-mask" bindtap="closeSpotDetail">
+    <view class="modal-sheet" catchtap="noop">
+      <view class="row-between" style="margin-bottom: 14rpx;">
+        <view class="section-title">{{selectedSpot.name}}</view>
+        <button class="btn btn-soft btn-sm" bindtap="closeSpotDetail">关闭</button>
+      </view>
+      <image wx:if="{{selectedSpot.coverImage}}" class="detail-cover" src="{{selectedSpot.coverImage}}" mode="aspectFill" />
+      <view class="row-wrap" style="margin: 14rpx 0;">
+        <text class="pill pill-accent">{{selectedSpot.categoryLabel}}</text>
+        <text wx:for="{{selectedSpot.tags}}" wx:key="*this" class="pill">{{item}}</text>
+      </view>
+      <view wx:if="{{selectedSpot.address}}" class="secondary" style="margin-bottom: 8rpx;">地址：{{selectedSpot.address}}</view>
+      <view wx:if="{{selectedSpot.openHours}}" class="secondary" style="margin-bottom: 8rpx;">开放：{{selectedSpot.openHours}}</view>
+      <view wx:if="{{selectedSpot.aiNote}}" class="banner banner-info">{{selectedSpot.aiNote}}</view>
+      <view wx:if="{{selectedSpot.tips && selectedSpot.tips.length}}" style="margin-bottom: 18rpx;">
+        <view style="font-weight: 600; margin-bottom: 6rpx;">贴士</view>
+        <view wx:for="{{selectedSpot.tips}}" wx:key="*this" class="muted">· {{item}}</view>
+      </view>
+      <button class="btn btn-primary btn-block" bindtap="navigateToSpot">打开微信地图导航</button>
+    </view>
+  </view>
+</view>

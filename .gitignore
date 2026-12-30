@@ -29,3 +29,8 @@ prisma/*.db-journal
 # Editor
 .idea/
 .vscode/
+
+# WeChat Mini Program local overrides & build artifacts
+miniprogram/config.local.js
+miniprogram/project.private.config.json
+*.wxapkg

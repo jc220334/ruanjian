@@ -1,3 +1,4 @@
+import { apiSuccess } from "@/lib/api-response";
 import { authorizeMapAccess } from "@/lib/maps/map-access";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import {
@@ -8,6 +9,15 @@ import {
 export const dynamic = "force-dynamic";
 
 const HEARTBEAT_INTERVAL_MS = 15_000;
+
+function wantsJsonSnapshot(request: Request): boolean {
+  const url = new URL(request.url);
+  if (url.searchParams.get("mode")?.trim().toLowerCase() === "snapshot") {
+    return true;
+  }
+  const accept = request.headers.get("accept")?.toLowerCase() ?? "";
+  return accept.includes("application/json") && !accept.includes("text/event-stream");
+}
 
 export async function GET(
   request: Request,
@@ -38,6 +48,10 @@ export async function GET(
       },
       { status: 404 },
     );
+  }
+
+  if (wantsJsonSnapshot(request)) {
+    return apiSuccess({ snapshot: initialSnapshot });
   }
 
   const encoder = new TextEncoder();

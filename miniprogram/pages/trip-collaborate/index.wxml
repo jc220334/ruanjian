@@ -1,0 +1,267 @@
+<view class="page-container has-footer">
+  <view wx:if="{{loading}}" class="skeleton-card">
+    <view class="skeleton-line mid"></view>
+    <view class="skeleton-line short"></view>
+  </view>
+
+  <view wx:elif="{{error}}" class="card empty-state">
+    <view class="empty-title">暂未进入该协作空间</view>
+    <view class="muted" style="margin-bottom: 20rpx;">{{error}}</view>
+    <view class="row" style="justify-content: center;">
+      <button class="btn btn-secondary btn-sm" bindtap="loadAll">重试</button>
+      <button class="btn btn-primary btn-sm" bindtap="goJoinByCode">恢复码/邀请加入</button>
+    </view>
+  </view>
+
+  <block wx:elif="{{workspace}}">
+    <!-- 顶部行程与身份卡 -->
+    <view class="card card-accent">
+      <view class="row-between" style="margin-bottom: 8rpx;">
+        <view style="font-size: 34rpx; font-weight: 800;">{{workspace.trip.title}}</view>
+        <text wx:if="{{isDemo}}" class="pill" style="background: rgba(255,255,255,0.18); color: #fff;">演示模式</text>
+      </view>
+      <view style="font-size: 24rpx; color: rgba(255,255,255,0.78); margin-bottom: 16rpx;">
+        {{workspace.trip.origin}}出发 · {{workspace.timeLabel}} · {{workspace.members.length}} 人已加入
+      </view>
+
+      <!-- 演示身份切换 -->
+      <view wx:if="{{isDemo}}" class="row-between demo-switch-box">
+        <text style="font-size: 24rpx;">当前视角：{{member.name}}（{{member.role === 'organizer' ? '发起人' : '成员'}}）</text>
+        <picker mode="selector" range="{{demoMembers}}" range-key="label" bindchange="onDemoMemberChange">
+          <view class="pill" style="background: #ffffff; color: #0f172a;">切换成员</view>
+        </picker>
+      </view>
+
+      <!-- 数据库模式身份与邀请操作 -->
+      <view wx:else class="row-wrap">
+        <text class="pill" style="background: rgba(255,255,255,0.18); color: #fff;">
+          我：{{member.name}}（{{isOrganizer ? '发起人' : '成员'}}）
+        </text>
+        <button class="btn btn-secondary btn-sm" open-type="share">微信邀请好友</button>
+        <button class="btn btn-soft btn-sm" bindtap="copyInviteText">复制邀请口令</button>
+        <button wx:if="{{isOrganizer}}" class="btn btn-soft btn-sm" bindtap="rotateInviteLink">重置链接</button>
+      </view>
+
+      <view wx:if="{{!isDemo && recoveryCode}}" class="recovery-bar row-between">
+        <text style="font-size: 22rpx; color: rgba(255,255,255,0.85);">恢复码：{{recoveryCode}}</text>
+        <view class="row">
+          <text class="recovery-link" bindtap="copyRecoveryCode">复制</text>
+          <text class="recovery-link" bindtap="rotateRecoveryCode">轮换</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 4 子标签 -->
+    <view class="tabs">
+      <view class="tab-item {{activeTab === 'board' ? 'active' : ''}}" data-tab="board" bindtap="switchTab">共识板</view>
+      <view class="tab-item {{activeTab === 'materials' ? 'active' : ''}}" data-tab="materials" bindtap="switchTab">群聊/截图</view>
+      <view class="tab-item {{activeTab === 'decisions' ? 'active' : ''}}" data-tab="decisions" bindtap="switchTab">15秒快决</view>
+      <view class="tab-item {{activeTab === 'lodging' ? 'active' : ''}}" data-tab="lodging" bindtap="switchTab">住宿锚点</view>
+    </view>
+
+    <!-- Tab 1: 共识板 -->
+    <block wx:if="{{activeTab === 'board'}}">
+      <view class="card">
+        <view class="section-header">
+          <view class="section-title">同行成员</view>
+          <text class="section-subtitle">{{workspace.members.length}} / {{workspace.trip.expectedMemberCount}} 人</text>
+        </view>
+        <view class="row-wrap">
+          <text
+            wx:for="{{workspace.members}}"
+            wx:key="id"
+            class="pill {{item.role === 'organizer' ? 'pill-accent' : ''}}"
+          >{{item.name}}{{item.role === 'organizer' ? ' · 发起人' : ''}}</text>
+        </view>
+      </view>
+
+      <!-- 待协调冲突 -->
+      <view wx:if="{{workspace.decoratedConflicts.length}}" class="card">
+        <view class="section-title" style="margin-bottom: 14rpx;">需要协调的分歧</view>
+        <view wx:for="{{workspace.decoratedConflicts}}" wx:key="id" class="item-block">
+          <view class="row-between" style="margin-bottom: 6rpx;">
+            <text style="font-weight: 700;">{{item.title}}</text>
+            <text class="pill {{item.severity === 'blocking' ? 'pill-danger' : 'pill-warn'}}">{{item.statusLabel}}</text>
+          </view>
+          <view class="secondary" style="margin-bottom: 8rpx;">{{item.summary}}</view>
+          <view wx:if="{{item.resolutionOptions && item.resolutionOptions[0]}}" class="muted" style="margin-bottom: 12rpx;">
+            建议方案：{{item.resolutionOptions[0].label}}
+          </view>
+          <view class="row">
+            <button
+              class="btn btn-sm {{item.myAccepted ? 'btn-success' : 'btn-primary'}} flex-1"
+              data-id="{{item.id}}"
+              data-decision="accept"
+              bindtap="onConflictDecision"
+            >{{item.myAccepted ? '已接受' : '接受协调'}}</button>
+            <button
+              class="btn btn-sm {{item.myDeclined ? 'btn-danger' : 'btn-secondary'}} flex-1"
+              data-id="{{item.id}}"
+              data-decision="decline"
+              bindtap="onConflictDecision"
+            >{{item.myDeclined ? '已拒绝' : '暂不接受'}}</button>
+          </view>
+        </view>
+      </view>
+
+      <!-- 已达成共识 -->
+      <view class="card">
+        <view class="section-title" style="margin-bottom: 14rpx;">已达成共识</view>
+        <view wx:if="{{!workspace.consensus.agreed.length}}" class="muted">暂无已汇总共识，先去「群聊/截图」导入大家的想法吧。</view>
+        <view wx:for="{{workspace.consensus.agreed}}" wx:key="*this" class="agreed-item">✓ {{item}}</view>
+      </view>
+
+      <!-- 成员信号 -->
+      <view class="card">
+        <view class="section-header">
+          <view class="section-title">成员偏好与约束</view>
+          <text class="section-subtitle">{{workspace.decoratedSignals.length}} 条</text>
+        </view>
+        <view wx:if="{{!workspace.decoratedSignals.length}}" class="muted">暂无记录。</view>
+        <view wx:for="{{workspace.decoratedSignals}}" wx:key="id" class="item-block">
+          <view class="row-between" style="margin-bottom: 6rpx;">
+            <view class="row">
+              <text class="pill {{item.kind === 'hard_constraint' ? 'pill-danger' : 'pill-accent'}}">{{item.kindLabel}}</text>
+              <text style="font-size: 24rpx; font-weight: 600;">{{item.ownerName}}</text>
+            </view>
+            <text class="pill {{item.status === 'confirmed' ? 'pill-success' : item.status === 'rejected' ? 'pill-danger' : 'pill-warn'}}">{{item.statusLabel}}</text>
+          </view>
+          <view class="secondary">{{item.content}}</view>
+          <view wx:if="{{item.canAct && item.status === 'pending'}}" class="row" style="margin-top: 12rpx;">
+            <button class="btn btn-success btn-sm flex-1" data-id="{{item.id}}" data-action="confirm" bindtap="onSignalAction">本人确认</button>
+            <button class="btn btn-danger btn-sm flex-1" data-id="{{item.id}}" data-action="reject" bindtap="onSignalAction">否定</button>
+          </view>
+        </view>
+      </view>
+    </block>
+
+    <!-- Tab 2: 群聊/截图理解 -->
+    <block wx:elif="{{activeTab === 'materials'}}">
+      <view class="card">
+        <view class="section-title" style="margin-bottom: 8rpx;">导入群聊文本或截图</view>
+        <view class="muted" style="margin-bottom: 14rpx;">原始图片仅用于识别，不会在服务端长期留存；识别后请核对确认再写回共识板。</view>
+        <textarea
+          class="textarea"
+          placeholder="粘贴微信群聊天记录，如：小林说预算500以内，小周不想爬山周日20点前必须到家..."
+          value="{{rawChatText}}"
+          data-field="rawChatText"
+          bindinput="onInput"
+        />
+        <view class="row-wrap" style="margin-top: 14rpx;">
+          <view wx:for="{{pickedImages}}" wx:key="sourceId" class="picked-img-wrap">
+            <image class="picked-img" src="{{item.tempFilePath}}" mode="aspectFill" />
+            <text class="picked-del" data-idx="{{index}}" bindtap="removePickedImage">✕</text>
+          </view>
+          <button class="btn btn-soft btn-sm" bindtap="onPickScreenshots">+ 选择截图 ({{pickedImages.length}}/6)</button>
+        </view>
+        <button
+          class="btn btn-accent btn-block"
+          style="margin-top: 18rpx;"
+          loading="{{extractBusy}}"
+          disabled="{{extractBusy}}"
+          bindtap="onExtractMaterials"
+        >AI 提取结构化信号</button>
+
+        <view wx:if="{{applyMessage}}" class="banner banner-success" style="margin-top: 16rpx; margin-bottom: 0;">
+          {{applyMessage}}
+        </view>
+      </view>
+
+      <view wx:if="{{applyCandidates.length}}" class="card">
+        <view class="section-header">
+          <view class="section-title">待核对提取结果</view>
+          <text class="section-subtitle">{{applyCandidates.length}} 条</text>
+        </view>
+        <view
+          wx:for="{{applyCandidates}}"
+          wx:key="candidateId"
+          class="candidate-row {{item.checked ? 'checked' : ''}}"
+          data-idx="{{index}}"
+          bindtap="toggleCandidate"
+        >
+          <view class="row-between" style="margin-bottom: 6rpx;">
+            <view class="row">
+              <text class="check-box">{{item.checked ? '✓' : ''}}</text>
+              <text class="pill pill-accent">{{item.kindLabel}}</text>
+            </view>
+            <text class="pill">{{item.action === 'stage_pending' ? '代录待确认' : item.action === 'confirm' ? '直接确认' : '仅自己可确认'}}</text>
+          </view>
+          <view class="secondary">{{item.content}}</view>
+        </view>
+        <button
+          class="btn btn-primary btn-block"
+          style="margin-top: 16rpx;"
+          loading="{{applyBusy}}"
+          disabled="{{applyBusy}}"
+          bindtap="onApplyMaterials"
+        >写回共识板</button>
+      </view>
+    </block>
+
+    <!-- Tab 3: 15 秒快决 -->
+    <block wx:elif="{{activeTab === 'decisions'}}">
+      <view wx:if="{{isOrganizer}}" class="card">
+        <view class="section-title" style="margin-bottom: 12rpx;">发起 15 秒快决</view>
+        <view class="field">
+          <input class="input" placeholder="标题，如：周六晚餐选海鲜大排档？" value="{{decisionTitle}}" data-field="decisionTitle" bindinput="onInput" />
+        </view>
+        <view class="field">
+          <textarea class="textarea" style="min-height: 110rpx;" placeholder="简单描述备选提议和影响..." value="{{decisionProposal}}" data-field="decisionProposal" bindinput="onInput" />
+        </view>
+        <button class="btn btn-primary btn-block" loading="{{decisionBusy}}" disabled="{{decisionBusy}}" bindtap="onCreateDecision">发布快决</button>
+      </view>
+
+      <view class="card" wx:if="{{!workspace.quickDecisions.length}}">
+        <view class="empty-state" style="padding: 36rpx 0;">
+          <view class="muted">暂无待表态的快决提议</view>
+        </view>
+      </view>
+
+      <view wx:for="{{workspace.quickDecisions}}" wx:key="id" class="card">
+        <view class="row-between" style="margin-bottom: 8rpx;">
+          <view style="font-size: 29rpx; font-weight: 700;">{{item.title}}</view>
+          <text class="pill pill-accent">{{item.responseCount}}/{{item.targetCount}} 已表态</text>
+        </view>
+        <view class="secondary" style="margin-bottom: 14rpx;">{{item.proposal}}</view>
+        <view class="row">
+          <button class="btn btn-sm flex-1 {{item.myStance === 'adopt' ? 'btn-success' : 'btn-soft'}}" data-id="{{item.id}}" data-stance="adopt" bindtap="onRespondDecision">同意采用</button>
+          <button class="btn btn-sm flex-1 {{item.myStance === 'veto' ? 'btn-danger' : 'btn-soft'}}" data-id="{{item.id}}" data-stance="veto" bindtap="onRespondDecision">暂缓 / 反对</button>
+        </view>
+      </view>
+    </block>
+
+    <!-- Tab 4: 住宿锚点 -->
+    <block wx:else>
+      <view class="card">
+        <view class="section-title" style="margin-bottom: 10rpx;">共同住宿地点</view>
+        <view class="muted" style="margin-bottom: 16rpx;">设置后将作为每日行程的出发点与返回点，减少往返折返。</view>
+
+        <view wx:if="{{workspace.lodging}}" class="banner banner-success">
+          <view style="font-weight: 700;">{{workspace.lodging.name}}</view>
+          <view>{{workspace.lodging.address}}</view>
+        </view>
+
+        <block wx:if="{{isOrganizer && !isDemo}}">
+          <view class="field">
+            <view class="field-label">酒店/民宿名称</view>
+            <input class="input" placeholder="如：青岛五四广场亚朵酒店" value="{{lodgingName}}" data-field="lodgingName" bindinput="onInput" />
+          </view>
+          <view class="field">
+            <view class="field-label">详细地址</view>
+            <input class="input" placeholder="用于自动解析经纬度" value="{{lodgingAddress}}" data-field="lodgingAddress" bindinput="onInput" />
+          </view>
+          <button class="btn btn-primary btn-block" loading="{{lodgingBusy}}" disabled="{{lodgingBusy}}" bindtap="onSaveLodging">定位并保存住宿地点</button>
+        </block>
+        <view wx:else class="muted">当前仅数据库模式下的发起人可修改住宿锚点。</view>
+      </view>
+    </block>
+
+    <!-- 底部导航栏 -->
+    <view class="sticky-footer">
+      <button wx:if="{{workspace.sharedState && workspace.sharedState.currentVersion > 0}}" class="btn btn-secondary flex-1" bindtap="goFinalPlan">
+        已发布 v{{workspace.sharedState.currentVersion}}
+      </button>
+      <button class="btn btn-primary flex-1" bindtap="goPlans">对比候选方案 →</button>
+    </view>
+  </block>
+</view>

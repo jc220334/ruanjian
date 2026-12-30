@@ -1,5 +1,9 @@
 import { getSafeMcpStatusSummary } from "@/lib/mcp/config";
 import { readRagConfigFromEnv } from "@/lib/rag/retriever";
+import {
+  isWechatMiniProgramConfigured,
+  readWechatMiniProgramConfig,
+} from "@/lib/wechat/config";
 
 export type HealthStatus = {
   status: "ok" | "degraded";
@@ -12,12 +16,16 @@ export type HealthStatus = {
     ragMode: string;
     mcpEnabled: boolean;
     mcpEnabledServerCount: number;
+    wechatMiniProgramConfigured: boolean;
+    wechatAuthMode: string;
   };
 };
 
 export function getHealthStatus(now: Date = new Date()): HealthStatus {
   const rag = readRagConfigFromEnv();
   const mcp = getSafeMcpStatusSummary();
+  const wechat = readWechatMiniProgramConfig();
+  const wechatConfigured = isWechatMiniProgramConfigured();
   return {
     status: "ok",
     service: "weekend-trip-assistant",
@@ -32,6 +40,9 @@ export function getHealthStatus(now: Date = new Date()): HealthStatus {
         : "disabled",
       mcpEnabled: mcp.enabled,
       mcpEnabledServerCount: mcp.enabledServers,
+      wechatMiniProgramConfigured: wechatConfigured,
+      wechatAuthMode:
+        wechat.mode === "mock" || !wechatConfigured ? "mock" : "live",
     },
   };
 }

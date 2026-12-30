@@ -44,3 +44,5 @@ export async function PATCH(
     return handleRouteError(error);
   }
 }
+
+export const PUT = PATCH;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiSuccess } from "@/lib/api-response";
 import { inferCityProfile } from "@/lib/editorial-trips";
 import { recalculateDayTransits } from "@/lib/geo-utils";
 import { groundItineraryItemWithBaidu } from "@/lib/maps/baidu-poi-grounding";
@@ -54,6 +55,7 @@ const StreamRequestSchema = z.object({
     .enum(["slower", "indoor_rain", "budget", "food", "photo"])
     .optional(),
   targetDayIndex: z.number().int().positive().default(1),
+  responseMode: z.enum(["sse", "json"]).optional(),
 });
 
 function inferIntent(
@@ -604,10 +606,90 @@ export async function POST(request: Request) {
     );
   }
 
-  const { trip, prompt, quickIntent, targetDayIndex } = parsed.data;
+  const { trip, prompt, quickIntent, targetDayIndex, responseMode } = parsed.data;
   const intent = inferIntent(prompt, quickIntent);
   const enableInTests =
     request.headers.get("x-test-enable-live-stream") === "true";
+
+  const url = new URL(request.url);
+  const accept = request.headers.get("accept")?.toLowerCase() ?? "";
+  const wantsJson =
+    url.searchParams.get("format")?.trim().toLowerCase() === "json" ||
+    responseMode === "json" ||
+    (accept.includes("application/json") && !accept.includes("text/event-stream"));
+
+  if (wantsJson) {
+    try {
+      const curated = buildCuratedItemsForIntent({
+        trip,
+        targetDayIndex,
+        intent,
+        prompt,
+      });
+      let providerMode: "live" | "curated" = "curated";
+      let finalSummary = curated.summary;
+      let finalDaySummary = curated.daySummary;
+      let finalItems = curated.items;
+      let finalMode = curated.mode;
+      const searchQueries = new Map<string, string>();
+
+      const liveResult = await streamDeepSeekAugment({
+        trip,
+        targetDayIndex,
+        intent,
+        prompt,
+        enableInTests,
+      });
+      if (liveResult) {
+        providerMode = "live";
+        finalSummary = liveResult.summary;
+        if (liveResult.daySummary) {
+          finalDaySummary = liveResult.daySummary;
+        }
+        finalItems = liveResult.items.map((entry) => {
+          if (entry.searchQuery) {
+            searchQueries.set(entry.item.id, entry.searchQuery);
+          }
+          return entry.item;
+        });
+        finalMode = liveResult.mode;
+      }
+
+      finalItems = await groundItemsIfLive({
+        trip,
+        targetDayIndex,
+        items: finalItems,
+        prompt,
+        searchQueries,
+      });
+      if (finalMode === "replace") {
+        finalItems = recalculateDayTransits(finalItems);
+      }
+
+      return apiSuccess({
+        targetDayIndex,
+        mode: finalMode,
+        daySummary:
+          finalDaySummary ??
+          (trip.days.find((d) => d.dayIndex === targetDayIndex)?.summary ||
+            "已更新当日行程"),
+        items: finalItems,
+        summary: finalSummary,
+        providerMode,
+      });
+    } catch (err) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "STREAM_ERROR",
+            message:
+              err instanceof Error ? err.message : "行程编排意外中断，请重试",
+          },
+        }),
+        { status: 500, headers: { "Content-Type": "application/json" } },
+      );
+    }
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {

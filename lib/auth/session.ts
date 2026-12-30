@@ -1,7 +1,28 @@
 export const MEMBER_SESSION_COOKIE = "trip_member_session";
 export const MEMBER_SESSIONS_COOKIE = "trip_member_sessions";
 export const MEMBER_SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+export const CLIENT_PLATFORM_HEADER = "x-client-platform";
+export const WECHAT_MINIPROGRAM_PLATFORM = "wechat-miniprogram";
+export const SESSION_TRANSPORT_HEADER = "x-session-transport";
+export const TRIP_SESSIONS_HEADER = "x-trip-sessions";
 const MAX_MULTI_TRIP_SESSIONS = 20;
+
+export function isMiniProgramTokenClient(request: Request): boolean {
+  const platform = request.headers.get(CLIENT_PLATFORM_HEADER)?.trim().toLowerCase();
+  if (platform === WECHAT_MINIPROGRAM_PLATFORM) {
+    return true;
+  }
+  const transport = request.headers.get(SESSION_TRANSPORT_HEADER)?.trim().toLowerCase();
+  return transport === "bearer";
+}
+
+export function readBearerToken(request: Request): string | null {
+  const auth = request.headers.get("authorization");
+  if (!auth) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  const token = match?.[1]?.trim();
+  return token ? token : null;
+}
 
 function readCookieValue(request: Request, cookieName: string): string | null {
   const cookieHeader = request.headers.get("cookie");
@@ -20,29 +41,59 @@ function readCookieValue(request: Request, cookieName: string): string | null {
   return null;
 }
 
-export function readSessionTokenMap(request: Request): Record<string, string> {
-  const raw = readCookieValue(request, MEMBER_SESSIONS_COOKIE);
+function parseSessionTokenPairs(raw: string | null): Record<string, string> {
   if (!raw) {
     return {};
   }
 
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+
   const map: Record<string, string> = {};
-  for (const entry of raw.split(",")) {
+  let count = 0;
+  for (const entry of decoded.split(",")) {
+    if (count >= MAX_MULTI_TRIP_SESSIONS) break;
     const colon = entry.indexOf(":");
     if (colon <= 0) continue;
     const tripId = entry.slice(0, colon).trim();
     const token = entry.slice(colon + 1).trim();
     if (tripId && token) {
       map[tripId] = token;
+      count += 1;
     }
   }
   return map;
+}
+
+export function readHeaderSessionTokenMap(
+  request: Request,
+): Record<string, string> {
+  return parseSessionTokenPairs(request.headers.get(TRIP_SESSIONS_HEADER));
+}
+
+export function readSessionTokenMap(request: Request): Record<string, string> {
+  const cookieMap = parseSessionTokenPairs(
+    readCookieValue(request, MEMBER_SESSIONS_COOKIE),
+  );
+  const headerMap = readHeaderSessionTokenMap(request);
+  return {
+    ...cookieMap,
+    ...headerMap,
+  };
 }
 
 export function readSessionToken(
   request: Request,
   tripId?: string,
 ): string | null {
+  const bearer = readBearerToken(request);
+  if (bearer) {
+    return bearer;
+  }
   if (tripId) {
     const mapped = readSessionTokenMap(request)[tripId];
     if (mapped) {
@@ -54,6 +105,10 @@ export function readSessionToken(
 
 export function readAllSessionTokens(request: Request): string[] {
   const tokens = new Set<string>();
+  const bearer = readBearerToken(request);
+  if (bearer) {
+    tokens.add(bearer);
+  }
   const map = readSessionTokenMap(request);
   for (const token of Object.values(map)) {
     if (token) tokens.add(token);
@@ -63,6 +118,20 @@ export function readAllSessionTokens(request: Request): string[] {
     tokens.add(legacy);
   }
   return Array.from(tokens);
+}
+
+export function buildMiniProgramSessionPayload(
+  request: Request,
+  token: string | null | undefined,
+  expiresAt?: Date | null,
+): { sessionToken?: string; sessionExpiresAt?: string } {
+  if (!isMiniProgramTokenClient(request) || !token) {
+    return {};
+  }
+  return {
+    sessionToken: token,
+    ...(expiresAt ? { sessionExpiresAt: expiresAt.toISOString() } : {}),
+  };
 }
 
 export function serializeMemberSessionCookie(

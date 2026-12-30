@@ -1,0 +1,60 @@
+<view class="page-container">
+  <view class="card">
+    <view class="section-title" style="margin-bottom: 10rpx;">后端 API 地址</view>
+    <view class="muted" style="margin-bottom: 16rpx;">
+      本地开发请运行 Next.js 服务并使用 http://127.0.0.1:3000（微信开发者工具需勾选「不校验合法域名」）。正式上线必须使用已备案 HTTPS 域名。
+    </view>
+    <input
+      class="input"
+      placeholder="https://your-domain.com"
+      value="{{apiBaseUrl}}"
+      bindinput="onUrlInput"
+    />
+    <view class="row" style="margin-top: 16rpx;">
+      <button class="btn btn-soft btn-sm" bindtap="useDefaultUrl">填入本地地址</button>
+      <button
+        class="btn btn-primary btn-sm flex-1"
+        loading="{{checking}}"
+        disabled="{{checking}}"
+        bindtap="saveAndCheck"
+      >保存并自检连通性</button>
+    </view>
+
+    <view wx:if="{{checkError}}" class="banner banner-danger" style="margin-top: 18rpx; margin-bottom: 0;">
+      {{checkError}}
+    </view>
+    <view wx:if="{{healthInfo}}" class="banner banner-success" style="margin-top: 18rpx; margin-bottom: 0;">
+      <view>后端状态：{{healthInfo.status}}（数据库：{{healthInfo.database || 'not_required'}}）</view>
+      <view wx:if="{{wechatInfo}}">
+        微信登录桥接：{{wechatInfo.configured ? '已配置 (' + wechatInfo.mode + ')' : '未配置 AppID/AppSecret，使用本地令牌降级模式'}}
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section-title" style="margin-bottom: 14rpx;">主题宝石强调色</view>
+    <view class="row-wrap">
+      <view
+        wx:for="{{accentList}}"
+        wx:key="key"
+        class="accent-pill {{accentKey === item.key ? 'active' : ''}}"
+        style="border-color: {{accentKey === item.key ? item.hex : 'rgba(15,23,42,0.1)'}};"
+        data-key="{{item.key}}"
+        bindtap="onSelectAccent"
+      >
+        <text class="accent-dot" style="background: {{item.hex}};"></text>
+        <text>{{item.label}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="row-between">
+      <view>
+        <view style="font-size: 28rpx; font-weight: 600;">本地存储会话</view>
+        <view class="muted">当前已缓存 {{sessionCount}} 段多人旅行会话</view>
+      </view>
+      <button class="btn btn-danger btn-sm" bindtap="onClearCaches">清理缓存</button>
+    </view>
+  </view>
+</view>

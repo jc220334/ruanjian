@@ -1,0 +1,90 @@
+<view class="page-container">
+  <view class="tabs">
+    <view class="tab-item {{modeTab === 'join' ? 'active' : ''}}" data-tab="join" bindtap="switchTab">30秒加入</view>
+    <view class="tab-item {{modeTab === 'recover' ? 'active' : ''}}" data-tab="recover" bindtap="switchTab">恢复码找回</view>
+  </view>
+
+  <view wx:if="{{error}}" class="banner banner-danger">{{error}}</view>
+
+  <view wx:if="{{loading}}" class="skeleton-card">
+    <view class="skeleton-line mid"></view>
+    <view class="skeleton-line short"></view>
+  </view>
+
+  <view wx:elif="{{modeTab === 'join'}}" class="card">
+    <block wx:if="{{preview}}">
+      <view class="section-header">
+        <view class="section-title">{{preview.title}}</view>
+        <text class="pill pill-accent">受邀加入</text>
+      </view>
+      <view class="muted" style="margin-bottom: 20rpx;">
+        {{preview.timeLabel}} · 发起人：{{preview.organizerName}}
+      </view>
+    </block>
+    <block wx:else>
+      <view class="banner banner-warn">当前链接未携带有效邀请口令，请向发起人获取最新邀请链接或切换到「恢复码找回」。</view>
+    </block>
+
+    <view class="field">
+      <view class="field-label">你的昵称（必填）</view>
+      <input class="input" placeholder="大家平时怎么叫你" maxlength="20" value="{{name}}" data-field="name" bindinput="onInput" />
+    </view>
+
+    <view class="field">
+      <view class="field-label">
+        <text>个人预算上限（元，选填）</text>
+        <text class="pill pill-success">仅自己可见</text>
+      </view>
+      <input class="input" type="digit" placeholder="可留空" value="{{budgetYuan}}" data-field="budgetYuan" bindinput="onInput" />
+      <view class="field-hint">同伴只会看到方案是否在预算范围内，不会看到你的具体金额。</view>
+    </view>
+
+    <view class="field">
+      <view class="field-label">你希望怎么参与决定？</view>
+      <view
+        wx:for="{{modes}}"
+        wx:key="mode"
+        class="mode-card {{participationMode === item.mode ? 'active' : ''}}"
+        data-mode="{{item.mode}}"
+        bindtap="selectParticipationMode"
+      >
+        <view class="mode-title">{{item.label}}</view>
+        <view class="muted">{{item.desc}}</view>
+      </view>
+    </view>
+
+    <view class="field">
+      <view class="field-label">年龄（选填 · 仅用于判断骑行资格）</view>
+      <input class="input" type="number" placeholder="例如：28" value="{{age}}" data-field="age" bindinput="onInput" />
+    </view>
+
+    <button
+      class="btn btn-primary btn-block"
+      loading="{{busy}}"
+      disabled="{{busy || !shareToken}}"
+      bindtap="onJoin"
+    >加入旅行</button>
+  </view>
+
+  <view wx:else class="card">
+    <view class="section-title" style="margin-bottom: 10rpx;">用恢复码找回身份</view>
+    <view class="muted" style="margin-bottom: 20rpx;">输入之前保存的 12 位身份恢复码即可恢复原来的成员视角。</view>
+
+    <view class="field">
+      <view class="field-label">行程 ID</view>
+      <input class="input" placeholder="如：cm9xxx..." value="{{tripId}}" data-field="tripId" bindinput="onInput" />
+    </view>
+
+    <view class="field">
+      <view class="field-label">12 位身份恢复码</view>
+      <input class="input" placeholder="例如：AB12-CD34-EF56" value="{{recoveryCode}}" data-field="recoveryCode" bindinput="onInput" />
+    </view>
+
+    <button
+      class="btn btn-primary btn-block"
+      loading="{{busy}}"
+      disabled="{{busy}}"
+      bindtap="onRecover"
+    >找回身份并进入</button>
+  </view>
+</view>

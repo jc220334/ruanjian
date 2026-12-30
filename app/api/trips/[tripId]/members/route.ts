@@ -5,7 +5,11 @@ import {
   apiSuccess,
   appendSetCookies,
 } from "@/lib/api-response";
-import { buildSessionSetCookies } from "@/lib/auth/session";
+import {
+  buildMiniProgramSessionPayload,
+  buildSessionSetCookies,
+  readSessionToken,
+} from "@/lib/auth/session";
 import {
   createMemberSession,
   findExistingTripSession,
@@ -47,6 +51,10 @@ export async function POST(
       return apiSuccess({
         member: existing,
         nextPage: `/trips/${tripId}/collaborate`,
+        ...buildMiniProgramSessionPayload(
+          request,
+          readSessionToken(request, tripId),
+        ),
       });
     }
 
@@ -63,6 +71,11 @@ export async function POST(
         member: joined.member,
         recoveryCode: joined.recoveryCode,
         nextPage: `/trips/${tripId}/collaborate`,
+        ...buildMiniProgramSessionPayload(
+          request,
+          joined.token,
+          joined.expiresAt,
+        ),
       },
       201,
     );

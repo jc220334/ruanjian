@@ -1,0 +1,188 @@
+<view class="page-container has-footer">
+  <view class="card">
+    <view class="section-header">
+      <view class="section-title">基础行程信息</view>
+      <text class="pill pill-accent">1 分钟建团</text>
+    </view>
+
+    <view class="field">
+      <view class="field-label">行程标题</view>
+      <input
+        class="input"
+        placeholder="例如：五个人周末去青岛"
+        value="{{title}}"
+        data-field="title"
+        bindinput="onInput"
+      />
+    </view>
+
+    <view class="field">
+      <view class="field-label">出发城市（必填）</view>
+      <input
+        class="input"
+        placeholder="例如：北京"
+        value="{{origin}}"
+        data-field="origin"
+        bindinput="onInput"
+      />
+    </view>
+
+    <view class="row">
+      <view class="field flex-1">
+        <view class="field-label">出发日期</view>
+        <picker mode="date" value="{{startDate}}" bindchange="onStartDateChange">
+          <view class="picker-box">
+            <text>{{startDate}}</text>
+            <text class="muted">▼</text>
+          </view>
+        </picker>
+      </view>
+      <view class="field flex-1">
+        <view class="field-label">返程日期</view>
+        <picker mode="date" value="{{endDate}}" bindchange="onEndDateChange">
+          <view class="picker-box">
+            <text>{{endDate}}</text>
+            <text class="muted">▼</text>
+          </view>
+        </picker>
+      </view>
+    </view>
+
+    <view class="row">
+      <view class="field flex-1">
+        <view class="field-label">预计人数</view>
+        <view class="stepper">
+          <button class="step-btn" data-delta="-1" bindtap="changeMemberCount">−</button>
+          <text class="step-val">{{expectedMemberCount}} 人</text>
+          <button class="step-btn" data-delta="1" bindtap="changeMemberCount">+</button>
+        </view>
+      </view>
+      <view class="field flex-1">
+        <view class="field-label">你的昵称（必填）</view>
+        <input
+          class="input"
+          placeholder="例如：小张"
+          value="{{organizerName}}"
+          data-field="organizerName"
+          bindinput="onInput"
+        />
+      </view>
+    </view>
+
+    <view class="field">
+      <view class="field-label">
+        <text>个人预算上限（元/人，选填）</text>
+        <text class="pill pill-success">仅自己可见</text>
+      </view>
+      <input
+        class="input"
+        type="digit"
+        placeholder="例如：800"
+        value="{{budgetYuan}}"
+        data-field="budgetYuan"
+        bindinput="onInput"
+      />
+    </view>
+  </view>
+
+  <!-- 目的地与 AI 推荐 -->
+  <view class="card">
+    <view class="section-header">
+      <view class="section-title">想去哪里？</view>
+      <button
+        class="btn btn-accent btn-sm"
+        loading="{{recommending}}"
+        disabled="{{recommending}}"
+        bindtap="onRecommendDestinations"
+      >AI 推荐 3 个</button>
+    </view>
+    <view class="field" style="margin-bottom: 12rpx;">
+      <input
+        class="input"
+        placeholder="可填具体城市（如青岛），或点右上角 AI 推荐"
+        value="{{destinationPreference}}"
+        data-field="destinationPreference"
+        bindinput="onInput"
+      />
+    </view>
+
+    <view wx:if="{{recommendError}}" class="banner banner-danger">{{recommendError}}</view>
+    <view wx:if="{{recommendSummary}}" class="banner banner-info">{{recommendSummary}}</view>
+
+    <view wx:for="{{recommendations}}" wx:key="city" class="rec-card" data-city="{{item.city}}" bindtap="selectRecommendedCity">
+      <view class="row-between">
+        <view style="font-size: 30rpx; font-weight: 700;">{{item.city}} · {{item.region}}</view>
+        <text class="pill pill-accent">选这个</text>
+      </view>
+      <view class="secondary" style="margin: 6rpx 0;">{{item.theme}} · {{item.whyFit}}</view>
+      <view class="row-wrap">
+        <text class="pill">人均估算 {{item.totalLabel}}</text>
+        <text class="pill">交通约 {{item.transportLabel}}（{{item.suggestedTransport}}）</text>
+        <text wx:if="{{item.distanceKm}}" class="pill">约 {{item.distanceKm}}km</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 偏好与硬约束 -->
+  <view class="card">
+    <view class="section-title" style="margin-bottom: 14rpx;">偏好标签</view>
+    <view class="row-wrap" style="margin-bottom: 16rpx;">
+      <view
+        wx:for="{{presetPrefs}}"
+        wx:key="*this"
+        class="chip {{selectedPrefsMap[item] ? 'active' : ''}}"
+        style="margin-right: 0;"
+        data-item="{{item}}"
+        bindtap="togglePref"
+      >{{item}}</view>
+    </view>
+    <input
+      class="input"
+      placeholder="补充其他偏好（逗号分隔）"
+      value="{{customPref}}"
+      data-field="customPref"
+      bindinput="onInput"
+    />
+
+    <view class="divider"></view>
+
+    <view class="section-title" style="margin-bottom: 14rpx;">不可妥协的硬约束</view>
+    <view class="row-wrap" style="margin-bottom: 16rpx;">
+      <view
+        wx:for="{{presetConstraints}}"
+        wx:key="*this"
+        class="chip {{selectedConstraintsMap[item] ? 'active' : ''}}"
+        style="margin-right: 0;"
+        data-item="{{item}}"
+        bindtap="toggleConstraint"
+      >{{item}}</view>
+    </view>
+    <input
+      class="input"
+      placeholder="补充其他底线要求"
+      value="{{customConstraint}}"
+      data-field="customConstraint"
+      bindinput="onInput"
+    />
+
+    <view class="divider"></view>
+    <view class="row-between">
+      <view>
+        <view style="font-size: 27rpx; font-weight: 600;">必须全程同行</view>
+        <view class="muted">关闭后支持个人分批返程分支</view>
+      </view>
+      <switch checked="{{mustTravelTogether}}" color="#2563eb" bindchange="toggleMustTogether" />
+    </view>
+  </view>
+
+  <view wx:if="{{error}}" class="banner banner-danger">{{error}}</view>
+
+  <view class="sticky-footer">
+    <button
+      class="btn btn-primary btn-block"
+      loading="{{busy}}"
+      disabled="{{busy}}"
+      bindtap="onSubmit"
+    >{{busy ? '正在创建协作空间…' : '创建并生成邀请链接'}}</button>
+  </view>
+</view>

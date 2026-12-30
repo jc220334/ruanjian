@@ -76,3 +76,5 @@ export async function DELETE(
     return handleRouteError(error);
   }
 }
+
+export const PUT = PATCH;
