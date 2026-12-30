@@ -31,28 +31,154 @@ export function colorForMember(memberId: string): string {
   return COLLAB_COLORS[hash % COLLAB_COLORS.length]!;
 }
 
-function writeItemToYMap(map: Y.Map<unknown>, item: ItineraryItem): void {
-  map.set("id", item.id);
-  map.set("name", item.name);
-  map.set("category", item.category);
-  map.set("coordinates", JSON.stringify(item.coordinates));
-  map.set("coordSystem", item.coordSystem ?? "gcj02");
-  map.set("coverUrl", item.coverUrl);
-  if (item.blurhash !== undefined) map.set("blurhash", item.blurhash);
-  if (item.startTime !== undefined) map.set("startTime", item.startTime);
-  map.set("durationMin", item.durationMin);
-  map.set("tags", JSON.stringify(item.tags ?? []));
-  if (item.aiNote !== undefined) map.set("aiNote", item.aiNote);
-  if (item.address !== undefined) map.set("address", item.address);
-  if (item.openHours !== undefined) map.set("openHours", item.openHours);
-  if (item.openAlert !== undefined) map.set("openAlert", item.openAlert);
-  if (item.tips !== undefined) map.set("tips", JSON.stringify(item.tips));
-  if (item.estimatedCostYuan !== undefined) {
-    map.set("estimatedCostYuan", item.estimatedCostYuan);
+function setIfChanged(map: Y.Map<unknown>, key: string, value: unknown): void {
+  if (map.doc === null || map.get(key) !== value) {
+    map.set(key, value);
   }
-  if (item.isBranch !== undefined) map.set("isBranch", item.isBranch);
-  if (item.participants !== undefined) {
-    map.set("participants", JSON.stringify(item.participants));
+}
+
+function setOptionalIfChanged(
+  map: Y.Map<unknown>,
+  key: string,
+  value: unknown,
+): void {
+  if (value === undefined) {
+    if (map.doc !== null && map.has(key)) {
+      map.delete(key);
+    }
+    return;
+  }
+  if (map.doc === null || map.get(key) !== value) {
+    map.set(key, value);
+  }
+}
+
+function writeItemToYMap(map: Y.Map<unknown>, item: ItineraryItem): void {
+  setIfChanged(map, "id", item.id);
+  setIfChanged(map, "name", item.name);
+  setIfChanged(map, "category", item.category);
+  setIfChanged(map, "coordinates", JSON.stringify(item.coordinates));
+  setIfChanged(map, "coordSystem", item.coordSystem ?? "gcj02");
+  setIfChanged(map, "coverUrl", item.coverUrl);
+  setOptionalIfChanged(map, "blurhash", item.blurhash);
+  setOptionalIfChanged(map, "startTime", item.startTime);
+  setIfChanged(map, "durationMin", item.durationMin);
+  setIfChanged(map, "tags", JSON.stringify(item.tags ?? []));
+  setOptionalIfChanged(map, "aiNote", item.aiNote);
+  setOptionalIfChanged(map, "address", item.address);
+  setOptionalIfChanged(map, "openHours", item.openHours);
+  setOptionalIfChanged(map, "openAlert", item.openAlert);
+  setOptionalIfChanged(
+    map,
+    "tips",
+    item.tips !== undefined ? JSON.stringify(item.tips) : undefined,
+  );
+  setOptionalIfChanged(map, "estimatedCostYuan", item.estimatedCostYuan);
+  setOptionalIfChanged(map, "isBranch", item.isBranch);
+  setOptionalIfChanged(
+    map,
+    "participants",
+    item.participants !== undefined ? JSON.stringify(item.participants) : undefined,
+  );
+}
+
+/**
+ * Compute matched index pairs (oldIdx, newIdx) forming a longest common
+ * subsequence of item IDs so existing Y.Map instances stay in place.
+ */
+function computeLcsPairs(
+  existingIds: Array<string | null>,
+  nextIds: string[],
+): Array<[number, number]> {
+  const m = existingIds.length;
+  const n = nextIds.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () =>
+    new Array<number>(n + 1).fill(0),
+  );
+
+  for (let i = m - 1; i >= 0; i -= 1) {
+    const oldId = existingIds[i];
+    for (let j = n - 1; j >= 0; j -= 1) {
+      if (oldId !== null && oldId === nextIds[j]) {
+        dp[i]![j] = dp[i + 1]![j + 1]! + 1;
+      } else {
+        dp[i]![j] = Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+      }
+    }
+  }
+
+  const pairs: Array<[number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    const oldId = existingIds[i];
+    if (oldId !== null && oldId === nextIds[j]) {
+      pairs.push([i, j]);
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+  return pairs;
+}
+
+function reconcileYItems(
+  yItems: Y.Array<Y.Map<unknown>>,
+  targetItems: ItineraryItem[],
+): void {
+  const existingIds: Array<string | null> = yItems.toArray().map((m) => {
+    const id = m.get("id");
+    return typeof id === "string" ? id : null;
+  });
+  const nextIds = targetItems.map((item) => item.id);
+  const sameOrder =
+    existingIds.length === nextIds.length &&
+    existingIds.every((id, i) => id !== null && id === nextIds[i]);
+
+  if (sameOrder) {
+    for (let i = 0; i < targetItems.length; i += 1) {
+      writeItemToYMap(yItems.get(i), targetItems[i]!);
+    }
+    return;
+  }
+
+  const pairs = computeLcsPairs(existingIds, nextIds);
+  const matchedOld = new Set<number>();
+  const matchedNew = new Set<number>();
+
+  // 1. Update matched Y.Map instances in place (preserves concurrent field edits)
+  for (const [oldIdx, newIdx] of pairs) {
+    matchedOld.add(oldIdx);
+    matchedNew.add(newIdx);
+    writeItemToYMap(yItems.get(oldIdx), targetItems[newIdx]!);
+  }
+
+  // 2. Delete unmatched old entries in descending runs
+  for (let i = existingIds.length - 1; i >= 0; i -= 1) {
+    if (matchedOld.has(i)) continue;
+    const end = i + 1;
+    while (i > 0 && !matchedOld.has(i - 1)) {
+      i -= 1;
+    }
+    yItems.delete(i, end - i);
+  }
+
+  // 3. Insert unmatched new items in ascending runs
+  for (let j = 0; j < targetItems.length; j += 1) {
+    if (matchedNew.has(j)) continue;
+    const start = j;
+    const batch: Y.Map<unknown>[] = [];
+    while (j < targetItems.length && !matchedNew.has(j)) {
+      const created = new Y.Map<unknown>();
+      writeItemToYMap(created, targetItems[j]!);
+      batch.push(created);
+      j += 1;
+    }
+    yItems.insert(start, batch);
+    j -= 1;
   }
 }
 
@@ -151,12 +277,12 @@ export function applyTripPlanToYDoc(
 ): void {
   doc.transact(() => {
     const meta = doc.getMap<unknown>("meta");
-    meta.set("id", trip.id);
-    if (meta.get("title") !== trip.title) meta.set("title", trip.title);
-    if (meta.get("subtitle") !== trip.subtitle) meta.set("subtitle", trip.subtitle ?? "");
-    meta.set("destination", JSON.stringify(trip.destination));
-    meta.set("dateRange", JSON.stringify(trip.dateRange));
-    meta.set("pace", trip.pace);
+    setIfChanged(meta, "id", trip.id);
+    setIfChanged(meta, "title", trip.title);
+    setIfChanged(meta, "subtitle", trip.subtitle ?? "");
+    setIfChanged(meta, "destination", JSON.stringify(trip.destination));
+    setIfChanged(meta, "dateRange", JSON.stringify(trip.dateRange));
+    setIfChanged(meta, "pace", trip.pace);
 
     const yDays = doc.getArray<Y.Map<unknown>>("days");
 
@@ -172,9 +298,9 @@ export function applyTripPlanToYDoc(
         yDays.push([yDay]);
       }
 
-      if (yDay.get("dayIndex") !== day.dayIndex) yDay.set("dayIndex", day.dayIndex);
-      if (yDay.get("date") !== day.date) yDay.set("date", day.date);
-      if (yDay.get("summary") !== day.summary) yDay.set("summary", day.summary);
+      setIfChanged(yDay, "dayIndex", day.dayIndex);
+      setIfChanged(yDay, "date", day.date);
+      setIfChanged(yDay, "summary", day.summary);
 
       let yItems = yDay.get("items") as Y.Array<Y.Map<unknown>> | undefined;
       if (!(yItems instanceof Y.Array)) {
@@ -182,45 +308,7 @@ export function applyTripPlanToYDoc(
         yDay.set("items", yItems);
       }
 
-      const existingIds = yItems.toArray().map((m) => String(m.get("id") ?? ""));
-      const nextIds = day.items.map((item) => item.id);
-      const sameOrder =
-        existingIds.length === nextIds.length &&
-        existingIds.every((id, i) => id === nextIds[i]);
-
-      if (sameOrder) {
-        for (let i = 0; i < day.items.length; i += 1) {
-          const currentMap = yItems.get(i);
-          const current = readItemFromYMap(currentMap);
-          const target = day.items[i]!;
-          if (JSON.stringify(current) !== JSON.stringify(target)) {
-            writeItemToYMap(currentMap, target);
-          }
-        }
-      } else {
-        // Reconcile items keeping existing Y.Map instances where ids match
-        const byId = new Map<string, Y.Map<unknown>>();
-        for (let i = 0; i < yItems.length; i += 1) {
-          const m = yItems.get(i);
-          const id = m.get("id");
-          if (typeof id === "string") byId.set(id, m);
-        }
-        const replacement: Y.Map<unknown>[] = day.items.map((item) => {
-          const reused = byId.get(item.id);
-          if (reused) {
-            const clone = new Y.Map<unknown>();
-            writeItemToYMap(clone, item);
-            return clone;
-          }
-          const created = new Y.Map<unknown>();
-          writeItemToYMap(created, item);
-          return created;
-        });
-        yItems.delete(0, yItems.length);
-        if (replacement.length > 0) {
-          yItems.push(replacement);
-        }
-      }
+      reconcileYItems(yItems, day.items);
     }
 
     if (yDays.length > trip.days.length) {
