@@ -161,10 +161,17 @@ export function TripGuideAssistant() {
     ],
   );
 
+  const isAuthRoute =
+    ctx.pathname === "/auth" || ctx.pathname.startsWith("/auth/");
+
   // 同步参与者专注模式属性到 <html>
   useEffect(() => {
     if (!mounted) return;
-    const active = prefs.participantFocus && snapshot.isTripContext && snapshot.visible;
+    const active =
+      !isAuthRoute &&
+      prefs.participantFocus &&
+      snapshot.isTripContext &&
+      snapshot.visible;
     if (active) {
       document.documentElement.dataset.participantFocus = "true";
     } else {
@@ -173,7 +180,13 @@ export function TripGuideAssistant() {
     return () => {
       delete document.documentElement.dataset.participantFocus;
     };
-  }, [mounted, prefs.participantFocus, snapshot.isTripContext, snapshot.visible]);
+  }, [
+    isAuthRoute,
+    mounted,
+    prefs.participantFocus,
+    snapshot.isTripContext,
+    snapshot.visible,
+  ]);
 
   // 窗口缩放时重新钳制垂直位置
   useEffect(() => {
@@ -357,7 +370,7 @@ export function TripGuideAssistant() {
     togglePanel();
   };
 
-  if (!mounted || !snapshot.visible) {
+  if (!mounted || !snapshot.visible || isAuthRoute) {
     return null;
   }
 

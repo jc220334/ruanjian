@@ -293,6 +293,7 @@
   font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--ink-secondary);
+  text-wrap: pretty;
 }
 
 .auth-close-btn {
@@ -1027,8 +1028,9 @@
   }
 
   .auth-showcase {
-    min-height: 290px;
+    min-height: 310px;
     padding: 1.45rem;
+    gap: 1.75rem;
   }
 
   .auth-showcase-headline {
@@ -1044,11 +1046,22 @@
   }
 }
 
+@media (max-width: 640px) {
+  .auth-showcase-badge {
+    display: none;
+  }
+}
+
 @media (max-width: 520px) {
   .auth-showcase {
-    min-height: 240px;
-    padding: 1.15rem;
+    min-height: 272px;
+    padding: 1.25rem;
+    gap: 1.85rem;
     border-radius: var(--radius-xl);
+  }
+
+  .auth-showcase-body {
+    gap: 0.85rem;
   }
 
   .auth-showcase-headline {

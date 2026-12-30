@@ -145,8 +145,8 @@ export function AuthPanel({
   const subtitleText =
     subtitle ??
     (bindTripId
-      ? "绑定正式账号后，当前游客行程与账本会自动跨设备保留。"
-      : "使用手机号、邮箱、密码或第三方账号登录，同步你的周末行程。");
+      ? "绑定正式账号后，游客行程与账本会自动保留。"
+      : "登录后跨设备同步行程、同伴协作与预算账本。");
 
   useEffect(() => {
     let active = true;
