@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { isDatabaseMode } from "@/lib/db-services/trip-service";
 import { logger } from "@/lib/infra/logger";
 import { redisCacheGetJson, redisCacheSetJson } from "@/lib/infra/redis";
+import { isDemoTrip } from "@/lib/mock-services/store";
 import type { RideOrder, RideQuote } from "@/ai";
 
 const QUOTE_TTL_SECONDS = 300;
@@ -23,12 +24,14 @@ export async function persistRideQuote(
   );
 
   if (isDatabaseMode()) {
+    const safeTripId =
+      options?.tripId && !isDemoTrip(options.tripId) ? options.tripId : null;
     try {
       await prisma.rideQuoteRecord.upsert({
         where: { id: quote.quoteId },
         create: {
           id: quote.quoteId,
-          tripId: options?.tripId ?? null,
+          tripId: safeTripId,
           provider: quote.provider,
           payloadJson: JSON.stringify(quote),
           bookingUrl: options?.bookingUrl ?? null,
@@ -72,22 +75,29 @@ export async function persistRideOrder(
   order: RideOrder,
   tripId: string,
 ): Promise<void> {
-  if (!isDatabaseMode()) return;
-  await prisma.rideOrderRecord.upsert({
-    where: { id: order.orderId },
-    create: {
-      id: order.orderId,
-      tripId,
-      quoteId: order.quoteId,
-      provider: order.provider,
-      status: order.status,
-      payloadJson: JSON.stringify(order),
-    },
-    update: {
-      status: order.status,
-      payloadJson: JSON.stringify(order),
-    },
-  });
+  if (!isDatabaseMode() || isDemoTrip(tripId)) return;
+  try {
+    await prisma.rideOrderRecord.upsert({
+      where: { id: order.orderId },
+      create: {
+        id: order.orderId,
+        tripId,
+        quoteId: order.quoteId,
+        provider: order.provider,
+        status: order.status,
+        payloadJson: JSON.stringify(order),
+      },
+      update: {
+        status: order.status,
+        payloadJson: JSON.stringify(order),
+      },
+    });
+  } catch (err) {
+    logger.warn(
+      { err, orderId: order.orderId, tripId },
+      "Failed to persist ride order to DB",
+    );
+  }
 }
 
 export async function loadPersistedRideOrder(

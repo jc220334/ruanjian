@@ -76,7 +76,8 @@ jobs:
       - name: Verify Redis connectivity
         env:
           REDIS_URL: redis://127.0.0.1:6379
-        run: node -e "import('ioredis').then(async ({ default: Redis }) => { const r = new Redis(process.env.REDIS_URL); const pong = await r.ping(); if (pong !== 'PONG') process.exit(1); await r.set('ci:smoke', 'ok', 'EX', 60); const val = await r.get('ci:smoke'); if (val !== 'ok') process.exit(1); await r.del('ci:smoke'); r.disconnect(); console.log('Redis smoke test OK'); }).catch((e) => { console.error(e); process.exit(1); })"
+        run: |
+          node -e "import('ioredis').then(async ({ default: Redis }) => { const r = new Redis(process.env.REDIS_URL); const pong = await r.ping(); if (pong !== 'PONG') process.exit(1); await r.set('ci:smoke', 'ok', 'EX', 60); const val = await r.get('ci:smoke'); if (val !== 'ok') process.exit(1); await r.del('ci:smoke'); await r.quit(); console.log('Redis smoke test OK'); }).catch((e) => { console.error(e); process.exit(1); })"
 
       - name: Lint
         run: pnpm lint

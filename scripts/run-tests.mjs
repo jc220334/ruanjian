@@ -25,10 +25,10 @@ function checkTcpPort(host, port, timeoutMs = 1500) {
   });
 }
 
-function runVitest(target) {
+function runVitest(target, extraArgs = []) {
   const result = spawnSync(
     process.execPath,
-    ["node_modules/vitest/vitest.mjs", "run", target],
+    ["node_modules/vitest/vitest.mjs", "run", target, ...extraArgs],
     { stdio: "inherit", env: process.env },
   );
   if (result.status !== 0) {
@@ -47,7 +47,7 @@ async function main() {
 
   if (forceIntegration) {
     console.log("[tests] FORCE_INTEGRATION_TESTS=true -> running integration tests...");
-    runVitest("tests/integration");
+    runVitest("tests/integration", ["--no-file-parallelism"]);
     return;
   }
 
@@ -70,7 +70,7 @@ async function main() {
       return;
     }
     console.log("[tests] PostgreSQL reachable -> running integration tests...");
-    runVitest("tests/integration");
+    runVitest("tests/integration", ["--no-file-parallelism"]);
   } catch {
     console.log("[tests] Skipping integration tests: invalid DATABASE_URL.");
   }
