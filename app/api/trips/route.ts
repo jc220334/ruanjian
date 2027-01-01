@@ -3,7 +3,10 @@ import {
   apiSuccess,
   appendSetCookies,
 } from "@/lib/api-response";
-import { buildSessionSetCookies } from "@/lib/auth/session";
+import {
+  buildMobileSessionPayload,
+  buildSessionSetCookies,
+} from "@/lib/auth/session";
 import { listTripsForRequest } from "@/lib/db-services/member-service";
 import {
   createTripInDatabase,
@@ -64,6 +67,11 @@ export async function POST(request: Request) {
         shareToken: created.shareToken,
         recoveryCode: created.recoveryCode,
         nextPage: `/trips/${created.tripId}/collaborate`,
+        ...buildMobileSessionPayload(
+          request,
+          created.sessionToken,
+          created.sessionExpiresAt,
+        ),
       },
       201,
     );

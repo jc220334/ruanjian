@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">漫游志</string>
+    <string name="share_target_label">导入漫游志</string>
+    <string name="widget_label">漫游志 · 行程速览卡</string>
+    <string name="widget_empty_title">暂无进行中的行程</string>
+    <string name="widget_empty_subtitle">打开漫游志查看已发布路线或新建旅行</string>
+    <string name="offline_title">暂时无法连接服务</string>
+    <string name="action_retry">重试连接</string>
+    <string name="action_server_settings">修改服务端地址</string>
+</resources>

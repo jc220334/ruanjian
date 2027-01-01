@@ -85,6 +85,7 @@ import {
 } from "@/components/ui-icons";
 import { notifyGuideRefresh } from "@/lib/assistant/spotlight";
 import { createClientId } from "@/lib/client-id";
+import { loadPublishedTripSnapshot } from "@/lib/offline/trip-snapshot-db";
 import {
   copyText,
   dateTime,
@@ -472,6 +473,32 @@ export function MemberWorkspace({
         }
       } catch (e) {
         if (sequence === generation.current) {
+          const isOfflineFailure =
+            (view === "plan" || view === "live") &&
+            ((e instanceof RequestError &&
+              (e.code === "NETWORK_ERROR" || e.code === "REQUEST_TIMEOUT")) ||
+              (typeof navigator !== "undefined" && !navigator.onLine));
+          if (isOfflineFailure) {
+            const cached = await loadPublishedTripSnapshot(tripId);
+            if (cached && sequence === generation.current) {
+              setMember(
+                cached.member ?? {
+                  memberId: "offline-viewer",
+                  name: "离线浏览",
+                  role: "member",
+                  budgetStatus: "not_shared",
+                },
+              );
+              setWorkspace(cached.workspace);
+              setFinal(cached.final);
+              setVersions(cached.versions ?? []);
+              setError(null);
+              setNotice(
+                `当前处于离线或弱网环境，已为你加载本地缓存的第 v${cached.final.version} 版行程。`,
+              );
+              return;
+            }
+          }
           setError(e as RequestError);
           if ((e as RequestError).status === 401) {
             setMember(null);

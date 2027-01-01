@@ -1226,8 +1226,17 @@
   }
 
   .dockWithBottomBar {
-    bottom: max(88px, calc(76px + env(safe-area-inset-bottom))) !important;
+    bottom: max(14px, env(safe-area-inset-bottom)) !important;
   }
+}
+
+@media (max-width: 767px) {
+  .dockWithBottomBar {
+    bottom: calc(var(--mobile-bottom-nav-h, 62px) + 14px) !important;
+  }
+}
+
+@media (max-width: 900px) {
 
   .launcher {
     width: 66px;

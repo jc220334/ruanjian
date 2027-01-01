@@ -1,10 +1,23 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { AndroidBridgeProvider } from "@/components/mobile/AndroidBridgeProvider";
+import { MobileBottomNav } from "@/components/mobile/MobileBottomNav";
 import { ThemeProvider } from "@/components/theme-provider";
 import { TripGuideAssistant } from "@/components/assistant/TripGuideAssistant";
 import { PwaOfflineBridge } from "@/components/offline/PwaOfflineBridge";
 
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f4f5f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#07090e" },
+  ],
+};
 
 export const metadata: Metadata = {
   title: "漫游志 · 多人协作周末旅行规划",
@@ -30,7 +43,9 @@ export default function RootLayout({ children }: RootLayoutProps) {
       </head>
       <body>
         <ThemeProvider>
+          <AndroidBridgeProvider />
           {children}
+          <MobileBottomNav />
           <TripGuideAssistant />
           <PwaOfflineBridge />
         </ThemeProvider>

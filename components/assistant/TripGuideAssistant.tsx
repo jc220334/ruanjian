@@ -383,7 +383,7 @@ export function TripGuideAssistant() {
     Boolean(snapshot.bubbleText) &&
     !dismissedKeys.has(snapshot.bubbleKey as string);
 
-  const hasMobileBottomBar = ctx.pageType === "negotiation";
+  const hasMobileBottomBar = !isAuthRoute;
 
   const dockStyle = dragPos
     ? { left: `${dragPos.left}px`, top: `${dragPos.top}px` }

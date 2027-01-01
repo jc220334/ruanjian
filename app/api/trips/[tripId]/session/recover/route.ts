@@ -5,7 +5,10 @@ import {
   apiSuccess,
   appendSetCookies,
 } from "@/lib/api-response";
-import { buildSessionSetCookies } from "@/lib/auth/session";
+import {
+  buildMobileSessionPayload,
+  buildSessionSetCookies,
+} from "@/lib/auth/session";
 import {
   recoverMemberSession,
   recoverMemberSessionByPin,
@@ -67,6 +70,11 @@ export async function POST(
     const response = apiSuccess({
       member: recovered.member,
       nextPage: `/trips/${tripId}/collaborate`,
+      ...buildMobileSessionPayload(
+        request,
+        recovered.token,
+        recovered.expiresAt,
+      ),
     });
 
     return appendSetCookies(

@@ -1,9 +1,14 @@
-const CACHE_NAME = "weekend-trip-static-v1";
+const CACHE_NAME = "weekend-trip-static-v2";
+const PRECACHE_URLS = ["/manifest.webmanifest", "/mobile", "/share-target"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(["/manifest.webmanifest"]).catch(() => undefined),
+      Promise.allSettled(
+        PRECACHE_URLS.map((url) =>
+          cache.add(url).catch(() => undefined),
+        ),
+      ),
     ),
   );
   self.skipWaiting();

@@ -14,6 +14,7 @@ import {
   IconUpload,
   IconUsers,
 } from "@/components/ui-icons";
+import { readClipboardSmart, triggerHaptic } from "@/lib/android/bridge";
 import {
   dateTime,
   LONG_REQUEST_TIMEOUT_MS,
@@ -118,6 +119,23 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
     queueMicrotask(() => {
       if (active) void load();
     });
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = params.get("prefillSms");
+      let pending = "";
+      try {
+        pending = sessionStorage.getItem("wander:pending-ticket-sms") ?? "";
+        if (pending) sessionStorage.removeItem("wander:pending-ticket-sms");
+      } catch {
+        pending = "";
+      }
+      const nextSms = (fromQuery || pending).trim();
+      if (nextSms) {
+        queueMicrotask(() => {
+          if (active) setSmsText(nextSms);
+        });
+      }
+    }
     return () => {
       active = false;
     };
@@ -476,7 +494,27 @@ export function TransportEvidence({ tripId }: { tripId: string }) {
       <section className="panel" aria-label="出票短信一秒回流">
         <div className="section-title">
           <h2>出票短信一秒粘贴（自动脱敏姓名 / 订单号）</h2>
-          <span className="pill">零截图上传 · 本地脱敏</span>
+          <div className="actions" style={{ marginTop: 0 }}>
+            <button
+              type="button"
+              className="mini-action-btn"
+              disabled={Boolean(busy)}
+              onClick={async () => {
+                triggerHaptic("tick");
+                const clip = await readClipboardSmart();
+                if (!clip.trim()) {
+                  setError("剪贴板为空，请先复制 12306 或航司出票短信。");
+                  return;
+                }
+                setError("");
+                setSmsText(clip.trim());
+                setNotice("已读取剪贴板出票短信，请确认后点击解析。");
+              }}
+            >
+              读取剪贴板短信
+            </button>
+            <span className="pill">零截图上传 · 本地脱敏</span>
+          </div>
         </div>
         <p className="hint">
           粘贴 12306 或航司出票通知短信，系统自动剥离乘车人姓名、订单号/取票码与手机号，1 秒提取车次、站点、检票口与座位号。12306 标准短信不含票价，可在下方补填实付金额。

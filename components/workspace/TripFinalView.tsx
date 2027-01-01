@@ -22,6 +22,7 @@ import { TripTaskBoard } from "@/components/workspace/TripTaskBoard";
 import { VersionDiffDrawer } from "@/components/workspace/VersionDiffDrawer";
 import { convertFinalPlanToEditorialTrip } from "@/lib/editorial-trips";
 import type { WeatherResult } from "@/lib/providers";
+import { syncActiveTripToNativeWidget } from "@/lib/android/bridge";
 import { savePublishedTripSnapshot } from "@/lib/offline/trip-snapshot-db";
 import { analyzeWeatherRisks } from "@/lib/weather-risk";
 import { dateTime, money } from "@/lib/web-client";
@@ -73,12 +74,35 @@ export function TripFinalView({
   const [liveLedger, setLiveLedger] = useState<CostLedgerResponse | null>(null);
   const [offlineSaved, setOfflineSaved] = useState(false);
 
+  const fallbackTasks = useMemo<TripTaskItem[]>(
+    () =>
+      final.tasks
+        .filter(
+          (
+            t,
+          ): t is FinalTripPlan["tasks"][number] & {
+            status: TripTaskItem["status"];
+          } => t.status !== "canceled",
+        )
+        .map((t) => ({
+          id: t.id,
+          title: t.title,
+          ownerMemberId: t.ownerMemberId,
+          dueAt: t.dueAt,
+          status: t.status,
+          updatedAt: t.dueAt,
+        })),
+    [final.tasks],
+  );
+
   useEffect(() => {
     let active = true;
     void savePublishedTripSnapshot(tripId, {
       final,
       workspace,
-      tasks: liveTasks,
+      tasks: liveTasks.length > 0 ? liveTasks : fallbackTasks,
+      member,
+      versions,
       savedAt: new Date().toISOString(),
     }).then((ok) => {
       if (active && ok) setOfflineSaved(true);
@@ -86,7 +110,48 @@ export function TripFinalView({
     return () => {
       active = false;
     };
-  }, [tripId, final, workspace, liveTasks]);
+  }, [tripId, final, workspace, liveTasks, fallbackTasks, member, versions]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch(`/api/trips/${encodeURIComponent(tripId)}/calendar-token`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (!active) return;
+        const calendarToken =
+          typeof payload?.data?.token === "string"
+            ? payload.data.token
+            : typeof payload?.data?.mineWebcalUrl === "string"
+              ? (() => {
+                  try {
+                    const normalized = payload.data.mineWebcalUrl.replace(
+                      /^webcal:\/\//i,
+                      "https://",
+                    );
+                    return new URL(normalized).searchParams.get("token") ?? "";
+                  } catch {
+                    return "";
+                  }
+                })()
+              : "";
+        syncActiveTripToNativeWidget({
+          tripId,
+          title: final.title,
+          calendarToken,
+        });
+      })
+      .catch(() => {
+        syncActiveTripToNativeWidget({
+          tripId,
+          title: final.title,
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [tripId, final.title]);
   const [livePrefill, setLivePrefill] = useState<{
     type: string;
     urgency: string;
@@ -397,6 +462,7 @@ export function TripFinalView({
               member={member}
               workspace={workspace}
               mine={mine}
+              initialTasks={fallbackTasks}
               onTasksChange={setLiveTasks}
             />
 

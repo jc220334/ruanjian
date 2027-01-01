@@ -7,6 +7,7 @@ export default defineConfig([
   ...nextTypeScript,
   globalIgnores([
     ".next/**",
+    "android/**",
     "coverage/**",
     "next-env.d.ts",
     "prisma/generated/**",

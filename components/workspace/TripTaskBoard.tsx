@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { IconCheck, IconPlus, IconTrash } from "@/components/ui-icons";
-import { dateTime, request } from "@/lib/web-client";
+import { createClientId } from "@/lib/client-id";
+import { enqueueOfflineMutation } from "@/lib/offline/trip-snapshot-db";
+import { dateTime, request, RequestError } from "@/lib/web-client";
 import type {
   MemberSession,
   TripTaskItem,
@@ -21,19 +23,22 @@ export function TripTaskBoard({
   member,
   workspace,
   mine,
+  initialTasks,
   onTasksChange,
 }: {
   tripId: string;
   member: MemberSession;
   workspace: TripWorkspaceV04 | null;
   mine: boolean;
+  initialTasks?: TripTaskItem[];
   onTasksChange?: (tasks: TripTaskItem[]) => void;
 }) {
   const prefix = `/api/trips/${encodeURIComponent(tripId)}`;
-  const [tasks, setTasks] = useState<TripTaskItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [tasks, setTasks] = useState<TripTaskItem[]>(initialTasks ?? []);
+  const [loading, setLoading] = useState(!(initialTasks && initialTasks.length > 0));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [offlineHint, setOfflineHint] = useState("");
   const [newTitle, setNewTitle] = useState("");
 
   const memberName = (id: string | null) => {
@@ -59,6 +64,16 @@ export function TripTaskBoard({
       })
       .catch((e) => {
         if (!active) return;
+        const isOfflineError =
+          (e instanceof RequestError &&
+            (e.code === "NETWORK_ERROR" || e.code === "REQUEST_TIMEOUT")) ||
+          (typeof navigator !== "undefined" && !navigator.onLine);
+        if (isOfflineError && initialTasks && initialTasks.length > 0) {
+          applyTasks(initialTasks);
+          setOfflineHint("离线模式：当前显示已缓存的任务快照。");
+          setError("");
+          return;
+        }
         setError((e as Error).message);
       })
       .finally(() => {
@@ -67,7 +82,7 @@ export function TripTaskBoard({
     return () => {
       active = false;
     };
-  }, [prefix, applyTasks, workspace?.sharedState?.lastUpdatedAt]);
+  }, [prefix, applyTasks, initialTasks, workspace?.sharedState?.lastUpdatedAt]);
 
   async function addTask(titleText: string) {
     const trimmed = titleText.trim();
@@ -104,8 +119,9 @@ export function TripTaskBoard({
     if (busy) return;
     setBusy(true);
     setError("");
+    setOfflineHint("");
+    const nextStatus = task.status === "done" ? "todo" : "done";
     try {
-      const nextStatus = task.status === "done" ? "todo" : "done";
       const data = await request<{ task: TripTaskItem; tasks: TripTaskItem[] }>(
         `${prefix}/tasks/${encodeURIComponent(task.id)}`,
         "",
@@ -116,6 +132,28 @@ export function TripTaskBoard({
       );
       applyTasks(data.tasks);
     } catch (e) {
+      const isNetworkIssue =
+        (e instanceof RequestError &&
+          (e.code === "NETWORK_ERROR" || e.code === "REQUEST_TIMEOUT")) ||
+        (typeof navigator !== "undefined" && !navigator.onLine);
+      if (isNetworkIssue) {
+        const optimistic = tasks.map((item) =>
+          item.id === task.id ? { ...item, status: nextStatus } : item,
+        ) as TripTaskItem[];
+        applyTasks(optimistic);
+        const queued = await enqueueOfflineMutation(tripId, {
+          id: createClientId(),
+          kind: "task_toggle",
+          payload: { taskId: task.id, status: nextStatus },
+          createdAt: new Date().toISOString(),
+        });
+        setOfflineHint(
+          queued
+            ? "已离线暂存任务状态，联网后将自动同步。"
+            : "当前离线，状态仅在本地生效。",
+        );
+        return;
+      }
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -176,6 +214,12 @@ export function TripTaskBoard({
           已完成 {doneCount} / {tasks.length}
         </span>
       </div>
+
+      {offlineHint && (
+        <p role="status" className="hint">
+          {offlineHint}
+        </p>
+      )}
 
       {error && (
         <p role="alert" className="feedback error">

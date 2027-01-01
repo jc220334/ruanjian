@@ -27,6 +27,9 @@
     "db:ensure": "node scripts/ensure-sqlite.mjs",
     "db:push": "node scripts/ensure-sqlite.mjs && prisma db push",
     "db:migrate": "node scripts/ensure-sqlite.mjs && prisma migrate dev",
+    "android:doctor": "node scripts/android-cli.mjs doctor",
+    "android:verify": "node scripts/android-cli.mjs verify",
+    "android:build:debug": "node scripts/android-cli.mjs build-debug",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {

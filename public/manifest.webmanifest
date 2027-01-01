@@ -1,22 +1,57 @@
 {
+  "id": "/",
   "name": "周末共创旅行助手 · 漫游志",
   "short_name": "漫游志",
   "description": "面向周末游玩与短途旅行的多人系统级 AI 协作助手",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f1ea",
-  "theme_color": "#2b5b84",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f5f7",
+  "theme_color": "#0f172a",
   "lang": "zh-CN",
+  "categories": ["travel", "navigation", "lifestyle", "productivity"],
   "icons": [
+    {
+      "src": "/images/coastal-daylight.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/images/coastal-daylight.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/images/coastal-daylight.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "新建同行旅行",
+      "short_name": "新建旅行",
+      "url": "/trips/new",
+      "description": "发起一趟新的周末共创行程"
+    },
+    {
+      "name": "速贴口令 / 出票短信",
+      "short_name": "速贴导入",
+      "url": "/share-target",
+      "description": "本地脱敏解析 12306 短信或跨应用分享口令"
+    },
+    {
+      "name": "Android 端侧中心",
+      "short_name": "端侧中心",
+      "url": "/mobile",
+      "description": "管理离线行程快照、语音播报与设备状态"
     }
   ],
   "share_target": {
-    "action": "/",
+    "action": "/share-target",
     "method": "GET",
     "params": {
       "title": "title",

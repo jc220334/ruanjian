@@ -29,3 +29,13 @@ prisma/*.db-journal
 # Editor
 .idea/
 .vscode/
+
+# Android native build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore

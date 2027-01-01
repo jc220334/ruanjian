@@ -6,7 +6,16 @@ import {
   IconCopy,
   IconDownload,
   IconFileText,
+  IconShare,
+  IconVolume,
 } from "@/components/ui-icons";
+import {
+  exportCalendarIcsNativeOrWeb,
+  shareNativeOrCopy,
+  speakLowSensitivityBriefing,
+  stopLowSensitivityBriefing,
+  triggerHaptic,
+} from "@/lib/android/bridge";
 import {
   generateLowSensitivityVoiceBriefing,
   generateTripIcs,
@@ -49,8 +58,10 @@ export function TripExportBar({
 }) {
   const [notice, setNotice] = useState("");
   const [posterBusy, setPosterBusy] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   function handleExportIcs(personalOnly: boolean) {
+    triggerHaptic("tick");
     const ics = generateTripIcs({
       final,
       workspace,
@@ -59,15 +70,41 @@ export function TripExportBar({
     });
     const suffix = personalOnly ? "mine" : "team";
     const filename = `${final.title.replace(/[^\w\u4e00-\u9fa5-]+/g, "-")}-${suffix}-v${final.version}.ics`;
-    triggerDownload(
-      new Blob([ics], { type: "text/calendar;charset=utf-8" }),
-      filename,
-    );
+    const mode = exportCalendarIcsNativeOrWeb(filename, ics);
     setNotice(
-      personalOnly
-        ? "已导出「我的行程」.ics 日历（含个人分支与出发前 30 分钟提醒）。"
-        : "已导出「全员行程」.ics 日历，可直接导入手机或电脑日历。",
+      mode === "native"
+        ? "已唤起系统日历导入（含 ColorOS / OPPO Watch / Car+ 联动提醒）。"
+        : personalOnly
+          ? "已导出「我的行程」.ics 日历（含个人分支与出发前 30 分钟提醒）。"
+          : "已导出「全员行程」.ics 日历，可直接导入手机或电脑日历。",
     );
+  }
+
+  async function handleSystemShare() {
+    triggerHaptic("impact");
+    const text = generateWechatBroadcastText({
+      final,
+      workspace,
+      tasks,
+      ledger,
+      weatherSummary,
+    });
+    const shareUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/share/${encodeURIComponent(final.tripId)}`
+        : "";
+    const result = await shareNativeOrCopy({
+      title: final.title,
+      text,
+      url: shareUrl,
+    });
+    if (result === "native" || result === "web-share") {
+      setNotice("已唤起系统分享面板，可一键转发给同行伙伴。");
+    } else if (result === "clipboard") {
+      setNotice("当前环境不支持系统分享，已为你复制到剪贴板。");
+    } else {
+      setNotice("当前浏览器不支持自动分享，请手动保存或导出海报。");
+    }
   }
 
   async function handleCopyBroadcast() {
@@ -170,21 +207,26 @@ export function TripExportBar({
   }
 
   function handleVoiceBriefing() {
+    triggerHaptic("tick");
+    if (speaking) {
+      stopLowSensitivityBriefing();
+      setSpeaking(false);
+      setNotice("已停止低敏语音播报。");
+      return;
+    }
     const text = generateLowSensitivityVoiceBriefing({
       final,
       workspace,
       weatherSummary,
     });
-    if (
-      typeof window !== "undefined" &&
-      "speechSynthesis" in window &&
-      typeof window.SpeechSynthesisUtterance === "function"
-    ) {
-      window.speechSynthesis.cancel();
-      const utterance = new window.SpeechSynthesisUtterance(text);
-      utterance.lang = "zh-CN";
-      window.speechSynthesis.speak(utterance);
-      setNotice(`正在进行低敏语音播报（不含预算与私密信息）：${text}`);
+    const mode = speakLowSensitivityBriefing(text, `trip-${final.tripId}`);
+    if (mode === "native" || mode === "web") {
+      setSpeaking(true);
+      setNotice(
+        mode === "native"
+          ? `正在通过 Android 原生语音引擎低敏播报（适配蓝牙耳机）：${text}`
+          : `正在进行低敏语音播报（不含预算与私密信息）：${text}`,
+      );
       return;
     }
     setNotice(`低敏播报内容（当前环境不支持朗读）：${text}`);
@@ -209,7 +251,10 @@ export function TripExportBar({
           <IconCopy size={14} /> 复制 WebCal 订阅
         </button>
         <button type="button" onClick={handleVoiceBriefing}>
-          低敏语音播报（耳机）
+          <IconVolume size={14} /> {speaking ? "停止语音播报" : "低敏语音播报（耳机）"}
+        </button>
+        <button type="button" onClick={() => void handleSystemShare()}>
+          <IconShare size={14} /> 系统分享
         </button>
         <button
           type="button"

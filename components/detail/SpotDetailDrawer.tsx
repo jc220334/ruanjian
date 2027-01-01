@@ -7,11 +7,13 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconClock,
+  IconCompass,
   IconMapPin,
   IconPlus,
   IconSparkles,
   IconX,
 } from "@/components/ui-icons";
+import { openNativeMapNavigation, triggerHaptic } from "@/lib/android/bridge";
 import {
   tripCanvasActions,
   useTripCanvasStore,
@@ -244,6 +246,7 @@ export function SpotDetailDrawer({
               type="button"
               className="primary detail-add-btn"
               onClick={() => {
+                triggerHaptic("impact");
                 onAddNearbyPoi(matchedPoi, targetDay);
                 tripCanvasActions.closeDetailDrawer();
               }}
@@ -251,16 +254,52 @@ export function SpotDetailDrawer({
               <IconPlus size={15} />
               加入 Day {targetDay}
             </button>
+            <button
+              type="button"
+              className="detail-nav-btn"
+              onClick={() => {
+                triggerHaptic("impact");
+                openNativeMapNavigation({
+                  coordinates: subject.coordinates,
+                  coordSystem: subject.coordSystem,
+                  name: subject.name,
+                });
+              }}
+              aria-label={`唤起地图导航至 ${subject.name}`}
+            >
+              <IconCompass size={15} />
+              导航
+            </button>
           </div>
         ) : (
-          <button
-            type="button"
-            className="detail-focus-btn"
-            onClick={() => tripCanvasActions.flyTo(subject.coordinates, 14.2)}
-          >
-            <IconMapPin size={15} />
-            在地图上放大聚焦
-          </button>
+          <div className="detail-add-row">
+            <button
+              type="button"
+              className="detail-focus-btn"
+              onClick={() => {
+                triggerHaptic("tick");
+                tripCanvasActions.flyTo(subject.coordinates, 14.2);
+              }}
+            >
+              <IconMapPin size={15} />
+              地图聚焦
+            </button>
+            <button
+              type="button"
+              className="primary detail-add-btn"
+              onClick={() => {
+                triggerHaptic("impact");
+                openNativeMapNavigation({
+                  coordinates: subject.coordinates,
+                  coordSystem: subject.coordSystem,
+                  name: subject.name,
+                });
+              }}
+            >
+              <IconCompass size={15} />
+              唤起地图导航
+            </button>
+          </div>
         )}
       </div>
     </aside>

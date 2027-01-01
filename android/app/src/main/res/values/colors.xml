@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wj_canvas">#F4F5F7</color>
+    <color name="wj_surface">#FFFFFF</color>
+    <color name="wj_ink">#0F172A</color>
+    <color name="wj_ink_secondary">#475569</color>
+    <color name="wj_accent">#2563EB</color>
+    <color name="wj_border">#1A0F172A</color>
+</resources>

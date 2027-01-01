@@ -14,8 +14,9 @@ import {
   IconUsers,
 } from "@/components/ui-icons";
 import { MaterialReview } from "@/components/material-review";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ExtractTripResponseData } from "@/lib/ai/vision-service";
+import { readClipboardSmart, triggerHaptic } from "@/lib/android/bridge";
 import {
   request,
   identityKey,
@@ -45,6 +46,28 @@ export function MaterialImport({
   const [consent, setConsent] = useState(false);
   const [deleteOriginalsAfterExtraction, setDeleteOriginalsAfterExtraction] =
     useState(true);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get("sharedText");
+    let pending = "";
+    try {
+      pending = sessionStorage.getItem("wander:pending-shared-text") ?? "";
+      if (pending) sessionStorage.removeItem("wander:pending-shared-text");
+    } catch {
+      pending = "";
+    }
+    const nextText = (fromQuery || pending).trim();
+    if (!nextText) return;
+    const parsed = parseSharePassphraseText(nextText);
+    const line = parsed.matched ? parsed.formattedSignalLine : nextText;
+    queueMicrotask(() => {
+      setTranscript((old) =>
+        old.trim() ? `${old.trim()}\n${line}` : line,
+      );
+    });
+  }, []);
   async function upload(files: FileList | null) {
     if (!files) return;
     setError("");
@@ -251,16 +274,10 @@ export function MaterialImport({
               type="button"
               disabled={busy}
               onClick={async () => {
+                triggerHaptic("tick");
                 setError("");
                 try {
-                  if (
-                    typeof navigator === "undefined" ||
-                    !navigator.clipboard?.readText
-                  ) {
-                    setError("当前浏览器不支持自动读取剪贴板，请直接粘贴分享口令或短链。");
-                    return;
-                  }
-                  const clip = await navigator.clipboard.readText();
+                  const clip = await readClipboardSmart();
                   const parsed = parseSharePassphraseText(clip);
                   if (!parsed.formattedSignalLine) {
                     setError("剪贴板为空，请先复制小红书/点评/高德/美团分享口令。");

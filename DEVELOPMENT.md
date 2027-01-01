@@ -129,3 +129,12 @@ GET  /api/trips/{tripId}/final       # 读取当前发布版本
 复制 `.env.example` 创建 `.env`。不要在仓库中提交真实密钥。
 
 - 多模态截图理解（方案一）默认启用 `VISION_PROVIDER_MODE=mock`；接入真实云端视觉大模型（如通义千问 VL、智谱 GLM-4V、豆包视觉或 OpenAI 兼容网关）时，设置 `VISION_PROVIDER_MODE=live` 并补齐 `VISION_API_BASE_URL`、`VISION_API_KEY`、`VISION_MODEL`，后端提取接口为 `POST /api/trips/{tripId}/extract`。
+
+## Android 移动端 APP 与 PWA
+
+- **移动端专属入口**：`/share-target`（跨应用分享口令 / 出票短信本地脱敏速贴）、`/mobile`（Android 端侧中心：离线快照、TTS 耳机播报、PWA 安装引导、服务端地址设置）。
+- **Android 引导与校验**：
+  - `pnpm android:doctor`：检查 JDK / Gradle / adb / Android SDK 环境
+  - `pnpm android:verify`：校验 `android/` 工程完整性、`AndroidManifest.xml`、JS Bridge 契约一致性与 `public/manifest.webmanifest`
+  - `pnpm android:build:debug`：构建 Debug APK（需本机安装 Gradle/JDK 17 与 Android SDK API 35，或直接用 Android Studio 打开 `android/` 目录）
+- 详见 [android/README.md](android/README.md)。

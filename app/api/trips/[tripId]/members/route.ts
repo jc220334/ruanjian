@@ -5,7 +5,10 @@ import {
   apiSuccess,
   appendSetCookies,
 } from "@/lib/api-response";
-import { buildSessionSetCookies } from "@/lib/auth/session";
+import {
+  buildMobileSessionPayload,
+  buildSessionSetCookies,
+} from "@/lib/auth/session";
 import {
   createMemberSession,
   findExistingTripSession,
@@ -65,6 +68,7 @@ export async function POST(
         member: joined.member,
         recoveryCode: joined.recoveryCode,
         nextPage: `/trips/${tripId}/collaborate`,
+        ...buildMobileSessionPayload(request, joined.token, joined.expiresAt),
       },
       201,
     );

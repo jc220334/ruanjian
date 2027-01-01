@@ -21,6 +21,8 @@ export type HealthStatus = {
     redisConfigured: boolean;
     storageConfigured: boolean;
     queueAvailable: boolean;
+    androidPackageName: string;
+    androidAppLinksConfigured: boolean;
   };
 };
 
@@ -30,6 +32,11 @@ export function getHealthStatus(now: Date = new Date()): HealthStatus {
   const redisConfigured = isRedisConfigured();
   const storageConfigured = isStorageConfigured();
   const queueAvailable = isQueueAvailable();
+  const androidPackageName =
+    process.env.ANDROID_PACKAGE_NAME?.trim() || "com.wanderjournal.app";
+  const androidAppLinksConfigured = Boolean(
+    process.env.ANDROID_APP_SHA256_CERT_FINGERPRINTS?.trim(),
+  );
   return {
     status: "ok",
     service: "weekend-trip-assistant",
@@ -51,6 +58,8 @@ export function getHealthStatus(now: Date = new Date()): HealthStatus {
       redisConfigured,
       storageConfigured,
       queueAvailable,
+      androidPackageName,
+      androidAppLinksConfigured,
     },
   };
 }

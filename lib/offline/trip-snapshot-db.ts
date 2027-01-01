@@ -1,5 +1,7 @@
 import type {
   FinalTripPlan,
+  MemberSession,
+  PlanVersionWithSnapshot,
   TripTaskItem,
   TripWorkspaceV04,
 } from "@/types/trip";
@@ -9,6 +11,8 @@ export type OfflineTripSnapshot = {
   final: FinalTripPlan;
   workspace: TripWorkspaceV04 | null;
   tasks?: TripTaskItem[];
+  member?: MemberSession;
+  versions?: PlanVersionWithSnapshot[];
   savedAt: string;
 };
 
@@ -92,6 +96,28 @@ export async function loadPublishedTripSnapshot(
     return record;
   } catch {
     return null;
+  }
+}
+
+export async function listAllCachedTripSnapshots(): Promise<
+  OfflineTripSnapshot[]
+> {
+  if (!hasIndexedDb()) return [];
+  try {
+    const db = await openDb();
+    const rows = await new Promise<OfflineTripSnapshot[]>(
+      (resolve, reject) => {
+        const tx = db.transaction(STORE_SNAPSHOTS, "readonly");
+        const req = tx.objectStore(STORE_SNAPSHOTS).getAll();
+        req.onsuccess = () =>
+          resolve((req.result as OfflineTripSnapshot[] | undefined) ?? []);
+        req.onerror = () => reject(req.error);
+      },
+    );
+    db.close();
+    return rows.sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
+  } catch {
+    return [];
   }
 }
 
