@@ -7,7 +7,7 @@
 当前仓库包含可运行的 Next.js + TypeScript 基础骨架。首次启动、常用脚本与数据库命令请统一查阅 [DEVELOPMENT.md](DEVELOPMENT.md)。
 
 **相关文档导航：**
-- [计划书1.0.md](计划书1.0.md)：周末共创旅行助手项目计划书（含轻量领域 RAG 与受保护 MCP Client Bridge 完整架构）
+- [计划书v1.1.md](计划书v1.1.md)：周末共创旅行助手项目计划书（含动态领域 RAG 与受保护 MCP Client Bridge 完整架构）
 - [DEVELOPMENT.md](DEVELOPMENT.md)：本地环境要求、启动流程、测试与数据库脚本
 - [DEPLOYMENT.md](DEPLOYMENT.md)：生产启动、Docker Compose、环境变量和部署检查
 
@@ -542,6 +542,6 @@ flowchart LR
 
 ## 16. 实施规划与项目总结
 
-完整项目规划、技术架构、安全治理与验收方案详见 [计划书1.0.md](计划书1.0.md)；本地运行与部署指引分别见 [DEVELOPMENT.md](DEVELOPMENT.md) 与 [DEPLOYMENT.md](DEPLOYMENT.md)。
+完整项目规划、技术架构、安全治理与验收方案详见 [计划书v1.1.md](计划书v1.1.md)；本地运行与部署指引分别见 [DEVELOPMENT.md](DEVELOPMENT.md) 与 [DEPLOYMENT.md](DEPLOYMENT.md)。
 
 本项目的核心价值在于构建一套贯穿真实旅行全生命周期的协作系统：由 AI 承担碎片需求理解、群体冲突协调及共同主干与个人分支编排工作，同时将涉及费用承担、订单履行与个人信息共享的全部最终控制权完整交还给用户。
